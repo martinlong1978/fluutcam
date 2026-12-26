@@ -9,20 +9,25 @@
 //! unit and Y flip, keeping arcs as circles and ellipses.
 
 mod path;
+mod style;
 #[cfg(test)]
 mod tests;
 
 use crate::conic::{NoCurve, line, transform};
+use crate::look::{self, Looks};
 use crate::report::{Import2D, ImportReport, Limits, Options, ReadError, Unit};
 use fluut_geom::{Affine, Point3, Vec3};
-use fluut_topo::{Lost, LostKind, WireBody, WireCurve};
+use fluut_topo::{CurveLook, Lost, LostKind, WireBody, WireCurve};
 use glam::{DMat3, DVec3};
 use path::{Builder, Scanner, ellipse, numbers, parse_path, rect};
 use roxmltree::{Document, Node, NodeId, ParsingOptions};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use style::{Sheet, Style};
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+const INKSCAPE_NS: &str = "http://www.inkscape.org/namespaces/inkscape";
 /// Deepest element nesting walked. `use` nesting has its own limit
 /// ([`Limits::max_depth`]).
 const MAX_NESTING: usize = 256;
@@ -31,11 +36,9 @@ const PX_MM: f64 = 25.4 / 96.0;
 
 /// Elements skipped on purpose and counted in the report.
 const IGNORED: &[&str] = &[
-    "text",
     "image",
     "foreignObject",
     "filter",
-    "style",
     "script",
     "clipPath",
     "mask",
@@ -50,7 +53,9 @@ const IGNORED: &[&str] = &[
 ];
 
 /// Elements skipped without a report: no geometry and nothing lost.
-const SILENT: &[&str] = &["defs", "symbol", "title", "desc", "metadata", "view"];
+const SILENT: &[&str] = &[
+    "defs", "symbol", "title", "desc", "metadata", "view", "style",
+];
 
 /// Reads an SVG file into one wire body (`name` "svg"), in mm with Y up.
 ///
@@ -92,19 +97,38 @@ pub fn read_svg(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
             ids.entry(id).or_insert(n.id());
         }
     }
+    let sheet = Sheet::read(root, &mut report);
+    // Without the mark of the program that has them, a group at the top is
+    // what drawing programs call a layer.
+    let marked =
+        (doc.descendants()).any(|n| n.attribute((INKSCAPE_NS, "groupmode")) == Some("layer"));
     let mut w = Walker {
         doc: &doc,
         ids,
         limits,
+        sheet,
+        marked,
         curves: Vec::new(),
+        looks: Vec::new(),
+        shared: Looks::default(),
         lost: Vec::new(),
         items: 0,
         uses: Vec::new(),
         report,
     };
-    w.children(root, &doc_xf, 0)?;
+    let (style, _) = w.sheet.of(root, &Style::default());
+    let top = At {
+        ctm: doc_xf,
+        style,
+        layer: None,
+        group: None,
+        name: None,
+        top: true,
+    };
+    w.children(root, &top, 0)?;
     let Walker {
         curves,
+        looks,
         lost,
         mut report,
         ..
@@ -117,8 +141,12 @@ pub fn read_svg(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
             tol_model: opts.tol_model,
             curves,
             lost,
+            looks,
+            numbers: Vec::new(),
         }]
     };
+    let hidden = wires.iter().flat_map(|w| &w.looks).filter(|l| l.hidden);
+    report.hidden = hidden.count() as u32;
     report.count_chains(&wires, opts.tol_model);
     Ok(Import2D { wires, report })
 }
@@ -309,11 +337,64 @@ fn parse_transform(s: &str) -> Option<Affine> {
     Some(total)
 }
 
+/// Where an element is: its place, and what it has from those round it.
+#[derive(Clone)]
+struct At {
+    ctm: Affine,
+    style: Style,
+    layer: Option<String>,
+    group: Option<String>,
+    /// The name of a `use`, for the shape that it shows.
+    name: Option<String>,
+    /// A child of the root.
+    top: bool,
+}
+
+/// The name that a person gave `n`, or else its id. Some programs write the
+/// signs that an id may not have as `_x20_`.
+fn given_name(n: Node<'_, '_>) -> Option<String> {
+    let label = n.attribute((INKSCAPE_NS, "label"));
+    if let Some(l) = label
+        .or_else(|| n.attribute("data-name"))
+        .and_then(look::name)
+    {
+        return Some(l);
+    }
+    let id = look::name(n.attribute("id")?)?;
+    let mut out = String::new();
+    let mut rest = id.as_str();
+    while let Some(i) = rest.find("_x") {
+        let code = rest[i + 2..].split_once('_');
+        let sign = code.and_then(|(c, more)| {
+            let n = u32::from_str_radix(c, 16).ok().filter(|_| c.len() <= 6)?;
+            Some((char::from_u32(n).filter(|c| !c.is_control())?, more))
+        });
+        out.push_str(&rest[..i]);
+        match sign {
+            Some((c, more)) => {
+                out.push(c);
+                rest = more;
+            }
+            None => {
+                out.push_str("_x");
+                rest = &rest[i + 2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 struct Walker<'d, 'i> {
     doc: &'d Document<'i>,
     ids: BTreeMap<&'d str, NodeId>,
     limits: Limits,
+    sheet: Sheet,
+    /// A group says itself whether it is a layer.
+    marked: bool,
     curves: Vec<WireCurve>,
+    looks: Vec<Arc<CurveLook>>,
+    shared: Looks,
     lost: Vec<Lost>,
     items: usize,
     /// The `use` elements being expanded, outermost first.
@@ -322,11 +403,45 @@ struct Walker<'d, 'i> {
 }
 
 impl Walker<'_, '_> {
-    fn children(&mut self, n: Node<'_, '_>, ctm: &Affine, depth: usize) -> Result<(), ReadError> {
+    fn children(&mut self, n: Node<'_, '_>, at: &At, depth: usize) -> Result<(), ReadError> {
         for c in n.children().filter(|c| c.is_element()) {
-            self.element(c, ctm, depth + 1)?;
+            self.element(c, at, depth + 1)?;
         }
         Ok(())
+    }
+
+    /// The look of the shape `n`, whose curves are the next.
+    fn look(&mut self, n: Node<'_, '_>, at: &At) -> Arc<CurveLook> {
+        let hidden = at.style.hides_shape();
+        let (fill, stroke) = (at.style.fills(), at.style.line());
+        if !hidden && !fill {
+            self.report.stroked += 1;
+        }
+        self.shared.share(CurveLook {
+            layer: at.layer.clone(),
+            group: at.group.clone(),
+            name: at.name.clone().or_else(|| given_name(n)),
+            color: at.style.colour(),
+            hidden,
+            fill,
+            stroke,
+        })
+    }
+
+    /// The text of `n`, if it is shown.
+    fn text(&mut self, n: Node<'_, '_>, style: &Style) {
+        if style.hides_text() {
+            return;
+        }
+        // Not longer than anybody reads.
+        let words = n.descendants().filter(|x| x.is_text()).take(100);
+        let all: String = words
+            .filter_map(|x| x.text())
+            .map(|t| t.chars().take(200).collect::<String>())
+            .collect();
+        if !all.trim().is_empty() {
+            self.report.text(&all);
+        }
     }
 
     /// Notes that curves of `n` are missing or in the wrong place (#192).
@@ -357,7 +472,18 @@ impl Walker<'_, '_> {
         &mut self,
         n: Node<'_, '_>,
         c: Result<WireCurve, NoCurve>,
+        at: &At,
+    ) -> Result<(), ReadError> {
+        let look = self.look(n, at);
+        self.push_look(n, c, &at.ctm, &look)
+    }
+
+    fn push_look(
+        &mut self,
+        n: Node<'_, '_>,
+        c: Result<WireCurve, NoCurve>,
         m: &Affine,
+        look: &Arc<CurveLook>,
     ) -> Result<(), ReadError> {
         match c.and_then(|c| transform(&c, m)) {
             Ok(c) => {
@@ -368,6 +494,7 @@ impl Walker<'_, '_> {
                     )));
                 }
                 self.curves.push(c);
+                self.looks.push(look.clone());
             }
             Err(no) => {
                 self.report.dropped += 1;
@@ -379,7 +506,8 @@ impl Walker<'_, '_> {
         Ok(())
     }
 
-    fn push_all(&mut self, n: Node<'_, '_>, b: Builder, m: &Affine) -> Result<(), ReadError> {
+    fn push_all(&mut self, n: Node<'_, '_>, b: Builder, at: &At) -> Result<(), ReadError> {
+        let m = &at.ctm;
         self.report.dropped += b.dropped;
         if b.lost {
             let at = b.first().map(|p| m.apply_point(p));
@@ -391,13 +519,16 @@ impl Walker<'_, '_> {
                 self.limits.max_points
             )));
         }
-        for c in b.curves {
-            self.push(n, Ok(c), m)?;
+        if !b.curves.is_empty() {
+            let look = self.look(n, at);
+            for c in b.curves {
+                self.push_look(n, Ok(c), m, &look)?;
+            }
         }
         Ok(())
     }
 
-    fn element(&mut self, n: Node<'_, '_>, parent: &Affine, depth: usize) -> Result<(), ReadError> {
+    fn element(&mut self, n: Node<'_, '_>, parent: &At, depth: usize) -> Result<(), ReadError> {
         self.items += 1;
         if self.items > self.limits.max_items {
             return Err(ReadError::new(format!(
@@ -418,28 +549,56 @@ impl Walker<'_, '_> {
             return Ok(());
         }
         let ctm = match n.attribute("transform") {
-            None => *parent,
+            None => parent.ctm,
             Some(t) => match parse_transform(t) {
-                Some(local) => local.then(parent),
+                Some(local) => local.then(&parent.ctm),
                 None => {
                     self.report
                         .warn(format!("{}: transform {t:?} is not valid; ignored", tag(n)));
                     self.lose(n, None, &format!("transform {t:?} is not valid"));
-                    *parent
+                    parent.ctm
                 }
             },
         };
+        let (style, looked) = self.sheet.of(n, &parent.style);
+        // Many rules on many elements take time, as many elements do.
+        self.items += looked;
+        if self.items > self.limits.max_items {
+            return Err(ReadError::new(format!(
+                "more than {} elements and style rules to look at",
+                self.limits.max_items
+            )));
+        }
+        let mut at = At {
+            ctm,
+            style,
+            top: false,
+            ..parent.clone()
+        };
         let max_pts = self.limits.max_points;
         match name {
-            "g" | "a" | "switch" => self.children(n, &ctm, depth)?,
+            "g" | "a" | "switch" => {
+                let layer = if self.marked {
+                    n.attribute((INKSCAPE_NS, "groupmode")) == Some("layer")
+                } else {
+                    parent.top && name == "g"
+                };
+                let given = at.name.take().or_else(|| given_name(n));
+                match given {
+                    Some(g) if layer => at.layer = Some(g),
+                    Some(g) => at.group = look::nested(at.group.as_deref(), &g),
+                    None => {}
+                }
+                self.children(n, &at, depth)?;
+            }
             "svg" => {
                 if n.attribute("viewBox").is_some() {
                     self.report.warn("viewBox of a nested svg ignored");
                     self.lose(n, None, "the viewBox of a nested svg is not supported");
                 }
-                let at = Vec3::new(self.num(n, "x"), self.num(n, "y"), 0.0);
-                let m = Affine::translation(at).then(&ctm);
-                self.children(n, &m, depth)?;
+                let by = Vec3::new(self.num(n, "x"), self.num(n, "y"), 0.0);
+                at.ctm = Affine::translation(by).then(&ctm);
+                self.children(n, &at, depth)?;
             }
             "path" => {
                 let mut b = Builder::new(max_pts);
@@ -451,10 +610,10 @@ impl Walker<'_, '_> {
                         e.at,
                         e.msg
                     ));
-                    let at = b.first().map(|p| ctm.apply_point(p));
-                    self.lose(n, at, &format!("path data stops at byte {}", e.at));
+                    let place = b.first().map(|p| ctm.apply_point(p));
+                    self.lose(n, place, &format!("path data stops at byte {}", e.at));
                 }
-                self.push_all(n, b, &ctm)?;
+                self.push_all(n, b, &at)?;
             }
             "rect" => {
                 let (x, y) = (self.num(n, "x"), self.num(n, "y"));
@@ -474,28 +633,28 @@ impl Walker<'_, '_> {
                     } else {
                         rect(&mut b, x, y, w, h, 0.0, 0.0);
                     }
-                    self.push_all(n, b, &ctm)?;
+                    self.push_all(n, b, &at)?;
                 }
             }
             "circle" => {
                 let r = self.num(n, "r");
                 if r > 0.0 {
                     let c = ellipse(self.num(n, "cx"), self.num(n, "cy"), r, r);
-                    self.push(n, c, &ctm)?;
+                    self.push(n, c, &at)?;
                 }
             }
             "ellipse" => {
                 let (rx, ry) = (self.num(n, "rx"), self.num(n, "ry"));
                 if rx > 0.0 && ry > 0.0 {
                     let c = ellipse(self.num(n, "cx"), self.num(n, "cy"), rx, ry);
-                    self.push(n, c, &ctm)?;
+                    self.push(n, c, &at)?;
                 }
             }
             "line" => {
                 let a = Point3::new(self.num(n, "x1"), self.num(n, "y1"), 0.0);
                 let b = Point3::new(self.num(n, "x2"), self.num(n, "y2"), 0.0);
                 if a != b {
-                    self.push(n, line(a, b), &ctm)?;
+                    self.push(n, line(a, b), &at)?;
                 }
             }
             "polyline" | "polygon" => {
@@ -515,15 +674,21 @@ impl Walker<'_, '_> {
                 if !sc.at_end() {
                     self.report
                         .warn(format!("{}: points stop at byte {}", tag(n), sc.i));
-                    let at = b.first().map(|p| ctm.apply_point(p));
-                    self.lose(n, at, &format!("points stop at byte {}", sc.i));
+                    let place = b.first().map(|p| ctm.apply_point(p));
+                    self.lose(n, place, &format!("points stop at byte {}", sc.i));
                 }
                 if name == "polygon" && count > 1 {
                     b.close();
                 }
-                self.push_all(n, b, &ctm)?;
+                self.push_all(n, b, &at)?;
             }
-            "use" => self.use_element(n, &ctm, depth)?,
+            "use" => {
+                if at.name.is_none() {
+                    at.name = given_name(n);
+                }
+                self.use_element(n, &at, depth)?;
+            }
+            "text" | "flowRoot" => self.text(n, &at.style),
             k if IGNORED.contains(&k) => self.report.ignore(k),
             k if SILENT.contains(&k) => {}
             k => self.report.unsupported(k),
@@ -533,12 +698,7 @@ impl Walker<'_, '_> {
 
     /// `use`: the referenced element (or a `symbol`'s children) drawn at
     /// `x`, `y`.
-    fn use_element(
-        &mut self,
-        n: Node<'_, '_>,
-        ctm: &Affine,
-        depth: usize,
-    ) -> Result<(), ReadError> {
+    fn use_element(&mut self, n: Node<'_, '_>, place: &At, depth: usize) -> Result<(), ReadError> {
         let href = n
             .attribute((XLINK_NS, "href"))
             .or_else(|| n.attribute("href"))
@@ -568,7 +728,7 @@ impl Walker<'_, '_> {
             return Ok(());
         }
         let at = Vec3::new(self.num(n, "x"), self.num(n, "y"), 0.0);
-        let m = Affine::translation(at).then(ctm);
+        let m = Affine::translation(at).then(&place.ctm);
         self.uses.push(n.id());
         let r = if target.tag_name().name() == "symbol" {
             if target.attribute("viewBox").is_some() {
@@ -583,9 +743,19 @@ impl Walker<'_, '_> {
                 }
                 None => m,
             };
-            self.children(target, &m, depth)
+            let (style, _) = self.sheet.of(target, &place.style);
+            let inside = At {
+                ctm: m,
+                style,
+                ..place.clone()
+            };
+            self.children(target, &inside, depth)
         } else {
-            self.element(target, &m, depth + 1)
+            let inside = At {
+                ctm: m,
+                ..place.clone()
+            };
+            self.element(target, &inside, depth + 1)
         };
         self.uses.pop();
         r

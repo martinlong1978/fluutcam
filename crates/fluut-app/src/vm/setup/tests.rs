@@ -386,20 +386,20 @@ fn bodies_are_checked_one_by_one_and_undone() {
     let v = vm(&s, "s1");
     assert_eq!(v.row("bodies.all").unwrap().value, "true");
     assert_eq!(v.row("bodies.all").unwrap().pick, Some(SetupPick::Bodies));
-    assert_eq!(v.row("bodies.b-2").unwrap().label, "POCKET (b-2)");
+    assert_eq!(v.row("bodies.b-g1.2").unwrap().label, "POCKET (b-g1.2)");
     let all_edges = s.scenes["s1"].edge_ids.len();
-    let s = apply(&mut j, "bodies.b-2", "false");
+    let s = apply(&mut j, "bodies.b-g1.2", "false");
     let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
-    assert_eq!(g.bodies, Some(vec!["b-1".to_owned()]));
+    assert_eq!(g.bodies, Some(vec!["b-g1.1".to_owned()]));
     assert!(s.scenes["s1"].edge_ids.len() < all_edges);
     let v = vm(&s, "s1");
     assert_eq!(v.row("bodies.all").unwrap().value, "false");
-    assert_eq!(v.row("bodies.b-2").unwrap().value, "false");
+    assert_eq!(v.row("bodies.b-g1.2").unwrap().value, "false");
     // The last body stays.
-    let e = setup_edit(&s, "s1", "bodies.b-1", "false").unwrap_err();
+    let e = setup_edit(&s, "s1", "bodies.b-g1.1", "false").unwrap_err();
     assert!(e.contains("one body"), "{e}");
     // Checking it again is "all bodies" again, with no geometry key.
-    let s = apply(&mut j, "bodies.b-2", "true");
+    let s = apply(&mut j, "bodies.b-g1.2", "true");
     assert!(s.project.setup("s1").unwrap().geometry.is_none());
     assert_eq!(s.scenes["s1"].edge_ids.len(), all_edges);
     undo(&mut j);
@@ -415,7 +415,7 @@ fn bodies_are_checked_one_by_one_and_undone() {
             .as_ref()
             .unwrap()
             .bodies,
-        Some(vec!["b-1".to_owned(), "b-2".to_owned()])
+        Some(vec!["b-g1.1".to_owned(), "b-g1.2".to_owned()])
     );
     let s = apply(&mut j, "bodies.all", "true");
     assert!(s.project.setup("s1").unwrap().geometry.is_none());
@@ -424,15 +424,17 @@ fn bodies_are_checked_one_by_one_and_undone() {
 #[test]
 fn stock_from_a_body_is_the_bounds_of_a_body_the_setup_does_not_machine() {
     let mut j = opened("plate");
-    apply(&mut j, "bodies.b-2", "false");
+    apply(&mut j, "bodies.b-g1.2", "false");
     let s = apply(&mut j, "stock.kind", "body");
     assert_eq!(
         s.project.setup("s1").unwrap().stock,
-        Some(StockSpec::Body { body: "b-2".into() })
+        Some(StockSpec::Body {
+            body: "b-g1.2".into()
+        })
     );
     let v = vm(&s, "s1");
     assert_eq!(v.row("stock.kind").unwrap().value, "body");
-    assert_eq!(v.row("stock.body").unwrap().value, "b-2");
+    assert_eq!(v.row("stock.body").unwrap().value, "b-g1.2");
     assert_eq!(
         v.row("stock.body").unwrap().pick,
         Some(SetupPick::StockBody)
@@ -443,7 +445,7 @@ fn stock_from_a_body_is_the_bounds_of_a_body_the_setup_does_not_machine() {
         s.scenes["s1"]
             .edge_ids
             .iter()
-            .all(|e| e.starts_with("e-1."))
+            .all(|e| e.starts_with("e-g1.1."))
     );
     let pocket = s.all_bodies.as_ref().unwrap();
     let b = bounds_of(&s, "s1");
@@ -455,21 +457,23 @@ fn stock_from_a_body_is_the_bounds_of_a_body_the_setup_does_not_machine() {
         s.scenes["s1"]
             .edge_ids
             .iter()
-            .all(|e| e.starts_with("e-1."))
+            .all(|e| e.starts_with("e-g1.1."))
     );
-    let e = setup_edit(&s, "s1", "stock.body", "b-1").unwrap();
+    let e = setup_edit(&s, "s1", "stock.body", "b-g1.1").unwrap();
     j.edit(JobEdit::Model(e));
     let s2 = j.wait_snapshot().unwrap();
     assert_eq!(
         s2.project.setup("s1").unwrap().stock,
-        Some(StockSpec::Body { body: "b-1".into() })
+        Some(StockSpec::Body {
+            body: "b-g1.1".into()
+        })
     );
     assert_ne!(bounds_of(&s2, "s1"), b);
     assert!(
         s2.scenes["s1"]
             .edge_ids
             .iter()
-            .all(|e| e.starts_with("e-2."))
+            .all(|e| e.starts_with("e-g1.2."))
     );
     undo(&mut j);
     undo(&mut j);
@@ -647,14 +651,14 @@ fn scale_entries_are_checked_and_bodies_keep_them() {
     assert!(setup_edit(&s, "s1", "mirror.7", "true").is_err());
     // A mirror in X, then a body unchecked: the mirror stays.
     apply(&mut j, "mirror.0", "true");
-    let s = apply(&mut j, "bodies.b-2", "false");
+    let s = apply(&mut j, "bodies.b-g1.2", "false");
     let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
-    assert_eq!(g.bodies, Some(vec!["b-1".to_owned()]));
+    assert_eq!(g.bodies, Some(vec!["b-g1.1".to_owned()]));
     assert_eq!(g.mirror, Some([true, false, false]));
     // And a scale after it keeps the bodies.
     let s = apply(&mut j, "scale.2", "0.5");
     let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
-    assert_eq!(g.bodies, Some(vec!["b-1".to_owned()]));
+    assert_eq!(g.bodies, Some(vec!["b-g1.1".to_owned()]));
     assert_eq!(g.scale.map(|k| k[2].v), Some(0.5));
 }
 
@@ -663,7 +667,7 @@ fn a_rotary_setup_takes_a_body_as_its_stock() {
     let mut j = opened("plate");
     on_machine(&mut j, "fluut/generic-4axis-router@1");
     apply(&mut j, "kind", "rotary");
-    apply(&mut j, "bodies.b-2", "false");
+    apply(&mut j, "bodies.b-g1.2", "false");
     let s = j.snapshot.clone().unwrap();
     let v = vm(&s, "s1");
     let RowWidget::Choice(o) = &v.row("stock.kind").unwrap().widget else {
@@ -673,10 +677,12 @@ fn a_rotary_setup_takes_a_body_as_its_stock() {
     let s = apply(&mut j, "stock.kind", "body");
     assert_eq!(
         s.project.setup("s1").unwrap().stock,
-        Some(StockSpec::Body { body: "b-2".into() })
+        Some(StockSpec::Body {
+            body: "b-g1.2".into()
+        })
     );
     let v = vm(&s, "s1");
-    assert_eq!(v.row("stock.body").unwrap().value, "b-2");
+    assert_eq!(v.row("stock.body").unwrap().value, "b-g1.2");
     assert_eq!(
         v.row("stock.body").unwrap().pick,
         Some(SetupPick::StockBody)
@@ -689,7 +695,7 @@ fn a_rotary_setup_takes_a_body_as_its_stock() {
         !s.scenes["s1"]
             .edge_ids
             .iter()
-            .any(|e| e.starts_with("e-2."))
+            .any(|e| e.starts_with("e-g1.2."))
     );
     // Indexed takes it as a box.
     let s = apply(&mut j, "kind", "indexed");

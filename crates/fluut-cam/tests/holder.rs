@@ -1232,7 +1232,7 @@ fn a_pass_that_the_control_offsets_is_not_cut_up() {
             &format!(
                 "[geometry]\ndrive_curves = [{{ face = \"{floor}\" }}]\n\
                  [passes]\nside = \"inside\"\nstep_down = 40\ncompensation = \"{comp}\"\n\
-                 start_point = [30, 15, 0]\n[linking]\n\
+                 start_points = [[30, 15, 0]]\n[linking]\n\
                  lead_in = {{ kind = \"arc\", radius = 4, length = 4 }}\n"
             ),
         );
@@ -1275,6 +1275,8 @@ fn a_holder_meets_a_wall_beside_a_path_that_the_control_offsets() {
             id: "b-w".into(),
             geom: fluut_cam::geometry::BodyGeom::Wire(fluut_topo::WireBody {
                 lost: Vec::new(),
+                looks: Vec::new(),
+                numbers: Vec::new(),
                 name: "w".into(),
                 tol_model: 1e-6,
                 curves: vec![edge],

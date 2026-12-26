@@ -142,7 +142,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Preconditions:** A project from the `block` folder, calculated.
 - **Steps:**
   1. Select "Cut out". Look at its icon and its messages.
-- **Expected:** "Cut out" shows an amber triangle outline. The Messages tab lists two warnings for it, `param.heights.below_stock` (the bottom is below the stock bottom: the tool cuts the fixture) and `cam.linking.ramp_fallback` (a fallback ramp was used), and it still has a path.
+- **Expected:** "Cut out" shows an amber triangle outline. The Messages tab lists the warning `param.heights.below_stock` (the bottom is below the stock bottom: the tool cuts the fixture), and it still has a path.
 - [ ] Pass
 
 ### UAT-TP-16 Cancel a calculation
@@ -1190,4 +1190,110 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Simulate it.
   3. Choose a tool of 3 mm and calculate.
 - **Expected:** Step 1: the warning `cam.optimised_load_2d.incomplete` says that material is left standing, at how many places, and the size and the place of the largest. Step 2: the material is there, and the tool did not cut a slot through it. Step 3: no such warning.
+- [ ] Pass
+
+### UAT-TP-158 The sides are chosen by themselves
+
+- **Preconditions:** A new project with a Sheet 200 x 150 x 6 mm (zero on the top, Cut through 0.5 mm) and a drawing with a rectangle of 100 x 60 mm that has two circles of 20 mm inside, and a second rectangle of 40 x 40 mm beside it, at least 10 mm away. The 6 mm flat tool.
+- **Steps:**
+  1. Add a **2D contour** and pick all four curves. Look at **Side** in the inspector, then calculate.
+- **Expected:** **Side** is `auto` and **Bottom** is the underside of the sheet. The path runs outside both rectangles and inside both circles. The warning `cam.contour_2d.part_loose` counts the parts and holes that come free.
+- [ ] Pass
+
+### UAT-TP-159 Holes are cut before the outline, in any order of picks
+
+- **Preconditions:** The toolpath of UAT-TP-158.
+- **Steps:**
+  1. Pick the large rectangle first and the circles last. Calculate and watch the simulation.
+  2. Set **Order** to `by_area`, calculate and watch again.
+  3. Set **Step down** to 2 mm and watch both orders again.
+- **Expected:** Every time both circles are cut to the full depth before the tool starts on the large rectangle.
+- [ ] Pass
+
+### UAT-TP-160 Parts too close for the tool
+
+- **Preconditions:** A drawing with two rectangles 4 mm apart; the 6 mm tool.
+- **Steps:**
+  1. Add a **2D contour** on both and calculate.
+  2. Change to the 3 mm tool and calculate.
+- **Expected:** Step 1: the error `cam.contour_2d.part_cut` with a size and a place, and nothing is calculated. Step 2: the toolpath is calculated.
+- [ ] Pass
+
+### UAT-TP-161 Automatic tabs keep off corners
+
+- **Preconditions:** The toolpath of UAT-TP-158.
+- **Steps:**
+  1. Set tabs **Mode** to `count`, **Count** 4, **Width** 6, **Height** 2. Calculate and simulate, and look at the Z of the path over a tab.
+  2. Set **Count** to 20 and calculate.
+  3. Set **Count** back to 4. Set the **Bottom** offset to `-0.5` (into the table) and then to `1` (short of the underside), and calculate each time.
+- **Expected:** Step 1: each curve has tabs, none at or over a corner of a rectangle seen from outside; the warning `part_loose` is gone. Step 2: the warning `cam.contour_2d.tabs.dropped` says how many fit, and the tabs do not run into each other. Step 1 and step 3: the path over a tab is 2 mm above the underside of the sheet with the bottom at the underside or in the table, so the tab is 2 mm thick. With the bottom 1 mm short of the underside it is 2 mm above the bottom of the cut.
+- [ ] Pass
+
+### UAT-TP-162 Placed tabs stay where they are put
+
+- **Preconditions:** The toolpath of UAT-TP-158.
+- **Steps:**
+  1. Set tabs **Mode** to `points` and type one point on each long side of the large rectangle. Calculate.
+  2. Change the drawing's rectangle to 120 x 60 mm, import it again and calculate.
+- **Expected:** Tabs are only on the large rectangle, at the points. After the new import they are at the same places, or on the nearest curve with the warning `cam.contour_2d.tabs.moved`. The circles and the other rectangle come free and `part_loose` says so.
+- [ ] Pass
+
+### UAT-TP-163 A skin holds the parts
+
+- **Preconditions:** The toolpath of UAT-TP-158, tabs off.
+- **Steps:**
+  1. Set **Skin left at the bottom** to 0.4 mm. Calculate, look at the lowest Z and simulate.
+  2. Turn on **Last pass cuts the skin**. Calculate and simulate.
+  3. Turn tabs on.
+- **Expected:** Step 1: no move goes below 5.6 mm under the top of the sheet, and there is no `part_loose`. Step 2: all passes stop there except the last on each curve, which goes to the bottom; `part_loose` is back. Step 3: the error `param.contour_2d.tabs.skin`.
+- [ ] Pass
+
+### UAT-TP-164 A last pass with its own allowance
+
+- **Preconditions:** The toolpath of UAT-TP-158 with 4 tabs.
+- **Steps:**
+  1. Set **Last pass allowance** to 0.5 mm and **Last pass direction** to `conventional`. Calculate and simulate.
+  2. Set tabs to off and calculate.
+- **Expected:** Step 1: the passes stay 0.5 mm off each curve; then one pass at full depth goes round at the size of the curve, the other way. Step 2: the error `cam.contour_2d.last_pass_loose`.
+- [ ] Pass
+
+### UAT-TP-165 A long ramp goes over the tabs
+
+- **Preconditions:** The toolpath of UAT-TP-158 with 4 tabs.
+- **Steps:**
+  1. Set **Ramp** to `profile` with an angle of 3 degrees. Calculate and simulate.
+- **Expected:** The tool goes down along the outline on every level, also on the levels with tabs, and rises over each tab. The tool plunges only as far as the passes before have cut. No warning `cam.linking.ramp_fallback`.
+- [ ] Pass
+
+### UAT-TP-166 A start point for each curve
+
+- **Preconditions:** The toolpath of UAT-TP-158.
+- **Steps:**
+  1. In **Start points** type a point on the left side of the large rectangle and one on the top of one circle, separated by `;`. Calculate.
+- **Expected:** The two curves start at those places. The others start near the end of the cut before.
+- [ ] Pass
+
+### UAT-TP-167 Leads keep out of the parts
+
+- **Preconditions:** The toolpath of UAT-TP-158.
+- **Steps:**
+  1. Set the lead-in to an arc of 12 mm radius. Calculate and simulate.
+- **Expected:** No lead enters a part. At the circles the leads are shorter or left out, and `cam.linking.lead.changed` or `cam.linking.lead.dropped` says so.
+- [ ] Pass
+
+### UAT-TP-168 An island inside a hole
+
+- **Preconditions:** A drawing with a square of 80 mm, a circle of 60 mm in it, a square of 25 mm in the circle and a circle of 14 mm in that square.
+- **Steps:**
+  1. Add a **2D contour** on all four with 4 tabs. Calculate and simulate.
+- **Expected:** Cut in this order: the small circle (inside), the small square (outside), the large circle (inside), the large square (outside).
+- [ ] Pass
+
+### UAT-TP-169 An open curve with side auto
+
+- **Preconditions:** A drawing with a rectangle and one single line.
+- **Steps:**
+  1. Add a **2D contour** on both and calculate.
+  2. Remove the line from the picks, or set **Side** to `on` for a toolpath of its own.
+- **Expected:** Step 1: the error `param.contour_2d.side.closure` says that `auto` needs closed curves. Step 2: it calculates.
 - [ ] Pass

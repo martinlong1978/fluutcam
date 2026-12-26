@@ -9,15 +9,18 @@
 //! (CH-02). [`read`] and [`write`] round-trip a canonical file byte for
 //! byte.
 
+mod artwork;
 mod read;
 mod write;
 
 #[cfg(test)]
 mod tests;
 
+pub use artwork::{Artwork, ArtworkKind, Placed};
 pub use read::{LoadError, Loaded, read};
 pub use write::write;
 
+pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, write_artwork, write_placed};
 pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, wrong_in_sheet};
 pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,
@@ -34,7 +37,7 @@ use std::sync::Arc;
 /// libraries (D06 §7.2.1), or `fluut.project/1.2` when it has a linked
 /// model or named picks (spec 02 §2.1), or `fluut.project/1.4` when it has
 /// fingerprints of picks (#178), or `fluut.project/1.5` when it has a Sheet
-/// (#136); the reader accepts minors up to
+/// (#136) or artwork (#137); the reader accepts minors up to
 /// [`PROJECT_MINOR`] and runs the migrations of older minors.
 pub const PROJECT_FORMAT: &str = "fluut.project";
 pub const PROJECT_MAJOR: u32 = 1;
@@ -56,6 +59,8 @@ pub struct Project {
     /// or absolute. In load order; empty is not written.
     pub tool_libraries: Vec<String>,
     pub geometry: Vec<GeometrySource>,
+    /// What Sheets place and their toolpaths pick (D19 §3.3).
+    pub artwork: Vec<Artwork>,
     /// In machining order.
     pub setups: Vec<Arc<Setup>>,
     /// What each pick looked like when it was made (#178). A pick without an
@@ -75,6 +80,7 @@ impl Project {
             post: None,
             tool_libraries: Vec::new(),
             geometry: Vec::new(),
+            artwork: Vec::new(),
             setups: Vec::new(),
             prints: Arc::default(),
             views: Vec::new(),
@@ -118,11 +124,16 @@ impl Project {
         self.geometry.iter().find(|g| g.id == id)
     }
 
-    /// Every id in the document: sources, Setups, toolpaths.
+    pub fn artwork(&self, id: &str) -> Option<&Artwork> {
+        self.artwork.iter().find(|a| a.id == id)
+    }
+
+    /// Every id in the document: sources, artwork, Setups, toolpaths.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.geometry
             .iter()
             .map(|g| g.id.as_str())
+            .chain(self.artwork.iter().map(|a| a.id.as_str()))
             .chain(self.setups.iter().map(|s| s.id.as_str()))
             .chain(
                 self.setups
@@ -814,6 +825,9 @@ pub struct Setup {
     pub clearance: Option<ClearanceSpec>,
     /// What holds the part; inherited as a whole list.
     pub fixtures: Option<Vec<Fixture>>,
+    /// What lies on a Sheet, in drawing order; no other kind has any. It is
+    /// the Setup's own, like its toolpaths: never inherited.
+    pub artwork: Vec<Placed>,
     pub toolpaths: Vec<Toolpath>,
 }
 
@@ -835,12 +849,18 @@ impl Setup {
             cut_through: None,
             clearance: None,
             fixtures: None,
+            artwork: Vec::new(),
             toolpaths: Vec::new(),
         }
     }
 
     pub fn toolpath(&self, id: &str) -> Option<&Toolpath> {
         self.toolpaths.iter().find(|t| t.id == id)
+    }
+
+    /// Where artwork `id` lies on this Sheet.
+    pub fn placed(&self, id: &str) -> Option<&Placed> {
+        self.artwork.iter().find(|x| x.artwork == id)
     }
 
     /// The first key set here that says how a model lies or what it is cut

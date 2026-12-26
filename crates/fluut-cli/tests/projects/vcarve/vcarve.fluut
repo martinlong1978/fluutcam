@@ -10,7 +10,7 @@ kind = "dxf"
 unit = "mm"
 
   [[geometry.body]]
-  id   = "b-1"
+  id   = "b-g1.1"
   name = "TEXT"
 
 [[setup]]
@@ -28,7 +28,7 @@ zero     = { method = "stock_top_corner", corner = "front_left" }
   tool = "shop#v-90"
 
     [setup.toolpath.geometry]
-    drive_curves = [{ body = "b-1" }]
+    drive_curves = [{ body = "b-g1.1" }]
 
     [setup.toolpath.passes]
     max_depth         = 2

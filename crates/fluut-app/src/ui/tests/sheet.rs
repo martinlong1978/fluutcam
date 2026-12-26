@@ -435,3 +435,69 @@ fn two_edits_from_one_old_snapshot_both_hold() {
         }
     }
 }
+
+fn artwork_edit(j: &mut crate::jobs::Jobs, key: &str, value: &str) {
+    j.edit(crate::jobs::Edit::Model(fluut_model::edit::Edit::Artwork(
+        fluut_model::edit::ArtworkEdit::SetPlace {
+            setup: "s1".into(),
+            artwork: "a1".into(),
+            key: key.into(),
+            value: Some(value.into()),
+        },
+    )));
+    j.wait_snapshot().unwrap();
+}
+
+/// The view of a Sheet is drawn again when artwork on it moves or is hidden.
+#[test]
+fn the_view_follows_the_artwork() {
+    let mut j = opened("sheet");
+    let outline = |j: &crate::jobs::Jobs| {
+        let scene = j.snapshot.as_ref().unwrap().scenes["s1"].clone();
+        let own = scene.edge_ids.iter().filter(|e| e.starts_with("a1/"));
+        (own.count(), scene.edges.points.clone())
+    };
+    let (n, before) = outline(&j);
+    assert!(n > 0);
+    artwork_edit(&mut j, "at", "[7, 0]");
+    let moved = outline(&j);
+    assert_eq!(moved.0, n);
+    assert_ne!(moved.1, before);
+    artwork_edit(&mut j, "hidden", "true");
+    assert_eq!(outline(&j).0, 0);
+    // It still cuts.
+    j.calculate(CalcTargets::All);
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    assert!(s.paths.contains_key("t3"), "the outline has a result");
+}
+
+/// A drawing that comes into a project with a Sheet lies on it, and one undo
+/// takes it away again.
+#[test]
+fn an_imported_drawing_lies_on_the_sheet() {
+    let dir = temp("drawing");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10">
+        <rect id="r" width="20" height="10" fill="none" stroke="black"/>
+        <circle id="c" cx="5" cy="5" r="2" display="none"/></svg>"#;
+    std::fs::write(dir.join("label.svg"), svg).unwrap();
+    // The import copies the file beside the project.
+    let mut j = crate::jobs::Jobs::start(|| {});
+    j.open(super::lock::copy_of("sheet", "drawing-on"));
+    j.wait();
+    let before = j.snapshot.clone().unwrap().project.clone();
+    j.import_model(dir.join("label.svg"));
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let a = s.project.artwork.last().unwrap();
+    assert_eq!((a.id.as_str(), a.name.as_str()), ("a4", "label"));
+    let on = s.project.setups[0].artwork.last().unwrap();
+    assert_eq!((on.artwork.as_str(), on.anchor.as_str()), ("a4", "centre"));
+    // Only what the drawing shows is in the view.
+    let own = s.scenes["s1"].edge_ids.iter();
+    assert_eq!(own.filter(|e| e.starts_with("a4/")).count(), 4);
+    j.undo();
+    j.wait();
+    assert_eq!(j.snapshot.as_ref().unwrap().project.artwork, before.artwork);
+    assert_eq!(j.snapshot.as_ref().unwrap().project.setups, before.setups);
+}

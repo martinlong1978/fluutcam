@@ -12,8 +12,8 @@ use crate::path2::seg_closest;
 use crate::region::{Inside, Loop2, Region2, Seg2};
 use fluut_geom::{Interval, Point2, Point3, Surface};
 use fluut_model::{Diagnostic, Sel};
-use fluut_topo::BrepBody;
 use fluut_topo::region::{PickFace, loose_ends, outline};
+use fluut_topo::{BrepBody, WireBody, WireCurve};
 
 /// Below this, a normal component counts as zero (vertical walls) or a unit
 /// one as exactly ±1 (horizontal faces).
@@ -78,6 +78,13 @@ pub fn picks<'a>(
                 return Err(Diagnostic::error(
                     "param.geometry.drive_faces.kind",
                     format!("`{id}` is an edge, not a face"),
+                )
+                .at(field));
+            }
+            Sel::Artwork(id) => {
+                return Err(Diagnostic::error(
+                    "param.geometry.drive_faces.kind",
+                    format!("artwork `{id}` has curves and no faces"),
                 )
                 .at(field));
             }
@@ -221,7 +228,7 @@ pub fn curve_pieces(
             }
             Sel::Body(id) => match &whole(g, id, field)?.geom {
                 BodyGeom::Wire(w) => {
-                    for c in &w.curves {
+                    for c in body_curves(w, id, field)? {
                         out.push(project_curve(&c.curve, c.range, tol));
                     }
                 }
@@ -231,6 +238,11 @@ pub fn curve_pieces(
                     }
                 }
             },
+            Sel::Artwork(id) => {
+                for c in artwork_curves(g, id, field)? {
+                    out.push(project_curve(&c.curve, c.range, tol));
+                }
+            }
         }
     }
     Ok(out)
@@ -252,6 +264,64 @@ fn whole<'a>(g: &'a SetupGeometry, id: &str, field: &str) -> Result<&'a SetupBod
         )
         .at(field)),
     }
+}
+
+/// The curves of the drawing `id` that a pick of it means: those that the
+/// drawing shows, never none.
+fn body_curves<'a>(
+    w: &'a WireBody,
+    id: &str,
+    field: &str,
+) -> Result<Vec<&'a WireCurve>, Diagnostic> {
+    let out: Vec<_> = w.shown().collect();
+    if out.is_empty() {
+        return Err(all_hidden(id, field));
+    }
+    Ok(out)
+}
+
+fn all_hidden(id: &str, field: &str) -> Diagnostic {
+    Diagnostic::error(
+        "art.empty",
+        format!("`{id}` has no curve that its drawing shows"),
+    )
+    .at(field)
+}
+
+/// The curves that a pick of artwork means: those of `a1` that its drawing
+/// shows, or the one curve `a1/e-g1.1.17`. Never none: a pick that finds
+/// nothing is an error, or the toolpath would seem to have nothing to do
+/// (D19 §3.7).
+fn artwork_curves<'a>(
+    g: &'a SetupGeometry,
+    id: &str,
+    field: &str,
+) -> Result<Vec<&'a WireCurve>, Diagnostic> {
+    let artwork = id.split_once('/').map_or(id, |x| x.0);
+    let mut bodies = g.artwork(artwork).peekable();
+    if bodies.peek().is_none() {
+        return Err(Diagnostic::error(
+            "art.unknown",
+            format!("Artwork `{artwork}` is not in the project, or not on this Sheet"),
+        )
+        .at(field));
+    }
+    if artwork != id {
+        return match g.edge(id) {
+            Some(EdgeRef::Wire(c)) => Ok(vec![c]),
+            _ => Err(missing(id, field)),
+        };
+    }
+    let mut out = Vec::new();
+    for b in bodies {
+        if let BodyGeom::Wire(w) = &whole(g, &b.id, field)?.geom {
+            out.extend(w.shown());
+        }
+    }
+    if out.is_empty() {
+        return Err(all_hidden(id, field));
+    }
+    Ok(out)
 }
 
 pub fn is_horizontal_plane(s: &Surface) -> bool {
@@ -476,7 +546,7 @@ fn closed_chains(pieces: Vec<Piece>, tol: f64, join: f64) -> Result<Vec<Chain>, 
 /// Whether loop `l` is inside loop `o`, of loops that do not cross. They can
 /// touch, so the point of `l` that decides is one that is off `o` (#209);
 /// `On` when all of `l` runs along `o`.
-fn place(l: &Loop2, o: &Loop2) -> Inside {
+pub(crate) fn place(l: &Loop2, o: &Loop2) -> Inside {
     /// A point this far off the other loop decides at once.
     const CLEAR: f64 = 0.1;
     let o = Region2 {
@@ -590,7 +660,7 @@ pub fn curve_points(
             }
             Sel::Body(id) => match &whole(g, id, field)?.geom {
                 BodyGeom::Wire(w) => {
-                    for c in w.curves.iter() {
+                    for c in body_curves(w, id, field)? {
                         out.push(edge_points(EdgeRef::Wire(c), chord));
                     }
                 }
@@ -600,6 +670,11 @@ pub fn curve_points(
                     }
                 }
             },
+            Sel::Artwork(id) => {
+                for c in artwork_curves(g, id, field)? {
+                    out.push(edge_points(EdgeRef::Wire(c), chord));
+                }
+            }
         }
     }
     Ok(out)

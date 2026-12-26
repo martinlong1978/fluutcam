@@ -23,7 +23,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 - **Preconditions:** A copy of `block`.
 - **Steps:**
   1. Run `fluut calc block.fluut`.
-- **Expected:** Three lines, for "Pocket", "Pocket floor raster" and "Cut out", each saying `calculated` with cut and rapid lengths and a time. Pocket reads `cut 3494.6 mm, rapid 324.6 mm, time 1:50`. Then two warnings for t3 (`param.heights.below_stock` and `cam.linking.ramp_fallback`). Exit status 0, because warnings do not fail the command.
+- **Expected:** Three lines, for "Pocket", "Pocket floor raster" and "Cut out", each saying `calculated` with cut and rapid lengths and a time. Pocket reads `cut 3494.6 mm, rapid 324.6 mm, time 1:50`. Then one warning for t3 (`param.heights.below_stock`). Exit status 0, because warnings do not fail the command.
 - [ ] Pass
 
 ### UAT-CLI-04 Simulate

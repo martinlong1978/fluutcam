@@ -219,7 +219,9 @@ impl PickMode {
                 .iter()
                 .position(|f| f == id)
                 .is_some_and(|i| self.filter.takes_face(scene.face_kinds[i])),
-            Sel::Edge(id) => self.filter.wants_edges() && scene.edge_ids.contains(id),
+            Sel::Edge(id) | Sel::Artwork(id) => {
+                self.filter.wants_edges() && scene.edge_ids.contains(id)
+            }
             Sel::Body(_) => false,
         }
     }
@@ -247,7 +249,7 @@ impl PickMode {
             items.push(sel.clone());
         }
         self.offer = match (sel, added, self.scene(s)) {
-            (Sel::Edge(id), true, Some(scene)) => loop_of(scene, id)
+            (Sel::Edge(id) | Sel::Artwork(id), true, Some(scene)) => loop_of(scene, id)
                 .into_iter()
                 .filter(|e| !items.contains(e))
                 .collect(),
@@ -301,6 +303,15 @@ impl PickMode {
     }
 }
 
+/// The pick of the edge or curve `id` of a scene: on a Sheet a curve of
+/// artwork.
+pub fn edge_sel(id: &str) -> Sel {
+    match id.split_once('/') {
+        Some((artwork, curve)) => Sel::artwork(artwork, Some(curve)),
+        None => Sel::Edge(id.to_owned()),
+    }
+}
+
 /// The first closed loop through the edge, as selections: horizontal face
 /// loops come first in `SetupScene::edge_loops`.
 fn loop_of(scene: &SetupScene, id: &str) -> Vec<Sel> {
@@ -313,7 +324,7 @@ fn loop_of(scene: &SetupScene, id: &str) -> Vec<Sel> {
         .find(|l| l.contains(&(at as u32)))
         .map_or_else(Vec::new, |l| {
             l.iter()
-                .map(|i| Sel::Edge(scene.edge_ids[*i as usize].clone()))
+                .map(|i| edge_sel(&scene.edge_ids[*i as usize]))
                 .collect()
         })
 }
@@ -353,7 +364,7 @@ pub fn seed(s: &Snapshot, kind: ToolpathTypeId, sel: &Selection) -> Option<(&'st
         Selection::Edge { setup, edge } => {
             let scene = s.scenes.get(setup)?;
             let known = scene.edge_ids.contains(edge);
-            (known && has(CURVES)).then(|| (CURVES, Sel::Edge(edge.clone())))
+            (known && has(CURVES)).then(|| (CURVES, edge_sel(edge)))
         }
         Selection::Face { setup, face } => {
             let scene = s.scenes.get(setup)?;
@@ -394,7 +405,15 @@ fn indices(scene: &SetupScene, sel: &Sel, h: &mut Highlight) {
         Sel::Face(id) => h
             .faces
             .extend(scene.faces.iter().position(|f| f == id).map(|i| i as u32)),
-        Sel::Edge(id) => h.edges.extend(
+        Sel::Artwork(id) if !id.contains('/') => {
+            let of = format!("{id}/");
+            let all = scene.edge_ids.iter().enumerate();
+            h.edges.extend(
+                all.filter(|(_, e)| e.starts_with(&of))
+                    .map(|(i, _)| i as u32),
+            );
+        }
+        Sel::Edge(id) | Sel::Artwork(id) => h.edges.extend(
             scene
                 .edge_ids
                 .iter()
@@ -441,7 +460,7 @@ pub fn highlight(
         // A body selected in the Browser lights up (#61).
         indices(scene, &Sel::Body(id.clone()), &mut h);
     } else if let Selection::Edge { edge, .. } = sel {
-        indices(scene, &Sel::Edge(edge.clone()), &mut h);
+        indices(scene, &edge_sel(edge), &mut h);
     } else if let Selection::Toolpath(id) = sel
         && let Some((_, t)) = s.project.toolpath(id)
     {

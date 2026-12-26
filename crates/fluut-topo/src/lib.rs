@@ -20,4 +20,4 @@ pub use check::{Issue, check};
 pub use mesh::MeshBody;
 pub use names::{EntityName, Names};
 pub use region::Regions;
-pub use wire::{WireBody, WireCurve};
+pub use wire::{CurveLook, WireBody, WireCurve};

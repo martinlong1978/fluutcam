@@ -529,6 +529,26 @@ fn contour_2d_codes() {
         &p("tabs = { mode = \"count\", height = 20 }"),
         &p("tabs = { mode = \"count\", height = 20.5 }"),
     );
+    // A tab stands on the underside of the stock where the cut goes past it:
+    // 1 mm past leaves 19 mm of stock that a tab can have.
+    let under = || Cx {
+        stock_bottom: Some(HEIGHTS.bottom + 1.0),
+        ..Cx::default()
+    };
+    case(
+        "param.contour_2d.tabs.height",
+        (
+            &tp("contour_2d", &p("tabs = { mode = \"count\", height = 19 }")),
+            &under(),
+        ),
+        (
+            &tp(
+                "contour_2d",
+                &p("tabs = { mode = \"count\", height = 19.5 }"),
+            ),
+            &under(),
+        ),
+    );
     params_case(
         "param.contour_2d.tabs.points.empty",
         "contour_2d",

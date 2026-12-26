@@ -190,14 +190,15 @@ fn a_script_makes_a_sheet_and_posts_it() {
         print(s.kind);
         print(s.cut_through);
         s.zero = #{ method: "sheet", at: "centre", z: "table" };
+        for a in ["a1", "a2"] { s.place(a, #{ anchor: "centre", at: [0, 0] }); }
         // A cut-out has a depth: through the sheet. Nothing else has.
         s.add_toolpath("contour_2d", #{
             name: "Cut out", tool: "shop#flat-6",
-            geometry: #{ drive_curves: [#{ body: "b-1" }] },
+            geometry: #{ drive_curves: [#{ artwork: "a1" }] },
         });
         let t = s.add_toolpath("engrave", #{
             name: "Sign", tool: "shop#v-60",
-            geometry: #{ drive_curves: [#{ body: "b-2" }] },
+            geometry: #{ drive_curves: [#{ artwork: "a2" }] },
         });
         try { p.post("all", "out.ngc", #{ post: "fluut/linuxcnc" }) } catch (e) { print(`${e}`) }
         t.passes.max_depth = 1.5;

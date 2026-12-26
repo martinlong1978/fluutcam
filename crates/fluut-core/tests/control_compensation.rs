@@ -446,7 +446,7 @@ fn session_on(name: &str, curve: &[Seg], passes: &str, linking: &str) -> Session
          zero = {{ method = \"stock_top_corner\", corner = \"front_left\" }}\n\
          [[setup.toolpath]]\nid = \"t1\"\nname = \"Edge\"\ntype = \"contour_2d\"\n\
          tool = \"shop#flat-6\"\n\
-         [setup.toolpath.geometry]\ndrive_curves = [{{ body = \"b-1\" }}]\n\
+         [setup.toolpath.geometry]\ndrive_curves = [{{ body = \"b-g1.1\" }}]\n\
          [setup.toolpath.heights]\nbottom = {{ ref = \"stock_top\", offset = -6 }}\n\
          [setup.toolpath.passes]\ncompensation = \"control\"\n{passes}\n\
          [setup.toolpath.linking]\n{linking}\n"
@@ -591,7 +591,7 @@ fn a_control_keeps_the_tool_beside_the_curve() {
                 };
                 let more = more.replace("POINTS", at);
                 let start = if closed {
-                    "start_point = [20, 0, 0]\n"
+                    "start_points = [[20, 0, 0]]\n"
                 } else {
                     ""
                 };
@@ -665,7 +665,7 @@ fn a_control_never_goes_down_on_the_edge() {
         for (j, (name, linking)) in links.iter().enumerate() {
             for (k, more) in [
                 "",
-                "start_point = [38.5, 1.5, 0]\n",
+                "start_points = [[38.5, 1.5, 0]]\n",
                 "max_segment_length = 2\n",
                 "output_arcs = false\n",
             ]
@@ -768,7 +768,7 @@ fn refused(s: &mut Session) -> Option<fluut_model::Diagnostic> {
 /// the message gives the place.
 #[test]
 fn a_contour_where_the_tool_does_not_fit_is_refused() {
-    let inside = "side = \"inside\"\nstart_point = [15, 0, 0]\n";
+    let inside = "side = \"inside\"\nstart_points = [[15, 0, 0]]\n";
     // (name, curve, passes, a box that the place is in)
     let cases = [
         ("neck", rooms(5.0), "", [[30.0, 12.5], [50.0, 17.5]]),
@@ -848,8 +848,8 @@ fn a_contour_where_the_tool_does_not_fit_is_refused() {
 /// the tool beside the curve.
 #[test]
 fn a_contour_where_the_tool_fits_is_made() {
-    let inside = "side = \"inside\"\nstart_point = [15, 0, 0]\n";
-    let outside = "side = \"outside\"\nstart_point = [15, 0, 0]\n";
+    let inside = "side = \"inside\"\nstart_points = [[15, 0, 0]]\n";
+    let outside = "side = \"outside\"\nstart_points = [[15, 0, 0]]\n";
     let corner = |c: f64| {
         outline(&[
             ([0.0, 0.0], 0.0),
@@ -871,7 +871,7 @@ fn a_contour_where_the_tool_fits_is_made() {
         (
             "outside-rooms",
             rooms(5.0),
-            "side = \"outside\"\nstart_point = [15, 0, 0]\n",
+            "side = \"outside\"\nstart_points = [[15, 0, 0]]\n",
         ),
     ] {
         for dir in ["climb", "conventional"] {
@@ -898,7 +898,7 @@ fn a_contour_where_the_tool_fits_is_made() {
 /// then too narrow for it.
 #[test]
 fn arcs_in_short_lines_leave_room_for_the_tool() {
-    let passes = "side = \"inside\"\nstart_point = [15, 0, 0]\noutput_arcs = false\n";
+    let passes = "side = \"inside\"\nstart_points = [[15, 0, 0]]\noutput_arcs = false\n";
     let curve = room(4.0);
     let mut s = session_on("in-lines-tight", &curve, passes, &both(LEADS));
     let d = refused(&mut s).expect("a control would stop on the lead");
@@ -923,7 +923,7 @@ fn a_tiny_move_that_rounding_turns_is_refused() {
         ([0.0, 30.0], 0.0),
     ]);
     for side in ["inside", "outside"] {
-        let passes = format!("side = \"{side}\"\nstart_point = [15, 0, 0]\n");
+        let passes = format!("side = \"{side}\"\nstart_points = [[15, 0, 0]]\n");
         let mut s = session_on(&format!("tiny-{side}"), &curve, &passes, &both(LEADS));
         let d = refused(&mut s).expect("a control can stop there");
         assert_eq!(d.code, FIT, "{d:?}");
@@ -982,7 +982,7 @@ fn random_outlines_are_safe_or_refused() {
         };
         let arcs = case % 3 != 2;
         let passes = format!(
-            "side = \"{side}\"\ndirection = \"{dir}\"\nstart_point = [{}, {}, 0]\n\
+            "side = \"{side}\"\ndirection = \"{dir}\"\nstart_points = [[{}, {}, 0]]\n\
              output_arcs = {arcs}\n",
             start[0], start[1]
         );
@@ -1101,7 +1101,7 @@ fn a_later_toolpath_knows_that_the_part_beside_the_path_still_stands() {
     let all = ["control", "computer"].map(|k| [(k, -1.2), (k, 3.0)]);
     for (kind, offset) in all.concat() {
         let name = format!("after-{kind}-{offset}");
-        let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+        let passes = "side = \"outside\"\nstart_points = [[20, 0, 0]]\n";
         let s = session(&name, true, passes, &both(LEADS));
         let file = s.dir.join("p.fluut");
         let tools = s.dir.join("tools/shop.toml");
@@ -1117,7 +1117,7 @@ fn a_later_toolpath_knows_that_the_part_beside_the_path_still_stands() {
         let next = format!(
             "[[setup.toolpath]]\nid = \"t2\"\nname = \"Groove\"\ntype = \"trace\"\n\
                     tool = \"shop#flat-1\"\n[setup.toolpath.geometry]\n\
-                    drive_curves = [{{ body = \"b-1\" }}]\n[setup.toolpath.heights]\n\
+                    drive_curves = [{{ body = \"b-g1.1\" }}]\n[setup.toolpath.heights]\n\
                     top = {{ ref = \"stock_top\", offset = -5 }}\n\
                     bottom = {{ ref = \"stock_top\", offset = -6 }}\n\
                     [setup.toolpath.passes]\nside_offset = {offset}\n"
@@ -1146,7 +1146,7 @@ fn a_later_toolpath_knows_that_the_part_beside_the_path_still_stands() {
 /// A session of [`curve`] with the compensation `kind`, its file changed by
 /// `edit`, calculated.
 fn changed(name: &str, kind: &str, edit: &dyn Fn(String) -> String) -> (Session, Vec<String>) {
-    let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+    let passes = "side = \"outside\"\nstart_points = [[20, 0, 0]]\n";
     let s = session(&format!("{name}-{kind}"), true, passes, &both(LEADS));
     let file = s.dir.join("p.fluut");
     drop(s);
@@ -1167,7 +1167,7 @@ fn every_post_goes_up_before_it_ends_the_compensation() {
     use fluut_post::builtin::BUILTIN_POSTS;
     let mut with = Vec::new();
     for retract in ["full", "minimum", "stay_down"] {
-        let passes = "side = \"outside\"\nstart_point = [20, 0, 0]\n";
+        let passes = "side = \"outside\"\nstart_points = [[20, 0, 0]]\n";
         let linking = format!("{}retract = \"{retract}\"\n", both(LEADS));
         let mut s = session(&format!("posts-{retract}"), true, passes, &linking);
         program(&mut s).unwrap();
@@ -1292,7 +1292,7 @@ fn the_way_of_the_tool_is_that_of_the_control() {
     use fluut_path::linearize;
     for (n, (closed, side)) in sides().into_iter().enumerate() {
         let start = if closed {
-            "start_point = [20, 0, 0]\n"
+            "start_points = [[20, 0, 0]]\n"
         } else {
             ""
         };

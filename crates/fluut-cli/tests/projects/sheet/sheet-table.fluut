@@ -10,16 +10,37 @@ kind = "dxf"
 unit = "mm"
 
   [[geometry.body]]
-  id   = "b-1"
+  id   = "b-g1.1"
   name = "PART"
 
   [[geometry.body]]
-  id   = "b-2"
+  id   = "b-g1.2"
   name = "SIGN"
 
   [[geometry.body]]
-  id   = "b-3"
+  id   = "b-g1.3"
   name = "HOLES"
+
+[[artwork]]
+id     = "a1"
+name   = "Part"
+kind   = "file"
+source = "g1"
+layers = ["PART"]
+
+[[artwork]]
+id     = "a2"
+name   = "Sign"
+kind   = "file"
+source = "g1"
+layers = ["SIGN"]
+
+[[artwork]]
+id     = "a3"
+name   = "Holes"
+kind   = "file"
+source = "g1"
+layers = ["HOLES"]
 
 [[setup]]
 id          = "s1"
@@ -30,6 +51,21 @@ sheet       = { width = 120, length = 80, thickness = 6 }
 zero        = { method = "sheet", at = "centre", z = "table" }
 cut_through = 0.2
 
+  [[setup.artwork]]
+  artwork = "a1"
+  anchor  = "centre"
+  at      = [0, 0]
+
+  [[setup.artwork]]
+  artwork = "a2"
+  anchor  = "centre"
+  at      = [0, 0]
+
+  [[setup.artwork]]
+  artwork = "a3"
+  anchor  = "centre"
+  at      = [0, 0]
+
   [[setup.toolpath]]
   id   = "t1"
   name = "Sign"
@@ -37,7 +73,7 @@ cut_through = 0.2
   tool = "shop#v-60"
 
     [setup.toolpath.geometry]
-    drive_curves = [{ body = "b-2" }]
+    drive_curves = [{ artwork = "a2" }]
 
     [setup.toolpath.passes]
     max_depth = 1.5
@@ -49,7 +85,7 @@ cut_through = 0.2
   tool = "shop#drill-6"
 
     [setup.toolpath.geometry]
-    drive_curves = [{ body = "b-3" }]
+    drive_curves = [{ artwork = "a3" }]
 
     [setup.toolpath.heights]
     bottom = { ref = "stock_top", offset = -4 }
@@ -61,7 +97,7 @@ cut_through = 0.2
   tool = "shop#flat-6"
 
     [setup.toolpath.geometry]
-    drive_curves = [{ body = "b-1" }]
+    drive_curves = [{ artwork = "a1" }]
 
     [setup.toolpath.heights]
     bottom = { ref = "stock_bottom", offset = -0.2 }

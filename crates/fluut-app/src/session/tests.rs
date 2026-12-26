@@ -1285,12 +1285,12 @@ fn a_body_left_out_and_a_scale_typed_during_a_job_both_hold() {
     let s = during_a_job(&mut j, |s| {
         let mut m = PickMode::for_setup("s1", SetupPick::Bodies);
         vec![
-            m.hit(s, &Sel::Edge("e-2.0".into())).unwrap(),
+            m.hit(s, &Sel::Edge("e-g1.2.0".into())).unwrap(),
             change::setup_entry(s, "s1", "scale.0", "2").unwrap(),
         ]
     });
     let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
-    assert_eq!(g.bodies, Some(vec!["b-1".to_owned()]));
+    assert_eq!(g.bodies, Some(vec!["b-g1.1".to_owned()]));
     assert_eq!(g.scale.map(|k| k[0].v), Some(2.0));
 }
 
@@ -1298,12 +1298,12 @@ fn a_body_left_out_and_a_scale_typed_during_a_job_both_hold() {
 fn the_last_body_stays_when_both_are_left_out_during_a_job() {
     let mut j = opened("plate");
     let s = during_a_job(&mut j, |s| {
-        ["bodies.b-1", "bodies.b-2"]
+        ["bodies.b-g1.1", "bodies.b-g1.2"]
             .map(|k| change::setup_entry(s, "s1", k, "false").unwrap())
             .into()
     });
     let g = s.project.setup("s1").unwrap().geometry.clone().unwrap();
-    assert_eq!(g.bodies, Some(vec!["b-2".to_owned()]));
+    assert_eq!(g.bodies, Some(vec!["b-g1.2".to_owned()]));
     assert!(s.edit_error.is_some());
 }
 

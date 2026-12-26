@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The Setup kind `sheet` (D19 §3.2): its frame without a model, which
-//! drawings lie on it, and how deep a tool may go.
+//! The Setup kind `sheet` (D19 §3.2): its frame without a model, and how deep
+//! a tool may go. The artwork on it is in [`crate::artwork`].
 //!
 //! **Two places.** The origin of the sheet is its front left corner, on the
 //! top: X to the right, Y to the back, Z up. Drawings and clamps are placed
@@ -20,25 +20,16 @@
 use crate::fixture::Held;
 use crate::frame::{SetupFrame, fixture_shapes};
 use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
+use fluut_cam::stock::Profile;
 use fluut_geom::{Aabb3, Affine, Point3, Vec3};
 use fluut_model::Diagnostic;
-use fluut_model::project::{
-    ClearanceSpec, Corner, GeometrySource, SetupKind, SheetAt, SheetZ, SourceKind, ZeroSpec,
-};
+use fluut_model::project::{ClearanceSpec, Corner, SetupKind, SheetAt, SheetZ, ZeroSpec};
 use fluut_model::setup::ResolvedSetup;
 use fluut_path::{Segment, ToolpathResult};
 
 /// Slack for the rounding of the arithmetic, mm, as for the travel of the
 /// machine: a cut exactly to the limit is allowed.
 const SLACK: f64 = 1e-6;
-
-/// Whether the curves of `g` lie on every Sheet of the project: those of a
-/// drawing do. Until a drawing can be placed (#137), its own origin lies on
-/// the origin of the sheet and its Z 0 on the top. Bodies of a model are not
-/// on a Sheet.
-pub fn is_drawing(g: &GeometrySource) -> bool {
-    matches!(g.kind, SourceKind::Dxf | SourceKind::Svg)
-}
 
 fn size_missing(s: &ResolvedSetup) -> Diagnostic {
     Diagnostic::error(
@@ -92,7 +83,7 @@ fn underside(s: &ResolvedSetup) -> Option<f64> {
 }
 
 /// The frame of a Sheet: the box of the stock is the sheet. `bodies` are the
-/// curves of the drawings on it; there may be none.
+/// artwork on it; there may be none.
 pub(crate) fn frame(s: &ResolvedSetup, bodies: &[SetupBody]) -> Result<SetupFrame, Diagnostic> {
     let ([w, l, t], at, z) = placed(s).ok_or_else(|| size_missing(s))?;
     let (fx, fy) = at.part();
@@ -274,5 +265,32 @@ pub fn check(s: &ResolvedSetup, r: &ToolpathResult) -> Option<Diagnostic> {
     })
 }
 
+/// A warning for each edge of the Sheet `s` past which the tool cuts on the
+/// path `r`; empty for the other kinds of Setup. Above the sheet a tool may go
+/// where it likes.
+pub(crate) fn past_edges(s: &ResolvedSetup, r: &ToolpathResult, tool: &Profile) -> Vec<Diagnostic> {
+    let Some(([w, l, t], at, z)) = placed(s) else {
+        return Vec::new();
+    };
+    let top = match z {
+        SheetZ::Top => 0.0,
+        SheetZ::Table => t,
+    };
+    let Some(b) = edge::swept(r, tool, top) else {
+        return Vec::new();
+    };
+    // From the front left corner of the sheet.
+    let (x, y) = (at.part().0 * w, at.part().1 * l);
+    let over = crate::artwork::over_edge([b[0] + x, b[1] + y, b[2] + x, b[3] + y], [w, l]);
+    let warning = |(side, d): (&str, f64)| {
+        Diagnostic::warning(
+            "cam.sheet.beyond_edge",
+            format!("the tool cuts past the {side} edge of the sheet by {d:.3} mm"),
+        )
+    };
+    over.into_iter().map(warning).collect()
+}
+
+mod edge;
 #[cfg(test)]
 mod tests;

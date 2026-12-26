@@ -195,9 +195,9 @@ fn golden_contour_2d() {
 
 #[test]
 fn golden_pocket_2d_and_cut_out() {
-    // The cut-out goes 0.2 mm into the spoilboard, and the profile ramp
-    // cannot run over the tabs on the last level, so that level plunges.
-    let w = ["param.heights.below_stock", "cam.linking.ramp_fallback"];
+    // The cut-out goes 0.2 mm into the spoilboard. The profile ramp of the
+    // last level goes over the tabs.
+    let w = ["param.heights.below_stock"];
     golden(
         "projects/block/block.fluut",
         "fluut/linuxcnc",

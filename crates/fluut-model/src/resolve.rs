@@ -254,6 +254,9 @@ pub struct LinkingGroup {
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Side {
+    /// `contour_2d`: outside the outlines and inside the holes, by how the
+    /// closed curves lie in each other (D19 §4.4).
+    Auto,
     Inside,
     Outside,
     Left,
@@ -315,8 +318,15 @@ pub struct Contour2d {
     pub finishing_stepover: f64,
     pub finish_every_level: bool,
     pub spring_pass_count: i64,
-    /// Model frame M.
-    pub start_point: Option<[f64; 3]>,
+    /// What the passes before the last one leave on the wall; 0: none.
+    pub last_pass_allowance: f64,
+    pub last_pass_direction: CutDirection,
+    /// Thickness left at the bottom; 0: none.
+    pub skin: f64,
+    /// Whether the last pass cuts the skin off, else it stays.
+    pub skin_cut_off: bool,
+    /// Model frame M, one for each curve that has one.
+    pub start_points: Vec<[f64; 3]>,
     pub tabs: Tabs,
 }
 
@@ -1050,6 +1060,7 @@ fn lead_kind(s: &str) -> LeadKind {
 fn side(v: Option<&PValue>) -> Option<Side> {
     match v {
         Some(PValue::Enum(s)) => Some(match s.as_str() {
+            "auto" => Side::Auto,
             "inside" => Side::Inside,
             "left" => Side::Left,
             "right" => Side::Right,
@@ -1209,7 +1220,14 @@ pub fn resolve(p: &Params, tool: &Tool, material: Option<&str>) -> ResolvedParam
             finishing_stepover: g.num_or("passes.finishing_stepover", 0.1 * d),
             finish_every_level: g.flag("passes.finish_every_level", false),
             spring_pass_count: g.int("passes.spring_pass_count").unwrap_or(0),
-            start_point: g.point("passes.start_point"),
+            last_pass_allowance: g.num_or("passes.last_pass_allowance", 0.0),
+            last_pass_direction: direction(match g.text("passes.last_pass_direction") {
+                "" => g.text("passes.direction"),
+                d => d,
+            }),
+            skin: g.num_or("passes.skin", 0.0),
+            skin_cut_off: g.flag("passes.skin_cut_off", false),
+            start_points: g.points("passes.start_points"),
             tabs: Tabs {
                 mode: match g.text("passes.tabs.mode") {
                     "count" => TabMode::Count,

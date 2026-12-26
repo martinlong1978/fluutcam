@@ -101,7 +101,7 @@ pub enum Source<'a> {
 /// The text of a template file (`fluut.template/1`, version 1.0) made from
 /// a Setup or a toolpath of `project` (spec 03 §3.10.6). It holds the type
 /// and parameters, never the geometry selection: a Setup template has no
-/// `geometry`, no `based_on` and no ids, and a toolpath template has no tool
+/// `geometry`, no artwork, no `based_on` and no ids, and a toolpath template has no tool
 /// (the tool is chosen when it is applied). The inline toolpaths of a Setup
 /// template keep their names and tools.
 ///
@@ -149,7 +149,7 @@ pub fn save_text(
                 Some(Value::Array(a)) => a,
                 _ => Vec::new(),
             };
-            for k in ["id", "name", "based_on", "geometry"] {
+            for k in ["id", "name", "based_on", "geometry", "artwork"] {
                 setup.remove(k);
             }
             for e in &mut entries {
@@ -437,7 +437,7 @@ impl Library {
         };
         let mut w = Vec::new();
         for (k, v) in &fields {
-            if k == "geometry" || k == "id" || k == "based_on" {
+            if ["geometry", "id", "based_on", "artwork"].contains(&k.as_str()) {
                 return Err(fail(format!(
                     "`setup.{k}` is chosen when the template is applied"
                 )));

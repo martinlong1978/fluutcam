@@ -10,11 +10,11 @@ kind = "dxf"
 unit = "mm"
 
   [[geometry.body]]
-  id   = "b-1"
+  id   = "b-g1.1"
   name = "OUTLINE"
 
   [[geometry.body]]
-  id   = "b-2"
+  id   = "b-g1.2"
   name = "POCKET"
 
 [[setup]]
@@ -32,7 +32,7 @@ zero     = { method = "stock_top_corner", corner = "front_left" }
   tool = "shop#flat-6"
 
     [setup.toolpath.geometry]
-    drive_curves = [{ body = "b-2" }]
+    drive_curves = [{ body = "b-g1.2" }]
 
     [setup.toolpath.heights]
     top    = { ref = "stock_top", offset = 0 }
@@ -52,7 +52,7 @@ zero     = { method = "stock_top_corner", corner = "front_left" }
   tool = "shop#flat-6"
 
     [setup.toolpath.geometry]
-    drive_curves = [{ body = "b-1" }]
+    drive_curves = [{ body = "b-g1.1" }]
 
     [setup.toolpath.heights]
     top    = { ref = "stock_top", offset = 0 }

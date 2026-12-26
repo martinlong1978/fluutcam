@@ -62,24 +62,24 @@ fn bodies_are_checked_and_picked_on_the_model() {
     let mut h = harness();
     h.step();
     plate_setup(&mut h);
-    h.get_by_label("POCKET (b-2)");
+    h.get_by_label("POCKET (b-g1.2)");
     // A check box is one edit.
     let r = snapshot(&mut h).revision;
-    h.get_by_role_and_label(Role::CheckBox, "POCKET (b-2)")
+    h.get_by_role_and_label(Role::CheckBox, "POCKET (b-g1.2)")
         .click();
     newer(&mut h, r);
-    assert_eq!(bodies(&mut h), Some(vec!["b-1".to_owned()]));
+    assert_eq!(bodies(&mut h), Some(vec!["b-g1.1".to_owned()]));
     // Pick mode: the first Pick button is the bodies'.
     h.get_all_by_label("Pick").next().unwrap().click();
     h.run_steps(2);
     let m = app(&mut h).ui.pick.clone().unwrap();
     assert_eq!(m.setup, Some(("s1".to_owned(), SetupPick::Bodies)));
     h.get_by_label("Done");
-    click_entity(&mut h, &Sel::Edge("e-2.0".into()));
+    click_entity(&mut h, &Sel::Edge("e-g1.2.0".into()));
     assert_eq!(bodies(&mut h), None);
     assert!(app(&mut h).ui.pick.is_some(), "a body pick stays open");
-    click_entity(&mut h, &Sel::Edge("e-1.0".into()));
-    assert_eq!(bodies(&mut h), Some(vec!["b-2".to_owned()]));
+    click_entity(&mut h, &Sel::Edge("e-g1.1.0".into()));
+    assert_eq!(bodies(&mut h), Some(vec!["b-g1.2".to_owned()]));
     // Undo takes back one pick, and Esc ends the mode.
     h.get_by_label("Undo").click();
     settle(&mut h);
@@ -94,7 +94,7 @@ fn stock_from_a_body_is_chosen_and_picked() {
     let mut h = harness();
     h.step();
     plate_setup(&mut h);
-    h.get_by_role_and_label(Role::CheckBox, "POCKET (b-2)")
+    h.get_by_role_and_label(Role::CheckBox, "POCKET (b-g1.2)")
         .click();
     settle(&mut h);
     let r = snapshot(&mut h).revision;
@@ -102,14 +102,24 @@ fn stock_from_a_body_is_chosen_and_picked() {
     newer(&mut h, r);
     let stock =
         |h: &mut Harness<'static, State>| snapshot(h).project.setup("s1").unwrap().stock.clone();
-    assert_eq!(stock(&mut h), Some(StockSpec::Body { body: "b-2".into() }));
+    assert_eq!(
+        stock(&mut h),
+        Some(StockSpec::Body {
+            body: "b-g1.2".into()
+        })
+    );
     // Pick the other body as the stock: a single value ends the pick.
     let n = app(&mut h).jobs.snapshot.clone().unwrap().revision;
     app(&mut h).ui.pick = Some(PickMode::for_setup("s1", SetupPick::StockBody));
-    click_entity(&mut h, &Sel::Edge("e-1.0".into()));
+    click_entity(&mut h, &Sel::Edge("e-g1.1.0".into()));
     h.run_steps(2);
     assert!(snapshot(&mut h).revision > n);
-    assert_eq!(stock(&mut h), Some(StockSpec::Body { body: "b-1".into() }));
+    assert_eq!(
+        stock(&mut h),
+        Some(StockSpec::Body {
+            body: "b-g1.1".into()
+        })
+    );
     assert!(app(&mut h).ui.pick.is_none());
 }
 
@@ -401,7 +411,7 @@ fn a_rotary_setup_takes_a_body_as_stock_in_the_inspector() {
     for (key, text) in [
         ("machine", "fluut/generic-4axis-router@1"),
         ("kind", "rotary"),
-        ("bodies.b-2", "false"),
+        ("bodies.b-g1.2", "false"),
     ] {
         let s = snapshot(&mut h);
         let e = if key == "machine" {
@@ -422,7 +432,9 @@ fn a_rotary_setup_takes_a_body_as_stock_in_the_inspector() {
     let s = snapshot(&mut h);
     assert_eq!(
         s.project.setup("s1").unwrap().stock,
-        Some(StockSpec::Body { body: "b-2".into() })
+        Some(StockSpec::Body {
+            body: "b-g1.2".into()
+        })
     );
     assert!(s.warnings.is_empty(), "{:?}", s.warnings);
     assert!(s.scenes["s1"].stock.is_some());

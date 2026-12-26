@@ -11,6 +11,7 @@ param-contour_2d-depths-both = set either step_down or depth_count, not both
 param-contour_2d-compensation-on = controller compensation needs a side other than `on`
 param-contour_2d-compensation-post = the post has no cutter_comp blocks
 param-contour_2d-tabs-points-empty = tab mode `points` needs at least one point
+param-contour_2d-tabs-skin = use tabs or a skin, not both
 param-pocket_2d-tool_shape = the tool is not flat or bull nosed: the floor will be scalloped
 param-face-tool_shape = the tool is not flat or bull nosed: the face will be scalloped
 param-bore-helix-post = the post has no helix support: the helices are posted as lines

@@ -1113,3 +1113,12 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   4. Look at the list **Kind** of both.
 - **Expected:** Step 1: the new Sheet shows the size, the zero and the allowed depth of **Front**, muted, with "from Front". Step 2: only the new Sheet changes. Step 3: it has the size of **Front** again. Step 4: the list has only **Sheet**.
 - [ ] Pass
+
+### UAT-SET-114 Artwork over the edge
+
+- **Preconditions:** A copy of the reference project `sheet`, closed.
+- **Steps:**
+  1. In a text editor, change `at` of the `[[setup.artwork]]` table of `a1` (the outline) to `[30, 0]`. Open the project, select the Setup **Front** and look at the Messages tab.
+  2. Click **Calculate all**. Look at the messages of **Cut out**, and at its path.
+- **Expected:** Step 1: `art.place.outside` says that the outline hangs over the right edge, and by how much. Step 2: `cam.sheet.beyond_edge` says how far the tool cuts past the right edge, which is more by the width of the tool. The path follows the whole outline, also outside the sheet.
+- [ ] Pass

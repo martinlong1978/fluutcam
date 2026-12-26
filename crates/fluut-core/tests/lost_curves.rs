@@ -63,7 +63,7 @@ fn errors(s: &mut Session) -> Vec<Diagnostic> {
     errors.cloned().collect()
 }
 
-const WHOLE: &str = "drive_curves = [{ body = \"b-1\" }]";
+const WHOLE: &str = "drive_curves = [{ body = \"b-g1.1\" }]";
 
 /// An island whose spline has too few knots.
 const SPLINE: &str = "0\nSPLINE\n8\nPart\n70\n8\n71\n3\n40\n0\n40\n1\n\
@@ -116,10 +116,10 @@ fn a_toolpath_on_a_drawing_that_lost_a_curve_stops() {
 #[test]
 fn single_curves_of_such_a_drawing_give_a_warning() {
     const UNREAD: &str = "cam.geometry.drawing_incomplete";
-    let single = "drive_curves = [{ edge = \"e-1.0\" }, { edge = \"e-1.1\" }, \
-                  { edge = \"e-1.2\" }, { edge = \"e-1.3\" }]";
-    let limit = "drive_curves = [{ body = \"b-1\" }]\nboundary = { curves = [{ edge = \"e-1.0\" }, \
-                 { edge = \"e-1.1\" }, { edge = \"e-1.2\" }, { edge = \"e-1.3\" }] }";
+    let single = "drive_curves = [{ edge = \"e-g1.1.0\" }, { edge = \"e-g1.1.1\" }, \
+                  { edge = \"e-g1.1.2\" }, { edge = \"e-g1.1.3\" }]";
+    let limit = "drive_curves = [{ body = \"b-g1.1\" }]\nboundary = { curves = [{ edge = \"e-g1.1.0\" }, \
+                 { edge = \"e-g1.1.1\" }, { edge = \"e-g1.1.2\" }, { edge = \"e-g1.1.3\" }] }";
     // The island alone on its layer: that layer is not there.
     let other = SPLINE.replace("Part", "Other");
     for (name, text, geometry, layer) in [
@@ -166,8 +166,8 @@ fn the_error_says_where_the_curve_is() {
 
 #[test]
 fn a_boundary_that_lost_a_curve_stops_too() {
-    let geometry = "drive_curves = [{ edge = \"e-1.0\" }, { edge = \"e-1.1\" }, { edge = \"e-1.2\" }, \
-                    { edge = \"e-1.3\" }]\nboundary = { curves = [{ body = \"b-1\" }] }";
+    let geometry = "drive_curves = [{ edge = \"e-g1.1.0\" }, { edge = \"e-g1.1.1\" }, { edge = \"e-g1.1.2\" }, \
+                    { edge = \"e-g1.1.3\" }]\nboundary = { curves = [{ body = \"b-g1.1\" }] }";
     // The same curves without the boundary are no fault.
     let single = geometry.split_once('\n').unwrap().0;
     let e = errors(&mut session("single", &dxf(SPLINE), "pocket_2d", single));

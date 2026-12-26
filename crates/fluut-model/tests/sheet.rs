@@ -409,6 +409,8 @@ fn a_new_toolpath_on_a_sheet_needs_a_depth_and_says_where() {
         let mut new = t.clone();
         sheet::new_toolpath(&mut new, SetupKind::Sheet);
         assert_eq!(new != t, kind == T::Contour2d, "{kind}");
+        // With its sides chosen from how the curves lie in each other.
+        assert_eq!(new.params.is_set("passes.side"), kind == T::Contour2d);
         let mut flat = t.clone();
         sheet::new_toolpath(&mut flat, SetupKind::ThreeAxis);
         assert_eq!(flat, t, "{kind}");

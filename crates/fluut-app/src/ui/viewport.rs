@@ -17,7 +17,7 @@ use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
-use crate::vm::pick::{PickMode, SetupPick, highlight};
+use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight};
 use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
 use crate::vm::setup::sheet;
@@ -135,7 +135,7 @@ fn entity(scene: Option<&SetupScene>, p: Pick) -> Option<Sel> {
     let s = scene?;
     match p {
         Pick::Face(i) => s.faces.get(i as usize).cloned().map(Sel::Face),
-        Pick::Edge(i) => s.edge_ids.get(i as usize).cloned().map(Sel::Edge),
+        Pick::Edge(i) => s.edge_ids.get(i as usize).map(|e| edge_sel(e)),
         Pick::Toolpath(_) | Pick::None => None,
     }
 }

@@ -51,14 +51,19 @@ pub fn missing_depth(p: &Params) -> Option<&'static str> {
 
 /// What a new toolpath gets in a Setup of `kind`. On a Sheet a new contour
 /// cuts the part out, down to the underside of the sheet; it is the only type
-/// whose depth is known (D19 decision 12). A depth that `t` has already stays.
+/// whose depth is known (D19 decision 12). It also takes its sides from how
+/// the curves lie in each other (`side = "auto"`, D19 §4.4). A depth or a
+/// side that `t` has already stays.
 pub fn new_toolpath(t: &mut Toolpath, kind: SetupKind) {
-    if kind == SetupKind::Sheet
-        && t.kind() == ToolpathTypeId::Contour2d
-        && !t.params.is_set("heights.bottom")
-    {
-        let through = PValue::Height(HeightSpec::new("stock_bottom", 0.0));
-        let set = t.params.set("heights.bottom", Some(through));
-        debug_assert!(set.is_ok(), "{set:?}");
+    if kind != SetupKind::Sheet || t.kind() != ToolpathTypeId::Contour2d {
+        return;
+    }
+    let through = PValue::Height(HeightSpec::new("stock_bottom", 0.0));
+    let auto = PValue::Enum("auto".into());
+    for (key, value) in [("heights.bottom", through), ("passes.side", auto)] {
+        if !t.params.is_set(key) {
+            let set = t.params.set(key, Some(value));
+            debug_assert!(set.is_ok(), "{set:?}");
+        }
     }
 }

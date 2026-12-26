@@ -370,9 +370,11 @@ pub fn link_over(
             } else {
                 ramp_top
             };
-            out.line(Point3::new(e.x(), e.y(), plunge_to), Mv::Plunge);
+            // A ramp can begin over a tab.
+            let onto = z_along(&plan.over, 0.0).map_or(plunge_to, |tab| plunge_to.max(tab));
+            out.line(Point3::new(e.x(), e.y(), onto), Mv::Plunge);
             if plunge_to > z0 {
-                run_ramp(&mut out, &plan, z0);
+                run_ramp(&mut out, &plan, plunge_to, z0);
             }
             out.pass(PassKind::Ramp, None);
         }
@@ -640,6 +642,9 @@ struct RampPlan {
     /// Profile: the path to follow down once (closed paths), or a leg to
     /// go out and back on `n` times (open paths).
     profile: Option<(Path2, Option<usize>)>,
+    /// The tabs under a profile ramp: the lowest Z by the length along it,
+    /// linear between; empty without tabs.
+    over: Vec<(f64, f64)>,
 }
 
 fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &LinkCx) -> RampPlan {
@@ -652,6 +657,7 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
         helix: None,
         zigzag: None,
         profile: None,
+        over: Vec::new(),
     };
     let dz = cut.ramp_from - z0;
     if r.kind == RampKind::Plunge || dz <= EPS {
@@ -705,7 +711,8 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
         })
     };
     let try_profile = || -> Option<RampPlan> {
-        if !cut.profile.is_empty() {
+        // Over tabs only a ramp that goes round: it rises over each.
+        if !cut.profile.is_empty() && !cut.path.closed {
             return None;
         }
         let path = &cut.path;
@@ -732,7 +739,19 @@ fn plan_ramp(cut: &Cut, lead_in: Option<&Path2>, entry: Point2, z0: f64, cx: &Li
                 segs.extend(path.segs.iter().copied());
             }
             let ramp = Path2::open(segs);
+            // The tabs along the ramp, which is a tail of the path and then
+            // whole laps of it.
+            let lead = ramp.length() - laps.trunc() * total;
+            let mut over = Vec::new();
+            for &(s, z) in &cut.profile {
+                if lead > 0.0 && s >= total - lead {
+                    over.push((s - (total - lead), z));
+                }
+                over.extend((0..laps as usize).map(|l| (lead + l as f64 * total + s, z)));
+            }
+            over.sort_by(|a, b| a.0.total_cmp(&b.0));
             Some(RampPlan {
+                over,
                 kind: RampKind::Profile,
                 entry: ramp.start(),
                 skip_lead: true,
@@ -780,13 +799,61 @@ fn plain_clone(p: &RampPlan) -> RampPlan {
         helix: None,
         zigzag: None,
         profile: None,
+        over: Vec::new(),
+    }
+}
+
+/// The Z along `at` of the breakpoints `points`, linear between them.
+fn z_along(points: &[(f64, f64)], at: f64) -> Option<f64> {
+    let first = points.first()?;
+    if at <= first.0 {
+        return Some(first.1);
+    }
+    for w in points.windows(2) {
+        if at <= w[1].0 {
+            let f = if w[1].0 > w[0].0 {
+                (at - w[0].0) / (w[1].0 - w[0].0)
+            } else {
+                1.0
+            };
+            return Some(w[0].1 + (w[1].1 - w[0].1) * f);
+        }
+    }
+    points.last().map(|p| p.1)
+}
+
+/// A ramp from `z_hi` down to `z0` along `path` that goes over the tabs
+/// `over`.
+fn ramp_over(out: &mut Out, path: &Path2, over: &[(f64, f64)], z_hi: f64, z0: f64) {
+    let total = path.length();
+    let slope = |a: f64| z_hi + (z0 - z_hi) * (a / total).clamp(0.0, 1.0);
+    let mut cuts: Vec<f64> = over
+        .iter()
+        .map(|p| p.0)
+        .filter(|&a| a > 0.0 && a < total)
+        .collect();
+    cuts.push(total);
+    // And where the ramp comes down onto a tab.
+    let mut last = (0.0, slope(0.0) - z_along(over, 0.0).unwrap_or(z0));
+    for k in 0..cuts.len() {
+        let a = cuts[k];
+        let d = slope(a) - z_along(over, a).unwrap_or(z0);
+        if last.1 * d < 0.0 {
+            cuts.push(last.0 + (a - last.0) * last.1 / (last.1 - d));
+        }
+        last = (a, d);
+    }
+    cuts.sort_by(f64::total_cmp);
+    let mut at = 0.0;
+    for seg in path.split_at(&cuts, 1e-9).segs {
+        at += seg.length();
+        let z = slope(at).max(z_along(over, at).unwrap_or(z0));
+        out.seg(&seg, z, Mv::Ramp);
     }
 }
 
 /// Descends from the current Z to `z0` along the planned ramp.
-fn run_ramp(out: &mut Out, plan: &RampPlan, z0: f64) {
-    let Some(start) = out.cur() else { return };
-    let z_hi = start.z();
+fn run_ramp(out: &mut Out, plan: &RampPlan, z_hi: f64, z0: f64) {
     match plan.kind {
         RampKind::Helix => {
             if let Some((c, turn, n)) = plan.helix {
@@ -816,7 +883,8 @@ fn run_ramp(out: &mut Out, plan: &RampPlan, z0: f64) {
             }
         }
         RampKind::Profile => match &plan.profile {
-            Some((path, None)) => out.path_ramp(path, z0, Mv::Ramp),
+            Some((path, None)) if plan.over.is_empty() => out.path_ramp(path, z0, Mv::Ramp),
+            Some((path, None)) => ramp_over(out, path, &plan.over, z_hi, z0),
             Some((leg, Some(n))) => {
                 let back = leg.reversed();
                 for k in 1..=*n {

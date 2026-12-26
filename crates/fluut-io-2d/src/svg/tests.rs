@@ -342,9 +342,9 @@ fn ignored_and_unsupported_elements() {
          <title>t</title><foo:bar xmlns:foo=\"urn:x\"/>",
     ));
     assert!(r.wires.is_empty());
-    assert_eq!(r.report.ignored.get("text"), Some(&1));
+    assert_eq!(r.report.texts, ["hi"]);
     assert_eq!(r.report.ignored.get("image"), Some(&1));
-    assert_eq!(r.report.ignored.get("style"), Some(&1));
+    assert_eq!(r.report.ignored.len(), 1);
     assert_eq!(r.report.unsupported.get("frobnicate"), Some(&1));
     assert_eq!(r.report.unsupported.len(), 1);
 }

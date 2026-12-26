@@ -3,16 +3,18 @@
 //! DXF reader (design D05 §3).
 //!
 //! An own reader of ASCII group-code pairs, so that every count is bounded
-//! (CH-09). Only the `HEADER` (for `$INSUNITS`), `BLOCKS` and `ENTITIES`
-//! sections are read. Curves keep their kind: arcs stay circles, ellipses
+//! (CH-09). Only the `HEADER` (for `$INSUNITS`), `TABLES` (for the layers),
+//! `BLOCKS` and `ENTITIES` sections are read. Curves keep their kind: arcs stay circles, ellipses
 //! stay ellipses, splines stay B-splines. Each layer becomes one wire body.
 
 use crate::conic::{NoCurve, arc, line, transform};
+use crate::look::{self, Looks};
 use crate::report::{Import2D, ImportReport, Limits, Options, ReadError, Unit};
 use fluut_geom::bspline::basis::{SMALL, ders_basis_funs_n, find_span};
 use fluut_geom::{Affine, BSplineCurve3, Curve3, Interval, Point3, Vec3};
-use fluut_topo::{Lost, LostKind, WireBody, WireCurve};
+use fluut_topo::{CurveLook, Lost, LostKind, WireBody, WireCurve};
 use glam::{DMat3, DVec3};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -58,6 +60,7 @@ pub fn read_dxf(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
     let mut out = Out {
         layers: Vec::new(),
         index: BTreeMap::new(),
+        looks: Looks::default(),
         curves: 0,
         lost: Vec::new(),
         items: 0,
@@ -66,7 +69,7 @@ pub fn read_dxf(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
     };
     let root = Affine::scale(s, s, s);
     for e in &dxf.entities {
-        out.emit(e, &root, None, 0, &dxf)?;
+        out.emit(e, &root, &Within::default(), 0, &dxf)?;
     }
     if let Some(line) = dxf.cut {
         out.lose(
@@ -96,13 +99,20 @@ pub fn read_dxf(bytes: &[u8], opts: &Options) -> Result<Import2D, ReadError> {
     };
     let wires: Vec<WireBody> = layers
         .into_iter()
-        .map(|(name, curves)| WireBody {
-            lost: of(&name),
-            name,
-            tol_model: opts.tol_model,
-            curves,
+        .map(|(name, drawn)| {
+            let (curves, looks) = drawn.into_iter().unzip();
+            WireBody {
+                lost: of(&name),
+                name,
+                tol_model: opts.tol_model,
+                curves,
+                looks,
+                numbers: Vec::new(),
+            }
         })
         .collect();
+    let hidden = wires.iter().flat_map(|w| &w.looks).filter(|l| l.hidden);
+    report.hidden = hidden.count() as u32;
     report.count_chains(&wires, opts.tol_model);
     Ok(Import2D { wires, report })
 }
@@ -191,6 +201,50 @@ struct Ent<'a> {
     line: u32,
     codes: Vec<(i32, &'a str)>,
     children: Vec<Ent<'a>>,
+}
+
+/// The width of a polyline: one for all of it, or the larger of those of its
+/// first piece. 0 for everything else.
+fn width_of(e: &Ent<'_>, max: f64) -> f64 {
+    if !matches!(e.kind, "LWPOLYLINE" | "POLYLINE") {
+        return 0.0;
+    }
+    let widths = [43, 40, 41].into_iter();
+    widths
+        .filter_map(|c| number(e.get(c)?, max))
+        .fold(0.0, f64::max)
+}
+
+/// The words of an entity with text, without the marks for fonts, heights
+/// and new lines that a paragraph has.
+fn words(e: &Ent<'_>) -> String {
+    let parts = e.codes.iter().filter(|(c, _)| matches!(c, 1 | 3));
+    // A part ends where the file breaks a long text, and not at a space; but
+    // a reader takes off a space at the end of a line.
+    let raw: Vec<&str> = parts.map(|x| x.1).take(100).collect();
+    let raw = raw.join(" ");
+    if e.kind != "MTEXT" {
+        return raw;
+    }
+    let mut out = String::new();
+    let mut chars = raw.chars().take(20_000);
+    while let Some(c) = chars.next() {
+        match c {
+            '{' | '}' => {}
+            '\\' => match chars.next() {
+                Some('P' | '~') => out.push(' '),
+                Some(c @ ('\\' | '{' | '}')) => out.push(c),
+                // Switched on or off, with nothing after it.
+                Some('L' | 'l' | 'O' | 'o' | 'K' | 'k') | None => {}
+                // The rest have a value up to a semicolon.
+                Some(_) => {
+                    let _ = chars.find(|c| *c == ';');
+                }
+            },
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Why an entity gave no curves: malformed (`Bad`, the entity is dropped
@@ -313,8 +367,19 @@ struct Block<'a> {
     entities: Vec<Ent<'a>>,
 }
 
+/// What the file says of a layer.
+#[derive(Debug, Clone, Copy)]
+struct Layer {
+    off: bool,
+    /// Hides a block on it whole, and not only what is on this layer.
+    frozen: bool,
+    color: [u8; 3],
+}
+
 struct Dxf<'a> {
     insunits: Option<i64>,
+    /// By upper-case name (layer names are case-insensitive).
+    layers: BTreeMap<String, Layer>,
     /// By upper-case name (block names are case-insensitive).
     blocks: BTreeMap<String, Block<'a>>,
     entities: Vec<Ent<'a>>,
@@ -330,6 +395,7 @@ fn parse<'a>(
     let mut p = Pairs::new(text);
     let mut dxf = Dxf {
         insunits: None,
+        layers: BTreeMap::new(),
         blocks: BTreeMap::new(),
         entities: Vec::new(),
         cut: None,
@@ -349,6 +415,7 @@ fn parse<'a>(
                 };
                 match name {
                     "HEADER" => dxf.insunits = header(&mut p)?.or(dxf.insunits),
+                    "TABLES" => layers(&mut p, &mut dxf.layers, limits, &mut items)?,
                     "BLOCKS" => blocks(&mut p, &mut dxf.blocks, limits, &mut items, report)?,
                     "ENTITIES" => {
                         let (ents, end) =
@@ -385,6 +452,56 @@ fn skip_section(p: &mut Pairs<'_>) -> Result<(), ReadError> {
         }
     }
     Ok(())
+}
+
+/// The layers from the tables section.
+fn layers(
+    p: &mut Pairs<'_>,
+    out: &mut BTreeMap<String, Layer>,
+    limits: &Limits,
+    items: &mut usize,
+) -> Result<(), ReadError> {
+    while let Some(pair) = p.next()? {
+        match (pair.code, pair.value) {
+            (0, "ENDSEC") => break,
+            (0, "EOF") => {
+                p.push_back(pair);
+                break;
+            }
+            (0, "LAYER") => {
+                *items += 1;
+                if *items > limits.max_items {
+                    return Err(ReadError::at(
+                        pair.line,
+                        format!("more than {} layers", limits.max_items),
+                    ));
+                }
+                let l = read_codes(p, pair, limits)?;
+                let int = |code| l.get(code).and_then(|v| v.parse::<i64>().ok());
+                let number = int(62).unwrap_or(7);
+                let layer = Layer {
+                    off: number < 0,
+                    frozen: int(70).unwrap_or(0) & 1 != 0,
+                    color: true_colour(&l)
+                        .or_else(|| {
+                            u8::try_from(number.unsigned_abs())
+                                .ok()
+                                .map(look::dxf_colour)
+                        })
+                        .unwrap_or([255; 3]),
+                };
+                out.insert(l.get(2).unwrap_or("").to_uppercase(), layer);
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The colour in code 420, which holds the three channels in one number.
+fn true_colour(e: &Ent<'_>) -> Option<[u8; 3]> {
+    let n = e.get(420)?.parse::<u32>().ok()?.to_be_bytes();
+    Some([n[1], n[2], n[3]])
 }
 
 /// `$INSUNITS` from the header section.
@@ -509,7 +626,13 @@ fn entities<'a>(
             }
             "VERTEX" => report.warn(format!("line {}: VERTEX outside a POLYLINE", e.line)),
             "SEQEND" => open_polyline = false,
-            "ATTRIB" => report.ignore("ATTRIB"),
+            // The words of a block at this place.
+            "ATTRIB" => {
+                let hidden = e.get(60) == Some("1") || e.int(70, 0).is_ok_and(|f| f & 1 != 0);
+                if let Some(t) = e.get(1).filter(|t| !hidden && !t.is_empty()) {
+                    report.text(t);
+                }
+            }
             _ => {
                 open_polyline = e.kind == "POLYLINE";
                 out.push(e);
@@ -522,9 +645,47 @@ fn entities<'a>(
 // ---------------------------------------------------------------------------
 // Entities to curves
 
+/// `name` in upper case, as layers and blocks are kept. Most names in a file
+/// are in upper case already, and this runs for every copy of an entity.
+fn upper(name: &str) -> Cow<'_, str> {
+    if name
+        .bytes()
+        .all(|b| b.is_ascii() && !b.is_ascii_lowercase())
+    {
+        name.into()
+    } else {
+        name.to_uppercase().into()
+    }
+}
+
+/// What an entity has from the block insert that it is in.
+#[derive(Default, Clone)]
+struct Within<'a> {
+    /// The layer that entities on layer `0` take.
+    layer0: Option<&'a str>,
+    /// The colour that entities coloured "by block" take.
+    color: Option<[u8; 3]>,
+    hidden: bool,
+    group: Option<String>,
+}
+
+/// The layer of an entity, and how it is drawn.
+struct On<'a> {
+    layer: &'a str,
+    color: [u8; 3],
+    hidden: bool,
+    /// It hides with its layer everything in a block that it inserts.
+    frozen: bool,
+    group: Option<&'a str>,
+}
+
+/// The curves of a layer, each with its look.
+type Drawn = Vec<(WireCurve, Arc<CurveLook>)>;
+
 struct Out {
-    layers: Vec<(String, Vec<WireCurve>)>,
+    layers: Vec<(String, Drawn)>,
     index: BTreeMap<String, usize>,
+    looks: Looks,
     curves: usize,
     /// What could not be read, with its layer if that is known.
     lost: Vec<(Option<String>, Lost)>,
@@ -534,8 +695,6 @@ struct Out {
 }
 
 const IGNORED: &[&str] = &[
-    "TEXT",
-    "MTEXT",
     "DIMENSION",
     "ARC_DIMENSION",
     "LARGE_RADIAL_DIMENSION",
@@ -560,8 +719,6 @@ const IGNORED: &[&str] = &[
     "SUN",
     "TABLE",
     "ACAD_TABLE",
-    "RTEXT",
-    "ARCALIGNEDTEXT",
     "OLEFRAME",
     "CAMERA",
     "UNDERLAY",
@@ -591,7 +748,7 @@ impl Out {
     fn push(
         &mut self,
         e: &Ent<'_>,
-        layer: &str,
+        on: &On,
         c: Result<WireCurve, NoCurve>,
         m: &Affine,
     ) -> Result<(), ReadError> {
@@ -601,11 +758,22 @@ impl Out {
                 self.report.dropped += 1;
                 if no == NoCurve::Bad {
                     let why = format!("{}: its values make no curve", e.kind);
-                    self.lose(Some(layer), e.line, e.place(m), &why);
+                    self.lose(Some(on.layer), e.line, e.place(m), &why);
                 }
                 return Ok(());
             }
         };
+        let width = width_of(e, self.limits.max_coord);
+        let look = self.looks.share(CurveLook {
+            layer: look::name(on.layer),
+            group: on.group.map(str::to_owned),
+            name: None,
+            color: Some(look::hex(on.color)),
+            hidden: on.hidden,
+            fill: false,
+            stroke: Some(width),
+        });
+        let layer = on.layer;
         self.curves += 1;
         if self.curves > self.limits.max_curves {
             return Err(ReadError::new(format!(
@@ -621,17 +789,16 @@ impl Out {
                 self.layers.len() - 1
             }
         };
-        self.layers[i].1.push(c);
+        self.layers[i].1.push((c, look));
         Ok(())
     }
 
-    /// Adds the curves of `e`, mapped by `xf`. `layer0` is the layer that
-    /// entities on layer `0` take inside a block.
+    /// Adds the curves of `e`, mapped by `xf`.
     fn emit(
         &mut self,
         e: &Ent<'_>,
         xf: &Affine,
-        layer0: Option<&str>,
+        within: &Within,
         depth: usize,
         dxf: &Dxf<'_>,
     ) -> Result<(), ReadError> {
@@ -647,11 +814,28 @@ impl Out {
             return Ok(());
         }
         let own = e.get(8).unwrap_or("0");
-        let layer = match layer0 {
+        let layer = match &within.layer0 {
             Some(l) if own == "0" => l,
             _ => own,
         };
-        match self.entity(e, layer, xf, depth, dxf) {
+        let known = dxf.layers.get(upper(layer).as_ref());
+        let number = e.get(62).and_then(|v| v.parse::<i64>().ok());
+        let by_layer = known.map_or([255; 3], |l| l.color);
+        let on = &On {
+            layer,
+            color: match (true_colour(e), number) {
+                (Some(c), _) => c,
+                (None, Some(0)) => within.color.unwrap_or([255; 3]),
+                (None, Some(n)) => u8::try_from(n).map_or(by_layer, look::dxf_colour),
+                (None, None) => by_layer,
+            },
+            hidden: within.hidden
+                || e.get(60) == Some("1")
+                || known.is_some_and(|l| l.off || l.frozen),
+            frozen: within.hidden || e.get(60) == Some("1") || known.is_some_and(|l| l.frozen),
+            group: within.group.as_deref(),
+        };
+        match self.entity(e, on, xf, depth, dxf) {
             Ok(()) => Ok(()),
             Err(Fail::Bad(msg)) => {
                 self.report.dropped += 1;
@@ -663,7 +847,7 @@ impl Out {
                     .and_then(|n| ocs(n).ok());
                 let m = own.map_or(*xf, |o| o.then(xf));
                 let why = format!("{}: {msg}", e.kind);
-                self.lose(Some(layer), e.line, e.place(&m), &why);
+                self.lose(Some(on.layer), e.line, e.place(&m), &why);
                 Ok(())
             }
             Err(Fail::Stop(err)) => Err(err),
@@ -674,7 +858,7 @@ impl Out {
     fn entity(
         &mut self,
         e: &Ent<'_>,
-        layer: &str,
+        on: &On,
         xf: &Affine,
         depth: usize,
         dxf: &Dxf<'_>,
@@ -683,7 +867,7 @@ impl Out {
         match e.kind {
             "LINE" => {
                 let c = line(e.point(10, max)?, e.point(11, max)?);
-                self.push(e, layer, c, xf)?;
+                self.push(e, on, c, xf)?;
             }
             "CIRCLE" | "ARC" => {
                 let m = ocs(e.extrusion(max)?)?.then(xf);
@@ -700,7 +884,7 @@ impl Out {
                     }
                 };
                 let a = arc(c, Vec3::new(r, 0.0, 0.0), Vec3::new(0.0, r, 0.0), range);
-                self.push(e, layer, a, &m)?;
+                self.push(e, on, a, &m)?;
             }
             "ELLIPSE" => {
                 let c = e.point(10, max)?;
@@ -717,7 +901,7 @@ impl Out {
                 }
                 let minor = n.get().cross(major) * ratio;
                 let a = arc(c, major, minor, Interval { lo, hi });
-                self.push(e, layer, a, xf)?;
+                self.push(e, on, a, xf)?;
             }
             "LWPOLYLINE" => {
                 let m = ocs(e.extrusion(max)?)?.then(xf);
@@ -740,19 +924,25 @@ impl Out {
                         (Point3::new(p.x(), p.y(), z), b)
                     })
                     .collect();
-                self.polyline(e, layer, &verts, closed, &m)?;
+                self.polyline(e, on, &verts, closed, &m)?;
             }
-            "POLYLINE" => self.old_polyline(e, layer, xf)?,
+            "POLYLINE" => self.old_polyline(e, on, xf)?,
             "SPLINE" => {
                 let c = spline(e, &self.limits)?;
-                self.push(e, layer, Ok(c), xf)?;
+                self.push(e, on, Ok(c), xf)?;
             }
-            "INSERT" => self.insert(e, layer, xf, depth, dxf)?,
+            "INSERT" => self.insert(e, on, xf, depth, dxf)?,
+            "TEXT" | "MTEXT" | "RTEXT" | "ARCALIGNEDTEXT" => {
+                let text = words(e);
+                if !on.hidden && !text.trim().is_empty() {
+                    self.report.text(&text);
+                }
+            }
             k if IGNORED.contains(&k) => self.report.ignore(k),
             k => {
                 self.report.unsupported(k);
                 let why = format!("{k} is not supported");
-                self.lose(Some(layer), e.line, e.place(xf), &why);
+                self.lose(Some(on.layer), e.line, e.place(xf), &why);
             }
         }
         Ok(())
@@ -762,7 +952,7 @@ impl Out {
     fn polyline(
         &mut self,
         e: &Ent<'_>,
-        layer: &str,
+        on: &On,
         verts: &[(Point3, f64)],
         closed: bool,
         m: &Affine,
@@ -773,22 +963,31 @@ impl Out {
         } else {
             n.saturating_sub(1)
         };
+        let before = self.curves;
         for i in 0..segs {
             let (p0, b) = verts[i];
             let p1 = verts[(i + 1) % n].0;
-            self.push(e, layer, bulge_segment(p0, p1, b), m)?;
+            self.push(e, on, bulge_segment(p0, p1, b), m)?;
+        }
+        if self.curves > before && !on.hidden && width_of(e, self.limits.max_coord) > 0.0 {
+            self.report.stroked += 1;
         }
         Ok(())
     }
 
     /// `POLYLINE` with its `VERTEX` children: 2-D (in OCS, with bulges) or
     /// 3-D (a line chain). Meshes are unsupported.
-    fn old_polyline(&mut self, e: &Ent<'_>, layer: &str, xf: &Affine) -> Result<(), Fail> {
+    fn old_polyline(&mut self, e: &Ent<'_>, on: &On, xf: &Affine) -> Result<(), Fail> {
         let max = self.limits.max_coord;
         let flags = e.int(70, 0)?;
         if flags & (16 | 64) != 0 {
             self.report.unsupported("POLYLINE mesh");
-            self.lose(Some(layer), e.line, None, "POLYLINE mesh is not supported");
+            self.lose(
+                Some(on.layer),
+                e.line,
+                None,
+                "POLYLINE mesh is not supported",
+            );
             return Ok(());
         }
         let closed = flags & 1 != 0;
@@ -812,7 +1011,7 @@ impl Out {
         } else {
             ocs(e.extrusion(max)?)?.then(xf)
         };
-        self.polyline(e, layer, &verts, closed, &m)
+        self.polyline(e, on, &verts, closed, &m)
     }
 
     /// A block reference: the block's entities mapped by the insert's
@@ -820,14 +1019,14 @@ impl Out {
     fn insert(
         &mut self,
         e: &Ent<'_>,
-        layer: &str,
+        on: &On,
         xf: &Affine,
         depth: usize,
         dxf: &Dxf<'_>,
     ) -> Result<(), Fail> {
         let max = self.limits.max_coord;
         let name = e.get(2).unwrap_or("");
-        let Some(block) = dxf.blocks.get(&name.to_uppercase()) else {
+        let Some(block) = dxf.blocks.get(upper(name).as_ref()) else {
             self.report
                 .warn(format!("line {}: INSERT of unknown block {name:?}", e.line));
             // Its curves may be on any layer.
@@ -844,6 +1043,12 @@ impl Out {
             self.lose(None, e.line, e.place(xf), &why);
             return Ok(());
         }
+        let inside = Within {
+            layer0: Some(on.layer),
+            color: Some(on.color),
+            hidden: on.frozen,
+            group: look::nested(on.group, name),
+        };
         let at = e.point(10, max)?;
         let (sx, sy, sz) = (
             e.num(41, 1.0, max)?,
@@ -874,7 +1079,7 @@ impl Out {
                 let offset = Vec3::new(k as f64 * dc, r as f64 * dr, 0.0);
                 let m = base.then(&Affine::translation(offset)).then(&after);
                 for child in &block.entities {
-                    self.emit(child, &m, Some(layer), depth + 1, dxf)?;
+                    self.emit(child, &m, &inside, depth + 1, dxf)?;
                 }
             }
         }

@@ -76,9 +76,10 @@ flute_length = 40
   plunge = 300
 "#;
 
-/// Layer `PART` (body b-1): a rectangle from (20, 15) to (70, 45). Layer
-/// `HOLES` (b-2): circles of 6 mm at (45, 30) and (90, 50). Layer `BIG`
-/// (b-3): a circle of 16 mm at (30, 30).
+/// Layer `PART` (artwork a1): a rectangle from (20, 15) to (70, 45). Layer
+/// `HOLES` (a2): circles of 6 mm at (45, 30) and (90, 50). Layer `BIG`
+/// (a3): a circle of 16 mm at (30, 30). [`ON_SHEET`] puts them there from the
+/// front left corner of the sheet.
 fn dxf() -> String {
     let mut s = String::from(
         "  0\nSECTION\n  2\nHEADER\n  9\n$INSUNITS\n 70\n4\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n",
@@ -101,6 +102,22 @@ fn dxf() -> String {
     s.push_str("  0\nENDSEC\n  0\nEOF\n");
     s
 }
+
+/// Each artwork where the drawing has it.
+const ON_SHEET: &str = r#"
+  [[setup.artwork]]
+  artwork = "a1"
+  anchor = "front_left"
+  at = [20, 15]
+  [[setup.artwork]]
+  artwork = "a2"
+  anchor = "front_left"
+  at = [42, 27]
+  [[setup.artwork]]
+  artwork = "a3"
+  anchor = "front_left"
+  at = [22, 22]
+"#;
 
 struct Sheet {
     size: [f64; 3],
@@ -127,7 +144,7 @@ impl Sheet {
         format!(
             "\n[[setup]]\nid = \"{id}\"\nname = \"Sheet {id}\"\nkind = \"sheet\"\nmaterial = \"MDF\"\n\
              sheet = {{ width = {:?}, length = {:?}, thickness = {:?} }}\n\
-             zero = {{ method = \"sheet\", at = \"{}\", z = \"{}\" }}\ncut_through = {:?}\n{}\n{}",
+             zero = {{ method = \"sheet\", at = \"{}\", z = \"{}\" }}\ncut_through = {:?}\n{}\n{ON_SHEET}\n{}",
             self.size[0],
             self.size[1],
             self.size[2],
@@ -158,10 +175,18 @@ fn open(name: &str, setups: &str) -> Session {
     let d = tmp(name);
     std::fs::write(d.join("tools/shop.toml"), TOOLS).unwrap();
     std::fs::write(d.join("part.dxf"), dxf()).unwrap();
+    let artwork: String = [("a1", "PART"), ("a2", "HOLES"), ("a3", "BIG")]
+        .map(|(id, layer)| {
+            format!(
+                "\n[[artwork]]\nid = \"{id}\"\nname = \"{layer}\"\nkind = \"file\"\n\
+                 source = \"g1\"\nlayers = [\"{layer}\"]\n"
+            )
+        })
+        .concat();
     let text = format!(
         "format = \"fluut.project/1.5\"\nname = \"P\"\nunits = \"mm\"\n\
          machine = \"fluut/generic-3axis-router@1\"\n\n[[geometry]]\nid = \"g1\"\n\
-         path = \"part.dxf\"\nkind = \"dxf\"\nunit = \"mm\"\n{setups}"
+         path = \"part.dxf\"\nkind = \"dxf\"\nunit = \"mm\"\n{artwork}{setups}"
     );
     std::fs::write(d.join("p.fluut"), text).unwrap();
     let s = Session::open(&d.join("p.fluut"), &[]).unwrap();
@@ -169,10 +194,10 @@ fn open(name: &str, setups: &str) -> Session {
     s
 }
 
-/// A toolpath of type `ty` in TOML; `body` are its curves.
+/// A toolpath of type `ty` in TOML; `body` is the artwork that it follows.
 fn path(id: &str, ty: &str, tool: &str, body: Option<&str>, rest: &str) -> String {
     let drive = body.map_or(String::new(), |b| {
-        format!("    [setup.toolpath.geometry]\n    drive_curves = [{{ body = \"{b}\" }}]\n")
+        format!("    [setup.toolpath.geometry]\n    drive_curves = [{{ artwork = \"{b}\" }}]\n")
     });
     format!(
         "\n  [[setup.toolpath]]\n  id = \"{id}\"\n  name = \"{id} {ty}\"\n  type = \"{ty}\"\n  \
@@ -193,7 +218,7 @@ fn every_type(v: f64) -> Vec<(ToolpathTypeId, String)> {
     use ToolpathTypeId as T;
     let passes = |t: &str| format!("    [setup.toolpath.passes]\n    {t}\n");
     let deep = 4.0 - v;
-    let part = Some("b-1");
+    let part = Some("a1");
     T::ALL
         .iter()
         .filter(|t| t.allowed_setups().contains(&SetupKind::Sheet))
@@ -203,10 +228,10 @@ fn every_type(v: f64) -> Vec<(ToolpathTypeId, String)> {
                 T::Contour2d | T::Pocket2d | T::OptimisedLoad2d => ("flat", part, bottom(v)),
                 T::Face => ("flat", None, bottom(v)),
                 T::Trace => ("vee", part, bottom(v)),
-                T::Bore => ("flat", Some("b-3"), bottom(v)),
+                T::Bore => ("flat", Some("a3"), bottom(v)),
                 T::Drill => (
                     "drill",
-                    Some("b-2"),
+                    Some("a2"),
                     bottom(v) + &passes("depth_to = \"tip\""),
                 ),
                 T::Engrave => ("vee", part, passes(&format!("max_depth = {deep:?}"))),
@@ -316,7 +341,7 @@ fn the_point_of_a_drill_counts() {
             "t1",
             "drill",
             "drill",
-            Some("b-2"),
+            Some("a2"),
             &(bottom(v) + "    [setup.toolpath.passes]\n    depth_to = \"full_diameter\"\n"),
         )
     };
@@ -389,10 +414,10 @@ fn a_new_zero_moves_nothing_on_the_sheet() {
             "t1",
             "pocket_2d",
             "flat",
-            Some("b-1"),
+            Some("a1"),
             &bottom((t * 0.4 * 10.0).round() / 10.0),
-        ) + &path("t2", "drill", "drill", Some("b-2"), &bottom(1.9))
-            + &path("t3", "contour_2d", "flat", Some("b-1"), &bottom(0.0));
+        ) + &path("t2", "drill", "drill", Some("a2"), &bottom(1.9))
+            + &path("t3", "contour_2d", "flat", Some("a1"), &bottom(0.0));
         let size = [rng.tenths(100, 900), rng.tenths(60, 900), t];
         let mut first: Option<Vec<[f64; 3]>> = None;
         for at in SheetAt::ALL {
@@ -452,12 +477,12 @@ fn same_places(a: &[[f64; 3]], b: &[[f64; 3]], what: &str) {
 
 #[test]
 fn a_new_thickness_moves_the_heights_that_name_it() {
-    let paths = path("t1", "contour_2d", "flat", Some("b-1"), &bottom(1.0))
+    let paths = path("t1", "contour_2d", "flat", Some("a1"), &bottom(1.0))
         + &path(
             "t2",
             "pocket_2d",
             "flat",
-            Some("b-1"),
+            Some("a1"),
             "    [setup.toolpath.heights]\n    bottom = { ref = \"stock_top\", offset = -1.5 }\n",
         );
     let mut s = Sheet::new(&paths).open("thickness");
@@ -482,15 +507,15 @@ fn a_new_thickness_moves_the_heights_that_name_it() {
 fn a_toolpath_without_a_depth_does_not_calculate() {
     use ToolpathTypeId as T;
     for (ty, field, tool, body) in [
-        (T::Contour2d, "heights.bottom", "flat", Some("b-1")),
-        (T::Pocket2d, "heights.bottom", "flat", Some("b-1")),
-        (T::OptimisedLoad2d, "heights.bottom", "flat", Some("b-1")),
+        (T::Contour2d, "heights.bottom", "flat", Some("a1")),
+        (T::Pocket2d, "heights.bottom", "flat", Some("a1")),
+        (T::OptimisedLoad2d, "heights.bottom", "flat", Some("a1")),
         (T::Face, "heights.bottom", "flat", None),
-        (T::Trace, "heights.bottom", "vee", Some("b-1")),
-        (T::Bore, "heights.bottom", "flat", Some("b-3")),
-        (T::Drill, "heights.bottom", "drill", Some("b-2")),
-        (T::Engrave, "passes.max_depth", "vee", Some("b-1")),
-        (T::Chamfer2d, "passes.chamfer_width", "vee", Some("b-1")),
+        (T::Trace, "heights.bottom", "vee", Some("a1")),
+        (T::Bore, "heights.bottom", "flat", Some("a3")),
+        (T::Drill, "heights.bottom", "drill", Some("a2")),
+        (T::Engrave, "passes.max_depth", "vee", Some("a1")),
+        (T::Chamfer2d, "passes.chamfer_width", "vee", Some("a1")),
     ] {
         let mut s = Sheet::new(&path("t1", ty.as_str(), tool, body, "")).open("no-depth");
         let r = s.calculate(&Targets::All);
@@ -580,13 +605,7 @@ fn templates_keep_the_sheet_and_its_limit() {
     use fluut_core::ops::TemplateTarget;
     use fluut_model::library::{DefKind, LayerKind};
     use fluut_model::template::{Source, save_text};
-    let mut sheet = Sheet::new(&path(
-        "t1",
-        "contour_2d",
-        "flat",
-        Some("b-1"),
-        &bottom(-0.3),
-    ));
+    let mut sheet = Sheet::new(&path("t1", "contour_2d", "flat", Some("a1"), &bottom(-0.3)));
     (sheet.z, sheet.cut_through) = (SheetZ::Table, 0.3);
     let mut s = sheet.open("template");
     let text = save_text(&s.project, Source::Setup("s1"), "user/panel", "Panel").unwrap();
@@ -601,6 +620,8 @@ fn templates_keep_the_sheet_and_its_limit() {
         s.project.setup(&id).unwrap(),
     );
     assert_eq!(b.kind, Some(SetupKind::Sheet));
+    // The artwork is of the project, not of the template.
+    assert!(!a.artwork.is_empty() && b.artwork.is_empty());
     assert_eq!(
         (&a.sheet, &a.zero, &a.cut_through),
         (&b.sheet, &b.zero, &b.cut_through)
@@ -640,7 +661,7 @@ fn a_clamp_stays_where_it_is_on_the_sheet() {
     let mut at = Vec::new();
     for corner in SheetAt::ALL {
         for z in SheetZ::ALL {
-            let mut sh = Sheet::new(&path("t1", "drill", "drill", Some("b-2"), &bottom(1.9)));
+            let mut sh = Sheet::new(&path("t1", "drill", "drill", Some("a2"), &bottom(1.9)));
             (sh.at, sh.z, sh.more) = (corner, z, more.into());
             let mut s = sh.open("clamp");
             let rs = fluut_model::setup::resolve_setup(&s.project, "s1").unwrap();
@@ -671,8 +692,8 @@ fn a_clamp_stays_where_it_is_on_the_sheet() {
 #[test]
 fn simulation_runs_without_a_model_and_says_so() {
     for z in SheetZ::ALL {
-        let paths = path("t1", "pocket_2d", "flat", Some("b-1"), &bottom(1.0))
-            + &path("t2", "contour_2d", "flat", Some("b-1"), &bottom(0.0));
+        let paths = path("t1", "pocket_2d", "flat", Some("a1"), &bottom(1.0))
+            + &path("t2", "contour_2d", "flat", Some("a1"), &bottom(0.0));
         let mut sh = Sheet::new(&paths);
         sh.z = z;
         let mut s = sh.open("sim");

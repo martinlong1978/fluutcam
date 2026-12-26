@@ -52,13 +52,44 @@ pub enum Sel {
     Body(String),
     Face(String),
     Edge(String),
+    /// Artwork on the Sheet: `a1` for all of it, `a1/e-g1.1.17` for one of
+    /// its curves (D19 §3.6). Outside this crate it is made with
+    /// [`Sel::artwork`].
+    Artwork(String),
 }
 
 impl Sel {
     pub fn id(&self) -> &str {
         match self {
-            Sel::Body(s) | Sel::Face(s) | Sel::Edge(s) => s,
+            Sel::Body(s) | Sel::Face(s) | Sel::Edge(s) | Sel::Artwork(s) => s,
         }
+    }
+
+    /// All of artwork `id`, or one curve of it.
+    pub fn artwork(id: &str, curve: Option<&str>) -> Sel {
+        Sel::Artwork(match curve {
+            None => id.to_owned(),
+            Some(c) => format!("{id}/{c}"),
+        })
+    }
+
+    /// The artwork that a pick of artwork names, and the curve if it is one.
+    pub fn in_artwork(&self) -> Option<(&str, Option<&str>)> {
+        let Sel::Artwork(s) = self else {
+            return None;
+        };
+        Some(s.split_once('/').map_or((s, None), |(a, c)| (a, Some(c))))
+    }
+
+    /// In file syntax, with the name of a face or edge.
+    fn to_toml(&self, name: Option<&str>) -> String {
+        if let Some((artwork, curve)) = self.in_artwork() {
+            let curve = curve.map_or(String::new(), |c| format!(", curve = {}", quote(c)));
+            return format!("{{ artwork = {}{curve} }}", quote(artwork));
+        }
+        let name = name.filter(|_| !matches!(self, Sel::Body(_)));
+        let name = name.map_or(String::new(), |n| format!(", name = {}", quote(n)));
+        format!("{{ {} = {}{name} }}", self.key(), quote(self.id()))
     }
 
     fn key(&self) -> &'static str {
@@ -66,6 +97,7 @@ impl Sel {
             Sel::Body(_) => "body",
             Sel::Face(_) => "face",
             Sel::Edge(_) => "edge",
+            Sel::Artwork(_) => "artwork",
         }
     }
 }
@@ -312,8 +344,12 @@ fn selection(v: &toml::Value) -> Result<Vec<Sel>, String> {
     items
         .iter()
         .map(|it| {
-            const SHAPE: &str = "each item must be { body | face | edge = id [, name = \"…\"] }";
+            const SHAPE: &str = "each item must be { body | face | edge = id [, name = \"…\"] } or \
+                                 { artwork = id [, curve = id] }";
             let t = it.as_table().ok_or(SHAPE)?;
+            if t.contains_key("artwork") || t.contains_key("curve") {
+                return artwork_pick(t).map_err(|e| e.unwrap_or_else(|| SHAPE.into()));
+            }
             // A face or edge may carry its name (spec 02 §2.1).
             let name = match t.get("name") {
                 None => None,
@@ -328,6 +364,11 @@ fn selection(v: &toml::Value) -> Result<Vec<Sel>, String> {
                 return Err("a body pick has no `name`".into());
             }
             let id = id.as_str().ok_or("ids are strings")?.to_owned();
+            if id.contains('/') {
+                return Err(format!(
+                    "`{id}` is no {k}: a curve on a Sheet is {{ artwork = id, curve = id }}"
+                ));
+            }
             match k.as_str() {
                 "body" => Ok(Sel::Body(id)),
                 "face" => Ok(Sel::Face(id)),
@@ -336,6 +377,35 @@ fn selection(v: &toml::Value) -> Result<Vec<Sel>, String> {
             }
         })
         .collect()
+}
+
+/// `{ artwork = "a1" }` or `{ artwork = "a1", curve = "e-g1.1.17" }`; the
+/// error `None` for a table of another shape.
+fn artwork_pick(t: &toml::Table) -> Result<Sel, Option<String>> {
+    if t.contains_key("name") {
+        return Err(Some("a pick of artwork has no `name`".into()));
+    }
+    if t.keys().any(|k| k != "artwork" && k != "curve") {
+        return Err(None);
+    }
+    let id = |k: &str| match t.get(k) {
+        None => Ok(None),
+        Some(toml::Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(Some("ids are strings".to_owned())),
+    };
+    let artwork = id("artwork")?.ok_or(None)?;
+    let curve = id("curve")?;
+    if artwork.contains('/') || artwork.is_empty() {
+        return Err(Some(format!(
+            "`{artwork}` is no artwork: a curve of it is {{ artwork = id, curve = id }}"
+        )));
+    }
+    match curve {
+        Some(c) if !c.starts_with("e-") || c.contains('/') => {
+            Err(Some(format!("`{c}` is no curve of an artwork")))
+        }
+        _ => Ok(Sel::artwork(artwork, curve)),
+    }
 }
 
 fn point(v: &toml::Value) -> Result<[Num; 3], String> {
@@ -365,15 +435,7 @@ pub(crate) fn selection_names(v: &toml::Value) -> Vec<(String, String)> {
 /// A selection in file form, each pick with its name when it has one:
 /// `[{ face = "f-0.3", name = "F2:top" }, …]`.
 pub fn selection_toml(items: &[(Sel, Option<String>)]) -> String {
-    let parts: Vec<String> = items
-        .iter()
-        .map(|(s, n)| match n {
-            Some(n) if !matches!(s, Sel::Body(_)) => {
-                format!("{{ {} = {}, name = {} }}", s.key(), quote(s.id()), quote(n))
-            }
-            _ => format!("{{ {} = {} }}", s.key(), quote(s.id())),
-        })
-        .collect();
+    let parts: Vec<String> = items.iter().map(|(s, n)| s.to_toml(n.as_deref())).collect();
     format!("[{}]", parts.join(", "))
 }
 
@@ -435,10 +497,7 @@ pub(crate) fn write_value(v: &PValue) -> String {
             ),
         },
         PValue::Selection(items) => {
-            let parts: Vec<String> = items
-                .iter()
-                .map(|s| format!("{{ {} = {} }}", s.key(), quote(s.id())))
-                .collect();
+            let parts: Vec<String> = items.iter().map(|s| s.to_toml(None)).collect();
             format!("[{}]", parts.join(", "))
         }
         PValue::Point(p) => write_point(p),

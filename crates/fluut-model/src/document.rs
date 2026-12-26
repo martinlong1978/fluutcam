@@ -250,7 +250,7 @@ impl Document {
             return Ok(Outcome { label, changed });
         }
         let key = match (edit.coalesce_key(), now) {
-            (Some((t, k)), Some(ms)) => Some((t.to_owned(), k.to_owned(), ms)),
+            (Some((t, k)), Some(ms)) => Some((t, k.to_owned(), ms)),
             _ => None,
         };
         let joins = match (&key, self.undo.back()) {

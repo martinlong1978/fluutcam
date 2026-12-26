@@ -705,7 +705,8 @@ fn row_help(key: &str, rotary: bool) -> Option<&'static str> {
         ["work_offset"] => "help-setup-work_offset",
         ["index_angle"] => "help-setup-index_angle",
         ["bodies", "all"] => "help-setup-bodies-all",
-        ["bodies", _] => "help-setup-bodies-one",
+        // A body id has a dot itself.
+        ["bodies", ..] => "help-setup-bodies-one",
         ["orientation", "tool_axis"] => "help-setup-tool_axis",
         ["orientation", "x_axis"] => "help-setup-x_axis",
         ["stock", "kind"] => "help-setup-stock-kind",
@@ -1293,13 +1294,8 @@ fn scale_mirror_edit(
 
 /// The body a picked face, edge or body belongs to.
 pub fn body_of(sel: &Sel) -> Option<String> {
-    let id = sel.id();
-    let stem = id
-        .strip_prefix("f-")
-        .or_else(|| id.strip_prefix("e-"))
-        .or_else(|| id.strip_prefix("b-"))?;
-    let stem = stem.rsplit_once('.').map_or(stem, |(a, _)| a);
-    Some(format!("b-{stem}"))
+    // The id of a body can have a dot itself: `b-g1.1`.
+    fluut_core::prints::body_of(sel.id())
 }
 
 /// What a pick on the model changes for `role` of Setup `setup`: a body
@@ -1327,7 +1323,7 @@ pub fn setup_pick_change(
             let pick = match sel {
                 Sel::Face(id) => AxisPick::Face(id.clone()),
                 Sel::Edge(id) => AxisPick::Edge(id.clone()),
-                Sel::Body(_) => return Err(NO_FIELD.to_owned()),
+                Sel::Body(_) | Sel::Artwork(_) => return Err(NO_FIELD.to_owned()),
             };
             (direction_row(role)?.to_owned(), pick_value(&pick))
         }

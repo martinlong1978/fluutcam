@@ -639,3 +639,73 @@ fn reimport_of_a_linked_model_returns_the_outcomes() {
         ]
     );
 }
+
+/// A drawing on a Sheet by script: in, placed, a curve found by its layer and
+/// picked, and out again (spec 09 §9.4).
+#[test]
+fn artwork_on_a_sheet() {
+    let (s, dir, perm) = open("plate", "artwork");
+    let c =
+        |layer: &str, x: i32, r: i32| format!("0\nCIRCLE\n8\n{layer}\n10\n{x}\n20\n20\n40\n{r}\n");
+    let text = format!(
+        "0\nSECTION\n2\nENTITIES\n{}{}0\nENDSEC\n0\nEOF\n",
+        c("Edge", 30, 20),
+        c("Holes", 30, 4)
+    );
+    std::fs::write(dir.join("ring.dxf"), text).unwrap();
+    let script = r#"
+let p = fluut.project;
+let s = p.add_setup(#{ name: "Panel", kind: "sheet", material: "Plywood",
+    sheet: #{ width: 100, length: 80, thickness: 6 } });
+let a = p.import_artwork("ring.dxf", "mm");
+print(`${a.id} ${a.name} ${a.kind} ${a.source} ${p.artwork.len} ${p.artwork("ring") == a}`);
+print(s.artwork.len);
+s.place(a);
+s.place(a, #{ anchor: "front_left", at: ["1in", 2], turn: 90 });
+print(s.artwork[0]);
+let hole = a.curves().filter(|c| c.layer == "Holes")[0];
+print(`${hole.id} ${hole.kind} ${hole.radius} ${hole.hidden} ${hole.bounds.min}`);
+let holes = p.add_artwork(#{ name: "Holes", source: a.source, layers: ["Holes"] });
+s.place("Holes");
+let tool = p.toolpaths[0].tool;
+let t = s.add_toolpath("trace", #{ name: "All", tool: tool,
+    geometry: #{ drive_curves: [a] }, heights: #{ bottom: #{ ref: "stock_top", offset: -1 } } });
+print(t.geometry.drive_curves);
+t.geometry.drive_curves = [hole.pick, holes];
+print(t.geometry.drive_curves);
+holes.name = "Small";
+print(holes.name);
+s.unplace("Small");
+print(s.artwork.len);
+for f in [
+    || s.place("none"),
+    || s.place(a, #{ size: 3 }),
+    || p.import_artwork("ring.step"),
+    || p.setups[0].place(a),
+] {
+    try { f.call(); print("no error") } catch (e) { print(`error: ${e}`) }
+}
+holes.remove();
+print(p.artwork.len);
+"#;
+    let con = Arc::new(Console::new());
+    let o = run(script, Some(s), opts(perm, Default::default()), con.clone());
+    let text = con.text();
+    assert!(o.result.is_ok(), "{:?}\n{text}", o.result);
+    let want = [
+        "a1 ring file g2 1 true",
+        "0",
+        "#{\"anchor\": \"front_left\", \"artwork\": \"a1\", \"at\": [25.4, 2], \"turn\": 90}",
+        "e-g2.2.0 circle 4.0 false [26.0, 16.0]",
+        "[#{\"artwork\": \"a1\"}]",
+        "[#{\"artwork\": \"a1\", \"curve\": \"e-g2.2.0\"}, #{\"artwork\": \"a2\"}]",
+        "Small",
+        "1",
+        "error: no artwork has the id or name `none`",
+        "error: `size` of a place cannot be changed",
+        "error: `ring.step`: not a DXF or SVG file",
+        "error: Setup `s1` is not a Sheet: it has no artwork",
+        "1",
+    ];
+    assert_eq!(text.lines().collect::<Vec<_>>(), want);
+}

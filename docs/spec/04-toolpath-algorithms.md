@@ -295,6 +295,14 @@ quantize. **[DECIDED — OQ-06]** FluutCAM uses `cavalier_contours` (Rust, polyl
 segments, floating point) behind an internal trait. B-spline boundaries are approximated by arcs
 within tolerance before offsetting (biarc fitting).
 
+**Profiles that cut parts out.** With `side = auto` the nesting of the closed curves decides
+the side: outside an outline, inside a hole, outside an island in a hole, and so on. Curves
+inside a curve MUST be finished, all their passes, before that curve is cut. A part that is
+free MUST NOT be cut again on a Sheet. With `auto` the finished path MUST NOT enter a part by
+more than the machining tolerance; a path that would is an error, never clipped. Automatic tabs
+keep away from corners and small arcs. A skin is measured from the underside of the stock
+(D19 §4.4).
+
 ## 4.9 Multi-axis (5th)
 
 Indexed machining: an `indexed` Setup (03 §3.9) applies `R_index(θ)` to the geometry
@@ -520,7 +528,7 @@ Passes-group parameters per v1 type. Common groups are in 03 §3.10.2. Every typ
 | `face` | stepover, direction (climb/conventional), pass angle, overlap beyond stock, step-down + final step-down |
 | `optimised_load_2d` | optimal load (radial engagement), step-down, stock to leave (radial, axial), min cutting radius, direction |
 | `pocket_2d` | pattern (offset/raster), stepover, step-down, stock to leave, direction |
-| `contour_2d` | side (inside/outside for closed chains, left/right for open, on), finish every level, compensation (computer / control / wear), multiple depths (count, step), finishing passes (count, stepover), tabs (positions, width, height) |
+| `contour_2d` | side (auto, inside/outside for closed chains, left/right for open, on), finish every level, compensation (computer / control / wear), multiple depths (count, step), finishing passes (count, stepover), last pass (allowance, direction), skin (thickness, cut off or not), tabs (positions, width, height, ramp angle), start point per curve |
 | `trace` | depth (curve Z or set depth), side offset, multiple depths |
 | `engrave` | max depth; flat-bottom area left for a separate clearing toolpath; corner sharpening. V tool required |
 | `chamfer_2d` | chamfer width, tip offset, side |

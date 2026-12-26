@@ -413,6 +413,8 @@ fn wire_loops(loops: &[Vec<(f64, f64, f64)>]) -> fluut_cam::geometry::SetupGeome
             id: "b-w".into(),
             geom: BodyGeom::Wire(fluut_topo::WireBody {
                 lost: Vec::new(),
+                looks: Vec::new(),
+                numbers: Vec::new(),
                 name: "w".into(),
                 tol_model: 1e-6,
                 curves,

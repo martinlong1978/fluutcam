@@ -20,6 +20,7 @@ mod optimised_load_3d;
 mod parallel;
 mod pocket_2d;
 mod pocket_3d;
+mod profiles;
 mod rotary;
 mod rough3d;
 mod scallop;

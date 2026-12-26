@@ -8,8 +8,8 @@ A project holds one or more model files: the parts you want to machine. This pag
 |---|---|---|
 | STEP | `.step`, `.stp` | Solid bodies with exact faces. This is the format to use. 3-D toolpaths work on it. |
 | SolidCraft | `.craftx` | A [linked model](Linked-Models): solid bodies whose faces carry names from the design, so an update keeps your picks. |
-| DXF | `.dxf` | Flat curves (wire bodies), for 2-D work. |
-| SVG | `.svg` | Flat curves, for 2-D work. |
+| DXF | `.dxf` | A drawing: flat curves, for 2-D work. See [Import a drawing](#import-a-drawing). |
+| SVG | `.svg` | A drawing, as above. |
 | STL | `.stl` | A triangle mesh. Each separate piece (shell) of the mesh becomes one body, and its flats and round surfaces are picked as faces. 3-D toolpaths can machine it. See [Import an STL file](#import-an-stl-file). |
 
 2-D toolpaths need curves or faces picked. In the toolpath's Geometry tab, click **Pick** and click the entities on the model. The curves of a DXF or SVG import can be picked this way. See [Add a toolpath](Add-a-Toolpath).
@@ -27,6 +27,23 @@ The status bar says "Imported block.step (1 bodies)". The bodies are listed unde
 Each part of a STEP assembly becomes a body in its place. A part that is used more than once becomes a body for each use: `bolt`, `bolt (2)` and so on. If the file does not say where a part is, FluutCAM warns (`model.geometry.body_skipped`), and no toolpath is calculated with that part. A part whose shape is in another file is not read: the warning `model.geometry.parts_elsewhere` gives the number and the names of such parts. Export the assembly to one file.
 
 The import is one undo step (the status bar says "Undid Add geometry" when you undo it).
+
+## Import a drawing
+
+A drawing (DXF or SVG) gives curves. What happens with them depends on your Setups:
+
+- **On a [Sheet](Setups-Stock-and-Zero#a-sheet)** a drawing is **artwork**. If the project has a Sheet when you import the drawing, FluutCAM puts it in the middle of the first Sheet. The import, the artwork and its place are one undo step. See [Artwork on a Sheet](Setups-Stock-and-Zero#artwork-on-a-sheet) for its place.
+- **In the other Setups** the curves lie where the file has them, as a flat model.
+
+A project can have several drawings, and the same drawing twice.
+
+FluutCAM keeps what the drawing says about each curve: its layer, its group, the name of its shape, its colour, whether it is filled, and the width of its line. None of this changes how something is cut. Red is not "cut out".
+
+- **What the drawing hides stays hidden.** These curves come in, but a toolpath that takes the whole drawing or a whole layer leaves them out. The message `art.hidden.imported` says how many there are. The viewport does not draw them. A [script](Scripting#artwork) or the project file can still pick such a curve by itself. Hidden are: in a DXF file the layers that are off or frozen, invisible entities, and blocks on such a layer; in an SVG file shapes with `display: none`, `visibility: hidden` or an opacity of 0, and shapes with neither a fill nor a line.
+- **Text is not cut.** Letters that are still text have no outlines. The message `art.text.ignored` says how many texts there are and shows the first one. Change them to outlines ("convert to path") in the drawing program and import the file again.
+- **A line with a width** is cut along its middle. The message `art.stroke.only` says so. If you want the outline of the line, change the line to a shape in the drawing program.
+
+When you **Re-import** a drawing that has changed, artwork keeps its place, and toolpaths keep their settings. A pick of the whole artwork takes what the file has now. A pick of one curve finds its curve again, or it is an error (see [below](#when-a-model-file-has-changed)).
 
 ## Import an STL file
 
@@ -105,7 +122,7 @@ A failed import changes nothing: the project and its folder stay as they were. T
 | "...: not a STEP, STL, DXF or SVG file" | The file extension is not one FluutCAM reads | Check the file |
 | "cannot read ..." | The file is missing, locked or unreadable | Check the path and permissions |
 | "body `...` lost face `...` at ... when its file was read" (`model.geometry.faces_skipped`), or "was lost whole" (`model.geometry.body_skipped`) | The file has a face or a body that FluutCAM cannot read. The model is imported without it, but no toolpath is calculated on that body, since a tool would go through the place | Repair the model at the place in the message, or export it again in another way, and import it again. A Setup that does not need the body can leave it out |
-| "body `...` of ... has the id of a body of `...`" | Two imported files give a body the same id. Two DXF files do this, because each calls its first body `b-1` | Not supported yet; use one project per file |
+| "body `...` of ... has the id of a body of `...`" | Two imported files give a body the same id. Two STL files do this, because each calls its first body `b-1`. Drawings do not | Not supported yet; use one project per file |
 | "cannot copy into ..." | The project folder is not writable | Choose a project folder you can write to |
 
 The [Diagnostics](Diagnostics) page lists every message.

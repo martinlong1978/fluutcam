@@ -30,9 +30,9 @@ pub struct Loaded {
     pub warnings: Vec<String>,
 }
 
-type R<T> = Result<T, LoadError>;
+pub(super) type R<T> = Result<T, LoadError>;
 
-fn err<T>(msg: impl Into<String>) -> R<T> {
+pub(super) fn err<T>(msg: impl Into<String>) -> R<T> {
     Err(LoadError(msg.into()))
 }
 
@@ -96,6 +96,7 @@ pub fn read(src: &str) -> R<Loaded> {
             "post",
             "tool_libraries",
             "geometry",
+            "artwork",
             "setup",
             "pick",
             "view",
@@ -123,6 +124,12 @@ pub fn read(src: &str) -> R<Loaded> {
         .enumerate()
         .map(|(i, g)| cx.at(&format!("geometry[{i}]")).source(g))
         .collect::<R<_>>()?;
+    let artwork = cx
+        .tables(&t, "artwork")?
+        .iter()
+        .enumerate()
+        .map(|(i, a)| cx.at(&format!("artwork[{i}]")).artwork(a))
+        .collect::<R<_>>()?;
     let setups = cx
         .tables(&t, "setup")?
         .iter()
@@ -143,6 +150,7 @@ pub fn read(src: &str) -> R<Loaded> {
         post,
         tool_libraries,
         geometry,
+        artwork,
         setups,
         prints: Arc::new(prints),
         views,
@@ -195,7 +203,12 @@ pub(crate) fn check_ids(p: &Project) -> R<()> {
             return err(format!("id `{id}` is used twice"));
         }
     }
-    Ok(())
+    // The ids of curves are made from these two, with a `/` between them.
+    let named = (p.geometry.iter().map(|g| &g.id)).chain(p.artwork.iter().map(|a| &a.id));
+    if let Some(id) = named.into_iter().find(|id| id.contains('/')) {
+        return err(format!("id `{id}` may not have a `/` in it"));
+    }
+    super::artwork::check_places(p)
 }
 
 /// Reading context: the dotted path for messages and the warnings.
@@ -221,7 +234,7 @@ impl<'a> Cx<'a> {
         Cx { path, w: self.w }
     }
 
-    fn key(&self, k: &str) -> String {
+    pub(super) fn key(&self, k: &str) -> String {
         if self.path.is_empty() {
             k.to_owned()
         } else {
@@ -229,7 +242,7 @@ impl<'a> Cx<'a> {
         }
     }
 
-    fn unknown(&mut self, t: &Table, known: &[&str]) {
+    pub(super) fn unknown(&mut self, t: &Table, known: &[&str]) {
         for k in t.keys() {
             if !known.contains(&k.as_str()) {
                 let p = self.key(k);
@@ -246,7 +259,7 @@ impl<'a> Cx<'a> {
         ))
     }
 
-    fn str_of(&self, k: &str, v: &Value) -> R<String> {
+    pub(super) fn str_of(&self, k: &str, v: &Value) -> R<String> {
         match v {
             Value::String(s) => Ok(s.clone()),
             _ => self.bad(k, "a string", v),
@@ -259,9 +272,10 @@ impl<'a> Cx<'a> {
 
     /// An array of non-empty strings.
     fn opt_strs(&self, t: &Table, k: &str) -> R<Option<Vec<String>>> {
-        let Some(v) = t.get(k) else {
-            return Ok(None);
-        };
+        t.get(k).map(|v| self.strs_of(k, v)).transpose()
+    }
+
+    pub(super) fn strs_of(&self, k: &str, v: &Value) -> R<Vec<String>> {
         let Value::Array(a) = v else {
             return self.bad(k, "an array of strings", v);
         };
@@ -276,15 +290,15 @@ impl<'a> Cx<'a> {
             };
             out.push(s);
         }
-        Ok(Some(out))
+        Ok(out)
     }
 
-    fn req_str(&self, t: &Table, k: &str) -> R<String> {
+    pub(super) fn req_str(&self, t: &Table, k: &str) -> R<String> {
         self.opt_str(t, k)?
             .ok_or_else(|| LoadError(format!("`{}` is missing", self.key(k))))
     }
 
-    fn bool_of(&self, k: &str, v: &Value) -> R<bool> {
+    pub(super) fn bool_of(&self, k: &str, v: &Value) -> R<bool> {
         match v {
             Value::Boolean(b) => Ok(*b),
             _ => self.bad(k, "true or false", v),
@@ -295,7 +309,7 @@ impl<'a> Cx<'a> {
         t.get(k).map_or(Ok(default), |v| self.bool_of(k, v))
     }
 
-    fn num(&self, v: &Value, k: &str) -> R<Num> {
+    pub(super) fn num(&self, v: &Value, k: &str) -> R<Num> {
         match v {
             Value::Integer(i) => Ok(Num::int(*i)),
             Value::Float(x) if x.is_finite() => Ok(Num::float(*x)),
@@ -357,7 +371,13 @@ impl<'a> Cx<'a> {
         }
     }
 
-    fn pick<T: Copy>(&self, k: &str, s: &str, all: &[T], name: impl Fn(T) -> &'static str) -> R<T> {
+    pub(super) fn pick<T: Copy>(
+        &self,
+        k: &str,
+        s: &str,
+        all: &[T],
+        name: impl Fn(T) -> &'static str,
+    ) -> R<T> {
         all.iter().copied().find(|&x| name(x) == s).ok_or_else(|| {
             let names: Vec<_> = all.iter().map(|&x| name(x)).collect();
             LoadError(format!(
@@ -368,7 +388,7 @@ impl<'a> Cx<'a> {
         })
     }
 
-    fn one_of(&self, k: &str, s: &str, all: &[&str]) -> R<()> {
+    pub(super) fn one_of(&self, k: &str, s: &str, all: &[&str]) -> R<()> {
         if all.contains(&s) {
             Ok(())
         } else {
@@ -457,7 +477,7 @@ impl<'a> Cx<'a> {
             return err(format!("`{}` {REGION_GONE}", self.key("region")));
         }
         let mut known = SETUP_KEYS.to_vec();
-        known.push("toolpath");
+        known.extend(["artwork", "toolpath"]);
         self.unknown(t, &known);
         let mut s = Setup::new(&self.req_str(t, "id")?, "");
         for k in &SETUP_KEYS[1..] {
@@ -466,6 +486,12 @@ impl<'a> Cx<'a> {
         if let Some(k) = wrong_in_sheet(&s) {
             return err(format!("`{}` cannot be used in a Sheet", self.key(k)));
         }
+        s.artwork = self
+            .tables(t, "artwork")?
+            .iter()
+            .enumerate()
+            .map(|(i, x)| self.at(&format!("artwork[{i}]")).placed(x))
+            .collect::<R<_>>()?;
         s.toolpaths = self
             .tables(t, "toolpath")?
             .iter()
@@ -476,7 +502,7 @@ impl<'a> Cx<'a> {
     }
 
     /// Sets (`Some`) or resets (`None`) one Setup key from its file value.
-    /// `id` and `toolpath` are not keys here.
+    /// `id`, `artwork` and `toolpath` are not keys here.
     pub(crate) fn setup_key(&mut self, s: &mut Setup, k: &str, v: Option<&Value>) -> R<()> {
         let Some(v) = v else {
             match k {
