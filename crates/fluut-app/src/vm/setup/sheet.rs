@@ -48,6 +48,16 @@ fn zero_of(r: &ResolvedSetup) -> (SheetAt, SheetZ) {
     }
 }
 
+/// The nine places on a sheet, `(value, label)`.
+pub fn places() -> Vec<(String, String)> {
+    let place = |a: SheetAt| {
+        let name = a.as_str();
+        let id = format!("sheet-at-{}", name.replace('_', "-"));
+        (name.to_owned(), tr(&id))
+    };
+    SheetAt::ALL.map(place).into()
+}
+
 /// The work zero: a picture of nine places, and the top or the table.
 pub(super) fn zero_group(r: &ResolvedSetup) -> GroupVm {
     let (at, z) = zero_of(r);
@@ -60,11 +70,6 @@ pub(super) fn zero_group(r: &ResolvedSetup) -> GroupVm {
         pick: None,
         help: None,
     };
-    let places = SheetAt::ALL.map(|a| {
-        let name = a.as_str();
-        let id = format!("sheet-at-{}", name.replace('_', "-"));
-        (name.to_owned(), tr(&id))
-    });
     let sides = SheetZ::ALL.map(|z| {
         let name = z.as_str();
         (name.to_owned(), tr(&format!("sheet-z-{name}")))
@@ -76,7 +81,7 @@ pub(super) fn zero_group(r: &ResolvedSetup) -> GroupVm {
             row(
                 "zero.place",
                 "sheet-zero-place",
-                RowWidget::Places(places.into()),
+                RowWidget::Places(places()),
                 at.as_str(),
             ),
             row(

@@ -14,6 +14,7 @@ use super::{Selection, fmt_num};
 use crate::jobs::Edit;
 use crate::session::Snapshot;
 use crate::text::{data, diagnostic, field_help_id, field_label, help_text, tr, tr_args};
+use crate::vm::artwork::{ArtworkVm, ArtworksVm};
 use crate::vm::tool_libs::ToolLibRow;
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
@@ -143,6 +144,9 @@ pub enum InspectorVm {
     Setup(SetupVm),
     Toolpath(ToolpathVm),
     Body(BodyVm),
+    Artwork(ArtworkVm),
+    /// More than one.
+    Artworks(ArtworksVm),
     /// The model as a whole (#72): `(label, value)`.
     Model(Vec<(String, String)>),
     ToolLibrary(ToolLibRow),
@@ -491,6 +495,10 @@ impl InspectorVm {
                 }
             }
             Selection::Body(id) => BodyVm::new(s, id).map_or_else(empty, InspectorVm::Body),
+            Selection::Artwork(a) if a.one().is_none() => {
+                InspectorVm::Artworks(ArtworksVm::new(s, a))
+            }
+            Selection::Artwork(a) => ArtworkVm::new(s, a).map_or_else(empty, InspectorVm::Artwork),
             Selection::Model => InspectorVm::Model(model_info(s)),
             Selection::ToolLibrary(i) => {
                 let dir = s.path.parent().map(Path::to_path_buf).unwrap_or_default();

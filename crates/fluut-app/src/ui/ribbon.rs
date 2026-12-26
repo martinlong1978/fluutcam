@@ -11,6 +11,7 @@ use crate::jobs::{CalcTargets, Edit, Jobs};
 use crate::scene::PathFrame;
 use crate::text::tr;
 use crate::vm::Selection;
+use crate::vm::artwork::edit::{self, Act};
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
@@ -688,6 +689,9 @@ pub(super) fn run(
         | Command::Timeline => {
             run_view(c, vm, state);
         }
+        Command::ToggleBody if !vm.artwork.is_empty() => {
+            artwork_act(Act::Hide(vm.hides_artwork()), vm, jobs, state);
+        }
         Command::ToggleBody
         | Command::IsolateBody
         | Command::ShowAllBodies
@@ -697,6 +701,9 @@ pub(super) fn run(
             if let Some(s) = jobs.snapshot.clone() {
                 browser::start_rename(&s, state, &vm.selection);
             }
+        }
+        Command::Delete if matches!(vm.selection, Selection::Artwork(_)) => {
+            super::artwork::delete(jobs, state, &vm.selection);
         }
         Command::Delete => {
             if let Some(e) = tree::delete_edit(&vm.selection) {
@@ -744,6 +751,19 @@ pub(super) fn run(
         // Only the menu of its entries, which run the types.
         Command::NewSetupMenu | Command::AddToolpathMenu | Command::AddFixtureMenu => {}
         _ => {}
+    }
+}
+
+/// Does `act` to the selected artwork.
+fn artwork_act(act: Act, vm: &RibbonVm, jobs: &mut Jobs, state: &mut UiState) {
+    let Some((s, sheet)) = jobs.snapshot.clone().zip(vm.setup.as_deref()) else {
+        return;
+    };
+    let ids: Vec<&str> = vm.artwork.iter().map(String::as_str).collect();
+    match edit::act(&s, sheet, &ids, act) {
+        Ok(Some(e)) => jobs.edit(e),
+        Ok(None) => {}
+        Err(why) => state.entry_error = Some((String::new(), why)),
     }
 }
 

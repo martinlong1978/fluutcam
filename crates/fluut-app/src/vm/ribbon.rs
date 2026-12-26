@@ -19,6 +19,7 @@ use crate::posts::untested_note;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
+use fluut_core::artwork::users;
 use fluut_model::ToolpathTypeId;
 use fluut_model::project::SetupKind;
 
@@ -247,12 +248,14 @@ pub enum Target {
     Edge,
     /// A tool library of the project, in the Browser.
     ToolLibrary,
+    /// Artwork on a Sheet, or on none (D19 §5.3).
+    Artwork,
     /// The viewport where nothing is picked.
     Background,
 }
 
 impl Target {
-    pub const ALL: [Target; 8] = [
+    pub const ALL: [Target; 9] = [
         Target::Model,
         Target::Body,
         Target::Setup,
@@ -260,6 +263,7 @@ impl Target {
         Target::Face,
         Target::Edge,
         Target::ToolLibrary,
+        Target::Artwork,
         Target::Background,
     ];
 
@@ -273,6 +277,7 @@ impl Target {
             Selection::Edge { .. } => Target::Edge,
             Selection::Model => Target::Model,
             Selection::ToolLibrary(_) => Target::ToolLibrary,
+            Selection::Artwork(_) => Target::Artwork,
         }
     }
 }
@@ -365,7 +370,8 @@ impl Command {
     pub fn targets(self) -> &'static [Target] {
         use Target as T;
         match self {
-            Command::ImportModel | Command::Reimport | Command::UpdateLinked => &[T::Model],
+            Command::ImportModel | Command::UpdateLinked => &[T::Model],
+            Command::Reimport => &[T::Model, T::Artwork],
             Command::NewSetup(_) | Command::NewSetupMenu => &[T::Model, T::Background],
             Command::NewSetupBasedOn
             | Command::NewBasedOn(_)
@@ -378,22 +384,28 @@ impl Command {
             | Command::WorkZero
             | Command::AddFixtureMenu
             | Command::AddFixture(_) => &[T::Setup, T::Face, T::Edge, T::Background],
-            Command::Rename
-            | Command::Duplicate
-            | Command::MoveUp
-            | Command::MoveDown
-            | Command::ConfirmPicks
-            | Command::Delete => &[T::Setup, T::Toolpath],
+            Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete => {
+                &[T::Setup, T::Toolpath, T::Artwork]
+            }
+            Command::Duplicate | Command::ConfirmPicks => &[T::Setup, T::Toolpath],
             Command::ToggleEnabled => &[T::Toolpath],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
-                &[T::Setup, T::Face, T::Edge, T::Background]
+                &[T::Setup, T::Face, T::Edge, T::Artwork, T::Background]
             }
-            Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face, T::Edge],
-            Command::Simulate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
+            Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Artwork],
+            Command::Simulate => &[
+                T::Setup,
+                T::Toolpath,
+                T::Face,
+                T::Edge,
+                T::Artwork,
+                T::Background,
+            ],
             Command::RollClockwise | Command::RollAnticlockwise => &[T::Background],
             // The viewport's menu has it as a view command too.
             Command::MachineAxes => &[T::Toolpath],
-            Command::ToggleBody | Command::IsolateBody => &[T::Body, T::Face, T::Edge],
+            Command::ToggleBody => &[T::Body, T::Face, T::Edge, T::Artwork],
+            Command::IsolateBody => &[T::Body, T::Face, T::Edge],
             Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Edge, T::Background],
             Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
@@ -903,6 +915,13 @@ pub struct RibbonVm {
     can_move_up: bool,
     can_move_down: bool,
     can_delete: bool,
+    /// The selection has one name.
+    can_rename: bool,
+    /// The selected artwork on the Sheet, all of each: what the commands for
+    /// artwork act on. Empty while curves are selected.
+    pub artwork: Vec<String>,
+    /// None of [`RibbonVm::artwork`] shows.
+    artwork_hidden: bool,
     /// The project links models that Update can read again.
     has_links: bool,
     /// The unproven picks of the selected Setup or toolpath (#178).
@@ -995,12 +1014,14 @@ pub(crate) fn current_setup(s: &Snapshot, selection: &Selection) -> Option<Strin
         | Selection::Face { setup: id, .. }
         | Selection::Edge { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
+        Selection::Artwork(a) => a.sheet.clone(),
         Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => None,
     };
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
 }
 
-/// The toolpath selected, or all those of the Setup selected.
+/// The toolpath selected, all those of the Setup selected, or those of the
+/// Sheet that cut the artwork selected.
 fn selected_toolpaths(s: &Snapshot, selection: &Selection) -> Vec<String> {
     match selection {
         Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => {
@@ -1010,6 +1031,17 @@ fn selected_toolpaths(s: &Snapshot, selection: &Selection) -> Vec<String> {
             .project
             .toolpath(t)
             .map_or_else(Vec::new, |(_, tp)| vec![tp.id.clone()]),
+        Selection::Artwork(a) => {
+            let setup = a.sheet.as_deref().and_then(|id| s.project.setup(id));
+            let cut: Vec<&str> = (a.artworks().into_iter())
+                .flat_map(|id| users(&s.project, id))
+                .map(|(_, t)| t.id.as_str())
+                .collect();
+            let all = setup.map_or(&[][..], |st| &st.toolpaths).iter();
+            all.map(|t| t.id.clone())
+                .filter(|t| cut.contains(&t.as_str()))
+                .collect()
+        }
         Selection::Setup(id)
         | Selection::Face { setup: id, .. }
         | Selection::Edge { setup: id, .. } => s.project.setup(id).map_or_else(Vec::new, |st| {
@@ -1036,6 +1068,9 @@ impl RibbonVm {
             can_move_up: false,
             can_move_down: false,
             can_delete: false,
+            can_rename: false,
+            artwork: Vec::new(),
+            artwork_hidden: false,
             has_links: false,
             unproven: Vec::new(),
             busy: jobs.is_busy(),
@@ -1086,6 +1121,16 @@ impl RibbonVm {
             vm.can_move_up = tree::step_edit(s, cx.selection, true).is_some();
             vm.can_move_down = tree::step_edit(s, cx.selection, false).is_some();
             vm.can_delete = tree::can_delete(s, cx.selection);
+            vm.can_rename = tree::name_of(s, cx.selection).is_some();
+            if let Selection::Artwork(a) = cx.selection
+                && let Some(st) = a.sheet.as_deref().and_then(|id| s.project.setup(id))
+                && !a.is_inside()
+            {
+                let on = (st.artwork.iter()).filter(|x| a.artworks().contains(&&*x.artwork));
+                let on: Vec<_> = on.collect();
+                vm.artwork_hidden = on.iter().all(|x| x.hidden);
+                vm.artwork = on.iter().map(|x| x.artwork.clone()).collect();
+            }
             if let Selection::Toolpath(id) = cx.selection {
                 vm.toolpath_on = s.project.toolpath(id).map(|(_, t)| t.is_enabled());
             }
@@ -1266,10 +1311,23 @@ impl RibbonVm {
         if c == Command::ToggleEnabled && self.toolpath_on == Some(false) {
             return tr("ribbon-enable");
         }
+        if c == Command::ToggleBody && matches!(self.selection, Selection::Artwork(_)) {
+            return tr(if self.hides_artwork() {
+                "ribbon-hide-artwork"
+            } else {
+                "ribbon-show-artwork"
+            });
+        }
         if c == Command::ToggleBody && self.body_hidden {
             return tr("ribbon-show-body");
         }
         c.label()
+    }
+
+    /// Whether **Hide** hides the selected artwork: it shows what is hidden
+    /// only when all of it is.
+    pub fn hides_artwork(&self) -> bool {
+        self.artwork.is_empty() || !self.artwork_hidden
     }
 
     /// The commands of the group of what acts on the selected Setup or
@@ -1343,6 +1401,11 @@ impl RibbonVm {
         }
         let row = matches!(self.selection, Selection::Setup(_) | Selection::Toolpath(_));
         let toolpath = matches!(self.selection, Selection::Toolpath(_));
+        let artwork = match &self.selection {
+            Selection::Artwork(a) => Some(a),
+            _ => None,
+        };
+        let inside = artwork.is_some_and(|a| a.is_inside());
         let no_setup = self.setup.is_none();
         let specific = match c {
             Command::NewProject | Command::Open | Command::ImportTools | Command::ImportPost
@@ -1358,6 +1421,29 @@ impl RibbonVm {
                 Some("why-no-simulation")
             }
             Command::ShowStock => Some("why-no-simulation"),
+            Command::Rename
+            | Command::MoveUp
+            | Command::MoveDown
+            | Command::Delete
+            | Command::ToggleBody
+                if inside =>
+            {
+                Some("why-inside-artwork")
+            }
+            Command::Rename if artwork.is_some() => Some("why-several-artworks"),
+            Command::MoveUp | Command::MoveDown if artwork.is_some_and(|a| a.one().is_none()) => {
+                Some("why-several-artworks")
+            }
+            Command::MoveUp | Command::MoveDown | Command::ToggleBody
+                if artwork.is_some_and(|a| a.sheet.is_none()) =>
+            {
+                Some("why-artwork-nowhere")
+            }
+            Command::CalculateSelected
+                if artwork.is_some() && self.selected_toolpaths.is_empty() =>
+            {
+                Some("why-artwork-not-cut")
+            }
             Command::Rename
             | Command::Duplicate
             | Command::MoveUp
@@ -1567,6 +1653,16 @@ impl RibbonVm {
                 C::Simulate,
             ],
             Target::Body => &[C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
+            Target::Artwork => &[
+                C::AddToolpathMenu,
+                C::CalculateSelected,
+                C::ToggleBody,
+                C::Rename,
+                C::MoveUp,
+                C::MoveDown,
+                C::Reimport,
+                C::Delete,
+            ],
             Target::Model => &[
                 C::ImportModel,
                 C::Reimport,
@@ -1626,6 +1722,12 @@ impl RibbonVm {
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::MachineAxes],
                 vec![C::ConfirmPicks],
+                vec![C::Delete],
+            ],
+            Target::Artwork => vec![
+                vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+                vec![C::ToggleBody, C::Rename, C::MoveUp, C::MoveDown],
+                vec![C::Reimport],
                 vec![C::Delete],
             ],
             Target::ToolLibrary => vec![
@@ -1750,12 +1852,12 @@ impl RibbonVm {
             // Edits, not jobs: a row can be changed while one runs.
             Command::AddFixtureMenu => self.open && self.setup.is_some(),
             Command::AddFixture(k) => self.open && self.setup.is_some() && self.takes(k),
-            Command::Rename => self.open && self.place.is_some(),
+            Command::Rename => self.open && self.can_rename,
             Command::MoveUp => self.open && self.can_move_up,
             Command::MoveDown => self.open && self.can_move_down,
             Command::Delete => self.open && self.can_delete,
             Command::ToggleEnabled => self.open && self.toolpath_on.is_some(),
-            Command::Duplicate => ready && self.place.is_some(),
+            Command::Duplicate => ready && self.is_row(),
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,
             Command::ConfirmPicks => ready && self.can_confirm(),
@@ -1782,15 +1884,21 @@ impl RibbonVm {
             // Looking needs no free worker; saving sends an edit.
             Command::LibraryMachines | Command::LibraryTools | Command::LibraryPosts => self.open,
             // View states: a job does not stop them.
-            Command::ToggleBody => self.open && self.body.is_some(),
+            Command::ToggleBody => self.open && (self.body.is_some() || !self.artwork.is_empty()),
             Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
             Command::ShowAllBodies => self.open && self.any_hidden,
             Command::Measure | Command::SectionView => self.open,
             // They open a window; the window's buttons start the job.
             Command::NewFromTemplate => self.open,
-            Command::SaveAsTemplate => self.open && self.place.is_some(),
+            Command::SaveAsTemplate => self.open && self.is_row(),
             Command::Timeline => self.open && !self.strip.low,
         }
+    }
+
+    /// A Setup or a toolpath is selected.
+    fn is_row(&self) -> bool {
+        self.place.is_some()
+            && matches!(self.selection, Selection::Setup(_) | Selection::Toolpath(_))
     }
 
     /// A post is in use: the one chosen, or the machine's.

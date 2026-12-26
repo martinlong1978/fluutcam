@@ -4,6 +4,7 @@ use super::*;
 use crate::jobs::CalcTargets;
 use crate::scene::PathFrame;
 use crate::session::tests::opened;
+use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::shortcuts::Keymap;
 use crate::vm::timeline::Strip;
 use std::collections::BTreeSet;
@@ -1311,4 +1312,74 @@ fn new_setup_is_in_the_menus_with_every_kind() {
             assert!(there, "{t:?}");
         }
     }
+}
+
+fn artwork(ids: &[&str]) -> Selection {
+    let ids = ids.iter().map(|x| (*x).to_owned()).collect();
+    ArtworkSel::several(Some("s1"), ids).into()
+}
+
+/// What acts on artwork is on its menu and in the ribbon, and the inspector
+/// has a part of the menu (#137).
+#[test]
+fn every_command_for_artwork_is_on_its_menu() {
+    let j = opened("sheet");
+    let r = vm_with(&j, Stage::Model, &artwork(&["a1"]));
+    let on_menu = r.context_commands(Target::Artwork, false);
+    for c in Command::all() {
+        let fits = match c {
+            Command::AddToolpath(t) => t.allowed_setups().contains(&SetupKind::Sheet),
+            _ => true,
+        };
+        assert_eq!(
+            on_menu.contains(&c),
+            c.targets().contains(&Target::Artwork) && fits,
+            "{}",
+            c.id()
+        );
+    }
+    for c in RibbonVm::inspector_commands(Target::Artwork) {
+        assert!(on_menu.contains(c), "{}", c.id());
+    }
+}
+
+#[test]
+fn commands_on_artwork_say_why_they_cannot_run() {
+    let j = opened("sheet");
+    let r = vm_with(&j, Stage::Model, &artwork(&["a2"]));
+    for c in [
+        Command::Rename,
+        Command::ToggleBody,
+        Command::MoveUp,
+        Command::MoveDown,
+        Command::Delete,
+        Command::Reimport,
+        Command::CalculateSelected,
+    ] {
+        assert!(r.enabled(c), "{}", c.id());
+        assert_eq!(r.why_not(c), None);
+    }
+    // The toolpaths that cut it.
+    assert_eq!(r.selected_toolpaths, ["t1"]);
+    assert_eq!(r.label(Command::ToggleBody), "Hide");
+    assert!(!r.enabled(Command::Duplicate) && !r.enabled(Command::SaveAsTemplate));
+
+    let two = vm_with(&j, Stage::Model, &artwork(&["a1", "a2"]));
+    assert!(two.enabled(Command::ToggleBody) && two.enabled(Command::Delete));
+    assert_eq!(two.selected_toolpaths, ["t1", "t3"]);
+    for c in [Command::Rename, Command::MoveUp] {
+        assert_eq!(two.why_not(c).unwrap(), "Select one artwork only.");
+    }
+
+    let curves = ["e-g1.2.0".to_owned()].into();
+    let inside = ArtworkSel::curves(Some("s1"), "a2", curves).into();
+    let r = vm_with(&j, Stage::Model, &inside);
+    for c in [Command::Rename, Command::ToggleBody, Command::Delete] {
+        assert!(!r.enabled(c), "{}", c.id());
+        assert!(r.why_not(c).unwrap().contains("Press Esc"), "{}", c.id());
+    }
+    let nowhere = ArtworkSel::whole(None, "a2").into();
+    let r = vm_with(&j, Stage::Model, &nowhere);
+    assert!(r.why_not(Command::ToggleBody).unwrap().contains("no Sheet"));
+    assert!(r.enabled(Command::Rename));
 }

@@ -25,6 +25,7 @@ use crate::vm::machines::Destination;
 use crate::vm::templates;
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
+use fluut_core::artwork::{Lying, Summary, summary};
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
@@ -136,6 +137,11 @@ pub struct Snapshot {
     pub stats: BTreeMap<String, PathStats>,
     /// Per Setup id, in its work frame.
     pub scenes: BTreeMap<String, Arc<SetupScene>>,
+    /// Every artwork of the project in short, by id. Not the ones whose file
+    /// is not loaded.
+    pub artwork: BTreeMap<String, Arc<Summary>>,
+    /// Per Sheet: its artwork where it lies, the hidden too.
+    pub lying: BTreeMap<String, Vec<Arc<Lying>>>,
     /// Every body of the model, in the model frame: what picking whole
     /// bodies shows. `None` while no geometry is imported.
     pub all_bodies: Option<Arc<SetupScene>>,
@@ -485,6 +491,8 @@ struct State {
     scenes: BTreeMap<String, (String, Arc<SetupScene>)>,
     /// The model alone, with the key of the sources it was built for.
     model_scene: Option<(String, Arc<SetupScene>)>,
+    /// The artwork in short, with the key of what each was made from.
+    artwork: BTreeMap<String, (String, Arc<Summary>)>,
     frame_errors: BTreeMap<String, Diagnostic>,
     edit_error: Option<String>,
     sim_settings: SimSettings,
@@ -1210,6 +1218,10 @@ impl Worker {
                 st.session.apply(edit).err().map(|e| e.0)
             }
             Edit::Model(edit) => st.session.apply(edit).err().map(|e| e.0),
+            Edit::RemoveArtwork(ids) => {
+                let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                st.session.remove_artwork(&ids).err().map(|e| e.0)
+            }
             Edit::ReloadToolLibraries => {
                 st.session.reload_tool_libraries();
                 None
@@ -1521,6 +1533,7 @@ impl State {
             lines: BTreeMap::new(),
             scenes: BTreeMap::new(),
             model_scene: None,
+            artwork: BTreeMap::new(),
             frame_errors: BTreeMap::new(),
             edit_error: None,
             sim_settings: SimSettings::default(),
@@ -1553,6 +1566,30 @@ impl State {
             self.model_scene = Some((key, Arc::new(SetupScene::new(&g, None))));
         }
         self.model_scene.as_ref().map(|(_, s)| s.clone())
+    }
+
+    /// Every artwork in short, worked out again when its file, its unit or
+    /// its layers change.
+    fn artwork(&mut self) -> BTreeMap<String, Arc<Summary>> {
+        let (p, store) = (&self.session.project, &self.session.store);
+        let loaded: BTreeMap<&str, &str> = store.sources().map(|(id, s)| (id, &*s.hash)).collect();
+        let mut out = BTreeMap::new();
+        for a in &p.artwork {
+            let (id, unit) = (a.source(), p.source(a.source()).map(|g| &g.unit));
+            let key = format!("{:?}:{unit:?}:{:?}", loaded.get(id), a.kind);
+            let sum = match self.artwork.get(&a.id).filter(|(k, _)| *k == key) {
+                Some((_, sum)) => sum.clone(),
+                None => match summary(p, store, &a.id) {
+                    Some(sum) => Arc::new(sum),
+                    None => continue,
+                },
+            };
+            out.insert(a.id.clone(), (key, sum));
+        }
+        self.artwork = out;
+        let all = self.artwork.iter();
+        all.map(|(id, (_, sum))| (id.clone(), sum.clone()))
+            .collect()
     }
 
     fn setup_bodies(&self, s: &ResolvedSetup) -> Vec<SetupBody> {
@@ -1617,6 +1654,11 @@ impl State {
             }
             scenes.insert(s.id.clone(), self.scenes[&s.id].1.clone());
         }
+        let artwork = self.artwork();
+        let lying = (resolved.iter().flatten())
+            .filter(|r| r.kind == SetupKind::Sheet)
+            .map(|r| (r.id.clone(), self.session.artwork_on(r)))
+            .collect();
         let all_bodies = self.model_scene();
         if project.setups.is_empty()
             && let Some(m) = &all_bodies
@@ -1669,7 +1711,8 @@ impl State {
             .map(|id| (id.clone(), self.session.own_unproven_picks(id)))
             .filter(|(_, u)| !u.is_empty())
             .collect();
-        for s in &project.setups {
+        for (s, rs) in project.setups.iter().zip(&resolved) {
+            let rs = rs.as_ref().ok();
             for t in &s.toolpaths {
                 let tool = self.session.tools.get(&t.tool);
                 let cx = ValidateCx {
@@ -1679,6 +1722,11 @@ impl State {
                     ..ValidateCx::new(tool)
                 };
                 let mut diags = validate(t, &cx);
+                if let Some(r) = rs {
+                    for d in self.session.wrong_picks(r, t) {
+                        push_unique(&mut diags, d);
+                    }
+                }
                 let hash = graph
                     .hash(&NodeId::Result(t.id.clone()))
                     .unwrap_or_default();
@@ -1842,6 +1890,8 @@ impl State {
             diagnostics,
             stats,
             scenes,
+            artwork,
+            lying,
             all_bodies,
             paths,
             stale_paths,

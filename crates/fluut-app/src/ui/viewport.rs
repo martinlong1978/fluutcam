@@ -270,6 +270,7 @@ pub fn shown_setup(s: &Snapshot, sel: &Selection) -> Option<String> {
         | Selection::Face { setup: id, .. }
         | Selection::Edge { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
+        Selection::Artwork(a) => a.sheet.clone(),
         Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => None,
     };
     id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))

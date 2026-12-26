@@ -8,6 +8,7 @@
 //! the progress shows.
 
 mod about;
+mod artwork;
 mod browser;
 mod crash;
 mod guide;
@@ -163,6 +164,10 @@ pub struct UiState {
     pub crash: crate::vm::crash::CrashDialog,
     /// Opens a folder or an address on the desktop; tests replace it.
     pub open_external: fn(&std::ffi::OsStr) -> std::io::Result<()>,
+    /// Width and height of artwork keep their proportions while one is typed.
+    pub keep_size: bool,
+    /// Artwork that toolpaths use, to be deleted when the user says so.
+    pub delete_artwork: Option<artwork::Deleting>,
     /// Hidden bodies, Measure and Section view: how the viewport shows the
     /// model, never saved in the project (#61).
     pub display: crate::vm::Display,
@@ -229,6 +234,8 @@ impl Default for UiState {
             viewport_menu: None,
             crash: Default::default(),
             open_external: crate::desktop::open,
+            keep_size: true,
+            delete_artwork: None,
             display: Default::default(),
             timeline: Default::default(),
             palette: None,
@@ -390,6 +397,14 @@ impl FluutApp {
             | Selection::Edge { setup: id, .. } => s.project.setup(id).is_some(),
             Selection::Toolpath(id) => s.project.toolpath(id).is_some(),
             Selection::Body(id) => crate::vm::bodies::all(&s).contains(id),
+            Selection::Artwork(a) => {
+                let kept = a.kept(&s);
+                let valid = kept != Selection::None;
+                if valid {
+                    self.ui.selection = kept;
+                }
+                valid
+            }
         };
         // Bodies no longer in the model are not hidden any more.
         let all = crate::vm::bodies::all(&s);
@@ -547,6 +562,7 @@ impl FluutApp {
                     .show_inside(ui, &mut tabs);
             });
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
+        artwork::delete_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
         project::lock_prompt(ui.ctx(), &mut self.jobs, &self.ui);
@@ -585,6 +601,7 @@ impl FluutApp {
             || ui.crash.shown().is_some()
             || ui.new_project.is_some()
             || ui.link_offer.is_some()
+            || ui.delete_artwork.is_some()
             || self.jobs.recovery.is_some()
             || self.jobs.locked.is_some()
             || self.updates.needs_prompt()

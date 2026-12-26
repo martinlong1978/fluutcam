@@ -17,6 +17,7 @@ use crate::jobs::Edit;
 use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
+use crate::vm::artwork::edit::{Act, act_edit};
 use crate::vm::handles::{self, HandleKind};
 use crate::vm::tool_libs::{self, AddError};
 use fluut_model::project::{DisplayUnit, Fixture};
@@ -77,6 +78,12 @@ pub enum Change {
     Drop {
         item: Selection,
         on: Selection,
+    },
+    /// Something done to artwork on a Sheet.
+    Artwork {
+        sheet: String,
+        ids: Vec<String>,
+        act: Act,
     },
     AddLibrary(PathBuf),
     /// By its reference, as the project lists it.
@@ -154,6 +161,7 @@ impl Change {
                 let e = crate::vm::tree::drop_edit(now, item, on);
                 Some(Edit::Model(e.ok_or_else(|| tr("change-list-moved"))?))
             }
+            Change::Artwork { sheet, ids, act } => act_edit(now, sheet, ids, act)?.map(Edit::Model),
             Change::AddLibrary(file) => match tool_libs::add_edit(&now.project, dir(now), file) {
                 Ok(e) => Some(Edit::Model(e)),
                 Err(AddError::Listed) => Some(Edit::ReloadToolLibraries),
@@ -214,7 +222,7 @@ fn fixture_row(now: &Snapshot, setup: &str, key: &str, seen: &[Fixture]) -> Resu
     Ok(format!("fixtures.{at}.{field}"))
 }
 
-/// The id of the Setup or toolpath just above (`up`) or below `item`.
+/// The id of the Setup, toolpath or artwork just above (`up`) or below `item`.
 fn beside(s: &Snapshot, item: &Selection, up: bool) -> Option<String> {
     let ids: Vec<&str> = match item {
         Selection::Setup(_) => s.project.setups.iter().map(|x| x.id.as_str()).collect(),
@@ -222,12 +230,18 @@ fn beside(s: &Snapshot, item: &Selection, up: bool) -> Option<String> {
             let (setup, _) = s.project.toolpath(id)?;
             setup.toolpaths.iter().map(|t| t.id.as_str()).collect()
         }
+        Selection::Artwork(a) => {
+            let setup = s.project.setup(a.sheet.as_deref()?)?;
+            setup.artwork.iter().map(|x| x.artwork.as_str()).collect()
+        }
         _ => return None,
     };
-    let (Selection::Setup(id) | Selection::Toolpath(id)) = item else {
-        return None;
+    let id = match item {
+        Selection::Setup(id) | Selection::Toolpath(id) => id,
+        Selection::Artwork(a) => a.whole_one()?,
+        _ => return None,
     };
-    let i = ids.iter().position(|x| x == id)?;
+    let i = ids.iter().position(|x| *x == id)?;
     let j = if up { i.checked_sub(1)? } else { i + 1 };
     ids.get(j).map(|x| (*x).to_owned())
 }

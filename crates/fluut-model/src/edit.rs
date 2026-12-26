@@ -16,9 +16,9 @@ use crate::params::ToolpathTypeId;
 use crate::params::value::quote;
 use crate::picks::{PickKey, PickMove, PickPrint, picks};
 use crate::project::{
-    AxisPick, Cx, DisplayUnit, GeometrySource, Orientation, Project, SETUP_KEYS, Setup, StockSpec,
-    TOOLPATH_KEYS, Toolpath, check_ids, read, setup_value, write_setup, write_source,
-    write_toolpath, wrong_in_sheet,
+    AxisPick, Cx, DisplayUnit, GeometrySource, Orientation, Placed, Project, SETUP_KEYS, Setup,
+    StockSpec, TOOLPATH_KEYS, Toolpath, check_ids, placed_value, read, setup_value, write_setup,
+    write_source, write_toolpath, wrong_in_sheet,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -596,4 +596,10 @@ fn move_picks(p: &mut Project, moves: &[PickMove], ch: &mut Changed) {
 /// their inverses in tests).
 pub fn setup_field_text(s: &Setup, key: &str) -> Option<String> {
     setup_value(s, key)
+}
+
+/// The inline value of `key` of a place on a Sheet; `None` for what an absent
+/// key means.
+pub fn placed_field_text(p: &Placed, key: &str) -> Option<String> {
+    placed_value(p, key)
 }

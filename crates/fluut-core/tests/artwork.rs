@@ -5,6 +5,7 @@
 
 use fluut_cam::geometry::BodyGeom;
 use fluut_core::artwork::import::look;
+use fluut_core::artwork::summary;
 use fluut_core::{JobState, Session, Targets};
 use fluut_geom::Point3;
 use fluut_model::edit::{ArtworkEdit, Edit};
@@ -610,7 +611,7 @@ fn a_pick_that_finds_nothing_stops_the_toolpath() {
     assert_eq!(codes(&failed(&mut s)), ["art.unknown"]);
     s.undo().unwrap();
     // Out of the project, with its file.
-    s.remove_artwork("a1").unwrap();
+    s.remove_artwork(&["a1"]).unwrap();
     assert!(s.project.geometry.is_empty());
     assert_eq!(codes(&failed(&mut s)), ["art.unknown"]);
     // New artwork does not take its place.
@@ -712,18 +713,76 @@ fn removing_artwork_leaves_what_others_use() {
     );
     assert_eq!(s.artwork_users("a1"), [("s1".to_owned(), t)]);
     assert_eq!(s.artwork_users("a2"), []);
-    s.remove_artwork("a1").unwrap();
+    s.remove_artwork(&["a1"]).unwrap();
     assert_eq!(s.project.geometry.len(), 1);
-    s.remove_artwork("a2").unwrap();
+    s.remove_artwork(&["a2"]).unwrap();
     assert!(s.project.geometry.is_empty());
-    assert!(s.remove_artwork("a2").is_err());
+    assert!(s.remove_artwork(&["a2"]).is_err());
     s.undo().unwrap();
     s.undo().unwrap();
     assert_eq!(lies(&s, "a1")[2], 130.0);
     // A Setup of another kind cuts the drawings of the project themselves.
     s.add_setup(SetupKind::ThreeAxis, None, "Top").unwrap();
-    s.remove_artwork("a1").unwrap();
-    s.remove_artwork("a2").unwrap();
+    s.remove_artwork(&["a1"]).unwrap();
+    s.remove_artwork(&["a2"]).unwrap();
     assert_eq!(s.project.geometry.len(), 1);
     drop(d);
+}
+
+#[test]
+fn several_artworks_go_in_one_step() {
+    let (mut s, _) = with("remove-two", "a.dxf", &dxf(&frame()));
+    let other = "[[artwork]]\nid = \"a2\"\nkind = \"file\"\nsource = \"g1\"\n";
+    s.apply(Edit::Artwork(ArtworkEdit::Add {
+        at: None,
+        text: other.into(),
+    }))
+    .unwrap();
+    assert!(s.remove_artwork(&["a1", "a9"]).is_err());
+    assert_eq!(s.project.artwork.len(), 2);
+    s.remove_artwork(&["a1", "a2"]).unwrap();
+    assert!(s.project.artwork.is_empty() && s.project.geometry.is_empty());
+    s.undo().unwrap();
+    assert_eq!((s.project.artwork.len(), s.project.geometry.len()), (2, 1));
+    assert_eq!(lies(&s, "a1")[2], 130.0);
+}
+
+#[test]
+fn the_summary_has_the_size_and_the_parts() {
+    let (mut s, _) = with("summary", "a.dxf", &dxf(&frame()));
+    let sum = |s: &Session| summary(&s.project, &s.store, "a1").unwrap();
+    let a = sum(&s);
+    assert_eq!((a.size, a.shown, a.hidden), (Some([60.0, 40.0]), 6, 0));
+    let parts: Vec<_> = (a.parts.iter())
+        .map(|p| (p.name.as_deref().unwrap(), p.curves.len()))
+        .collect();
+    assert_eq!(parts, [("Frame", 4), ("Holes", 2)]);
+    assert_eq!(a.parts[1].curves[0], "e-g1.2.0");
+    // Its place is not in it, and one layer is no list.
+    place(&mut s, "a1", "scale", "[2, 3]");
+    assert_eq!(sum(&s), a);
+    set(&mut s, "a1", "layers", "[\"Holes\"]");
+    let a = sum(&s);
+    assert_eq!((a.size, a.parts.len()), (Some([43.0, 16.0]), 0));
+    assert!(summary(&s.project, &s.store, "a9").is_none());
+}
+
+#[test]
+fn the_summary_has_the_groups_and_colours_of_an_svg() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+        <g id="text" stroke="#ff0000" fill="none"><g id="in"><rect width="10" height="10"/></g>
+          <circle cx="5" cy="5" r="2"/></g>
+        <g id="rim" stroke="#0000ff" fill="none"><rect width="40" height="20"/>
+          <rect width="90" height="90" display="none"/></g></svg>"##;
+    let (s, _) = with("summary-svg", "a.svg", svg);
+    let a = summary(&s.project, &s.store, "a1").unwrap();
+    let size = a.size.unwrap();
+    assert!((size[0] - 40.0).abs() < 1e-9 && (size[1] - 20.0).abs() < 1e-9);
+    // The four sides of the hidden rectangle are no part of it.
+    assert_eq!((a.shown, a.hidden), (9, 4));
+    assert_eq!(a.colour, None);
+    let parts: Vec<_> = (a.parts.iter())
+        .map(|p| (p.name.as_deref().unwrap(), p.colour.as_deref().unwrap()))
+        .collect();
+    assert_eq!(parts, [("text", "#ff0000"), ("rim", "#0000ff")]);
 }

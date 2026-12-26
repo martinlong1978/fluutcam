@@ -41,6 +41,7 @@ use fluut_app::jobs::{CalcTargets, Edit};
 use fluut_app::scene::FaceGeom;
 use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
+use fluut_app::vm::artwork::select::ArtworkSel;
 use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
 use fluut_app::vm::section::{SectionPlane, model_bounds};
@@ -1026,6 +1027,15 @@ enabled = false
             r.h.run_steps(4);
             r.app().ui.inspector_focus = None;
             r.h.run_steps(2);
+        },
+    },
+    Shot {
+        name: "artwork",
+        shows: "Artwork on a Sheet: its row in the Browser, and its settings, its place and the toolpaths that use it in the inspector",
+        crop: None,
+        run: |r| {
+            r.app().ui.selection = ArtworkSel::whole(Some("s1"), "a2").into();
+            r.h.run_steps(4);
         },
     },
     Shot {

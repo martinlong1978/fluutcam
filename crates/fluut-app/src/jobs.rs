@@ -131,6 +131,9 @@ pub enum Edit {
     /// What the user did to a list or a part of a value: the worker makes
     /// the edit from the project as it is then (#131).
     Change(crate::change::Change),
+    /// Takes artwork out of the project, with its drawings where nothing else
+    /// shows them. What picks it stays, with an error.
+    RemoveArtwork(Vec<String>),
     /// Reads the project's tool library files again (a library file was
     /// written or changed); not a change to the project, so no undo step.
     ReloadToolLibraries,

@@ -25,7 +25,7 @@ use fluut_model::journal::{Journal, Record, Waiting, file_hash, journal_path, re
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, ZProbe};
 use fluut_model::picks::{PickKey, PickMove, PickPrint, picks};
-use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, read};
+use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, Toolpath, read};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::{BUILTIN_TOOLS, ToolLibrary, ToolStore};
@@ -1865,6 +1865,12 @@ impl Session {
     /// The artwork on the Sheet `s`, where it lies.
     pub fn artwork_on(&self, s: &ResolvedSetup) -> Vec<Arc<Lying>> {
         crate::artwork::on_sheet(&self.project, &self.store, s)
+    }
+
+    /// The picks of `t` that cannot be on its Setup `s`: known before
+    /// anything is calculated.
+    pub fn wrong_picks(&self, s: &ResolvedSetup, t: &Toolpath) -> Vec<Diagnostic> {
+        crate::artwork::wrong_picks(&self.project, &self.store, s, t)
     }
 
     /// The bodies Setup `s` works with, in the model frame: those it names,

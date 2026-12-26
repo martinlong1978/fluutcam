@@ -1,0 +1,462 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use super::edit::{Act, act, entry};
+use super::select::{Click, added, clicked};
+use super::*;
+use crate::jobs::{Edit, Jobs};
+use crate::session::tests::opened;
+use crate::vm::tree::{self, TreeVm};
+use fluut_model::project::SheetAt;
+use std::collections::BTreeSet;
+
+/// The Sheet of the sample: `a1` Part, `a2` Sign and `a3` Holes on `s1`.
+fn sheet() -> Jobs {
+    opened("sheet")
+}
+
+fn now(j: &Jobs) -> Arc<Snapshot> {
+    j.snapshot.clone().unwrap()
+}
+
+fn whole(ids: &[&str]) -> Selection {
+    let ids: BTreeSet<String> = ids.iter().map(|x| (*x).to_owned()).collect();
+    ArtworkSel::several(Some("s1"), ids).into()
+}
+
+fn inside(artwork: &str, curves: &[&str]) -> Selection {
+    let curves = curves.iter().map(|x| (*x).to_owned()).collect();
+    ArtworkSel::curves(Some("s1"), artwork, curves).into()
+}
+
+fn send(j: &mut Jobs, e: Result<Option<Edit>, String>) -> Arc<Snapshot> {
+    j.edit(e.unwrap().expect("an edit"));
+    j.wait_snapshot().unwrap()
+}
+
+/// Types `text` into row `key` of the inspector of `a1`.
+fn typed(j: &mut Jobs, key: &str, text: &str, keep: bool) -> Arc<Snapshot> {
+    let e = entry(&now(j), ("s1", "a1"), key, text, keep);
+    send(j, e)
+}
+
+fn place_of(s: &Snapshot, id: &str) -> Placed {
+    s.project.setup("s1").unwrap().placed(id).unwrap().clone()
+}
+
+/// Width and height of the box of `id` as it lies.
+fn room(s: &Snapshot, id: &str) -> [f64; 2] {
+    let l = s.lying["s1"].iter().find(|l| l.artwork == id).unwrap();
+    let b = l.bounds.unwrap();
+    [b[2] - b[0], b[3] - b[1]]
+}
+
+fn near(a: [f64; 2], b: [f64; 2]) -> bool {
+    (0..2).all(|i| (a[i] - b[i]).abs() < 1e-6)
+}
+
+fn vm(s: &Snapshot, sel: &Selection) -> ArtworkVm {
+    let Selection::Artwork(a) = sel else {
+        panic!("{sel:?}");
+    };
+    ArtworkVm::new(s, a).unwrap()
+}
+
+#[test]
+fn a_click_takes_the_artwork_and_a_double_click_one_curve() {
+    let sheet = Selection::Setup("s1".into());
+    let hit = |now: &Selection, id: &str, how| clicked(now, "s1", Some(id), how);
+    let one = hit(&sheet, "a1/e-g1.1.0", Click::One);
+    assert_eq!(one, whole(&["a1"]));
+    // Shift adds, and takes away again.
+    let two = hit(&one, "a2/e-g1.2.0", Click::Add);
+    assert_eq!(two, whole(&["a1", "a2"]));
+    assert_eq!(hit(&two, "a1/e-g1.1.3", Click::Add), whole(&["a2"]));
+    assert_eq!(hit(&one, "a1/e-g1.1.3", Click::Add), sheet);
+    // Without Shift only the one clicked.
+    assert_eq!(hit(&two, "a3/e-g1.3.0", Click::One), whole(&["a3"]));
+
+    // Inside: one curve, more with Shift.
+    let curve = hit(&one, "a1/e-g1.1.3", Click::Into);
+    assert_eq!(curve, inside("a1", &["e-g1.1.3"]));
+    let next = hit(&curve, "a1/e-g1.1.0", Click::One);
+    assert_eq!(next, inside("a1", &["e-g1.1.0"]));
+    let both = hit(&next, "a1/e-g1.1.3", Click::Add);
+    assert_eq!(both, inside("a1", &["e-g1.1.0", "e-g1.1.3"]));
+    assert_eq!(hit(&both, "a1/e-g1.1.0", Click::Add), curve);
+    // The last curve away: all of it.
+    assert_eq!(hit(&curve, "a1/e-g1.1.3", Click::Add), one);
+    // A click on another artwork leaves this one.
+    assert_eq!(hit(&curve, "a2/e-g1.2.0", Click::One), whole(&["a2"]));
+    assert_eq!(hit(&curve, "a2/e-g1.2.0", Click::Add), whole(&["a2"]));
+
+    // Beside everything: the Sheet. With Shift nothing is lost.
+    assert_eq!(clicked(&two, "s1", None, Click::One), sheet);
+    assert_eq!(clicked(&two, "s1", None, Click::Add), two);
+    // What is selected on another Sheet is no part of this one.
+    let other: Selection = ArtworkSel::whole(Some("s2"), "a2").into();
+    assert_eq!(hit(&other, "a1/e-g1.1.0", Click::Add), one);
+    assert_eq!(Click::of(true, false), Click::Into);
+    assert_eq!(Click::of(true, true), Click::Add);
+}
+
+#[test]
+fn esc_goes_one_level_up() {
+    let Selection::Artwork(a) = inside("a1", &["e-g1.1.0", "e-g1.1.3"]) else {
+        unreachable!()
+    };
+    let up = a.up();
+    assert_eq!(up, whole(&["a1"]));
+    let Selection::Artwork(a) = up else {
+        unreachable!()
+    };
+    assert_eq!(a.up(), Selection::Setup("s1".into()));
+    assert_eq!(ArtworkSel::whole(None, "a1").up(), Selection::None);
+}
+
+#[test]
+fn a_selection_keeps_what_is_still_there() {
+    let mut j = sheet();
+    let s = now(&j);
+    let kept = |sel: &Selection, s: &Snapshot| match sel {
+        Selection::Artwork(a) => a.kept(s),
+        x => x.clone(),
+    };
+    for sel in [whole(&["a1", "a2"]), inside("a2", &["e-g1.2.0"])] {
+        assert_eq!(kept(&sel, &s), sel);
+    }
+    assert_eq!(kept(&inside("a2", &["e-g1.2.999"]), &s), whole(&["a2"]));
+    // Hidden, the view has no curve of it to select.
+    let hide = act(&s, "s1", &["a2"], Act::Hide(true));
+    let s = send(&mut j, hide);
+    assert_eq!(kept(&inside("a2", &["e-g1.2.0"]), &s), whole(&["a2"]));
+    j.edit(Edit::RemoveArtwork(vec!["a2".into()]));
+    let s = j.wait_snapshot().unwrap();
+    assert_eq!(kept(&whole(&["a1", "a2"]), &s), whole(&["a1"]));
+    assert_eq!(kept(&whole(&["a2"]), &s), Selection::Setup("s1".into()));
+    assert_eq!(
+        kept(&inside("a2", &["e-g1.2.0"]), &s),
+        Selection::Setup("s1".into())
+    );
+}
+
+#[test]
+fn the_browser_lists_the_artwork_of_a_sheet() {
+    let mut j = sheet();
+    let s = now(&j);
+    let on = |s: &Snapshot, sel: &Selection| {
+        let t = TreeVm::new(Some(s), None, sel);
+        t.setups[0].artwork.clone().unwrap()
+    };
+    let rows = on(&s, &whole(&["a2"]));
+    let names: Vec<_> = rows
+        .iter()
+        .map(|r| (r.label.as_str(), r.selected))
+        .collect();
+    assert_eq!(names, [("Part", false), ("Sign", true), ("Holes", false)]);
+    assert!(rows.iter().all(|r| r.shown && !r.mirrored && !r.cut_unseen));
+    // While one curve is selected, its artwork is not.
+    assert!(!on(&s, &inside("a2", &["e-g1.2.0"]))[1].selected);
+
+    let e = act(&s, "s1", &["a2"], Act::Hide(true));
+    let s = send(&mut j, e);
+    let e = act(&s, "s1", &["a2"], Act::Mirror);
+    let s = send(&mut j, e);
+    let r = &on(&s, &Selection::None)[1];
+    assert!(!r.shown && r.mirrored && r.cut_unseen);
+    assert!(r.eye.contains("Sign"), "{}", r.eye);
+    // Another kind of Setup has no such list.
+    let block = opened("block");
+    let t = TreeVm::new(block.snapshot.as_deref(), None, &Selection::None);
+    assert!(t.setups[0].artwork.is_none() && t.loose.is_empty());
+}
+
+#[test]
+fn a_drawing_with_layers_has_them_as_children() {
+    let mut j = sheet();
+    let e = fluut_model::edit::Edit::Artwork(fluut_model::edit::ArtworkEdit::Set {
+        artwork: "a1".into(),
+        key: "layers".into(),
+        value: None,
+    });
+    j.edit(Edit::Model(e));
+    let s = j.wait_snapshot().unwrap();
+    let parts = &rows_on(&s, "s1", &Selection::None)[0].parts;
+    let names: Vec<_> = parts.iter().map(|p| p.label.as_str()).collect();
+    assert_eq!(names, ["PART", "SIGN", "HOLES"]);
+    // A click on one selects its curves, and its row shows it.
+    let sel: Selection = parts[2].item.clone().into();
+    let parts = &rows_on(&s, "s1", &sel)[0].parts;
+    assert_eq!(parts.iter().filter(|p| p.selected).count(), 1);
+    assert!(parts[2].selected);
+}
+
+#[test]
+fn artwork_on_no_sheet_is_under_the_model() {
+    let mut j = sheet();
+    let e = fluut_model::edit::Edit::Artwork(fluut_model::edit::ArtworkEdit::Unplace {
+        setup: "s1".into(),
+        artwork: "a3".into(),
+    });
+    j.edit(Edit::Model(e));
+    let s = j.wait_snapshot().unwrap();
+    let sel: Selection = ArtworkSel::whole(None, "a3").into();
+    let t = TreeVm::new(Some(&s), None, &sel);
+    assert_eq!(t.loose.len(), 1);
+    assert!(t.loose[0].selected);
+    let v = vm(&s, &sel);
+    assert_eq!(v.subtitle, "Artwork on no Sheet");
+    assert!(v.row("at.0").is_none(), "it has no place");
+    assert!(tree::can_delete(&s, &sel));
+    assert_eq!(tree::position(&s, &sel), None);
+}
+
+#[test]
+fn names_and_the_order_of_artwork_change() {
+    let mut j = sheet();
+    let s = now(&j);
+    let run = |j: &mut Jobs, e| {
+        j.edit(Edit::Model(e));
+        j.wait_snapshot().unwrap()
+    };
+    let order = |s: &Snapshot| -> Vec<String> {
+        let on = &s.project.setups[0].artwork;
+        on.iter().map(|x| x.artwork.clone()).collect()
+    };
+    let a2 = whole(&["a2"]);
+    assert_eq!(tree::rename_edit(&a2, " "), None);
+    assert_eq!(tree::name_of(&s, &a2).as_deref(), Some("Sign"));
+    assert_eq!(tree::rename_edit(&whole(&["a1", "a2"]), "x"), None);
+    assert_eq!(tree::rename_edit(&inside("a2", &["e-g1.2.0"]), "x"), None);
+    let s = run(&mut j, tree::rename_edit(&a2, "Logo").unwrap());
+    assert_eq!(name_of(&s.project, "a2"), "Logo");
+
+    assert_eq!(tree::position(&s, &a2), Some((1, 3)));
+    let s = run(&mut j, tree::step_edit(&s, &a2, true).unwrap());
+    assert_eq!(order(&s), ["a2", "a1", "a3"]);
+    assert_eq!(tree::step_edit(&s, &a2, true), None);
+    let s = run(&mut j, tree::drop_edit(&s, &a2, &whole(&["a3"])).unwrap());
+    assert_eq!(order(&s), ["a1", "a3", "a2"]);
+    // Made in the worker, with the neighbour that the window saw.
+    j.edit(crate::change::step(&s, &a2, true).unwrap());
+    assert_eq!(order(&j.wait_snapshot().unwrap()), ["a1", "a2", "a3"]);
+    assert_eq!(
+        tree::drop_edit(&s, &a2, &Selection::Toolpath("t1".into())),
+        None
+    );
+}
+
+#[test]
+fn the_inspector_says_what_it_is_and_where_it_lies() {
+    let j = sheet();
+    let s = now(&j);
+    let v = vm(&s, &whole(&["a1"]));
+    assert_eq!(
+        (v.title.as_str(), v.subtitle.as_str()),
+        ("Part", "Artwork on Front")
+    );
+    let size = s.artwork["a1"].size.unwrap();
+    let value = |k: &str| v.row(k).unwrap().value.clone();
+    assert_eq!(value("file"), "sheet.dxf");
+    assert_eq!(value("unit"), "mm");
+    assert_eq!(value("drawn"), size_text(size, DisplayUnit::Mm));
+    assert_eq!(
+        (value("anchor"), value("at.0"), value("turn")),
+        ("centre".into(), "0".into(), "0".into())
+    );
+    assert_eq!(
+        value("size.0"),
+        num_text(size[0], FieldKind::Length, DisplayUnit::Mm)
+    );
+    assert_eq!(value("mirror"), "false");
+    let users: Vec<_> = v
+        .users
+        .iter()
+        .map(|u| (u.toolpath.as_str(), u.label.as_str()))
+        .collect();
+    assert_eq!(users, [("t3", "Cut out on Front: whole artwork")]);
+    // Every control has a text that explains it.
+    for k in [
+        "anchor", "at.0", "at.1", "turn", "size.0", "size.1", KEEP, "mirror", "room",
+    ] {
+        assert!(v.row(k).unwrap().help.is_some(), "{k}");
+    }
+    let one = vm(&s, &inside("a1", &["e-g1.1.0"]));
+    assert_eq!(one.subtitle, "Part, one curve (e-g1.1.0)");
+    let several = whole(&["a1", "a3"]);
+    let Selection::Artwork(a) = &several else {
+        unreachable!()
+    };
+    assert_eq!(ArtworksVm::new(&s, a).names, ["Part", "Holes"]);
+}
+
+#[test]
+fn typed_places_move_the_artwork_one_step_each() {
+    let mut j = sheet();
+    let was = place_of(&now(&j), "a1");
+    let s = typed(&mut j, "at.0", "10+2.5", true);
+    assert_eq!(place_of(&s, "a1").at.map(|n| n.v), [12.5, 0.0]);
+    let s = typed(&mut j, "anchor", "front_left", true);
+    assert_eq!(place_of(&s, "a1").anchor.as_str(), "front_left");
+    let s = typed(&mut j, "turn", "90", true);
+    let size = s.artwork["a1"].size.unwrap();
+    assert!(near(room(&s, "a1"), [size[1], size[0]]));
+    // What stays the same is no step.
+    assert_eq!(
+        entry(&s, ("s1", "a1"), "turn", "90", true).map(|e| {
+            let Some(Edit::Change(c)) = e else { panic!() };
+            c.edit(&s).unwrap()
+        }),
+        Ok(None)
+    );
+    for _ in 0..3 {
+        j.undo();
+        j.wait();
+    }
+    assert_eq!(place_of(&now(&j), "a1"), was);
+    let s = now(&j);
+    assert!(entry(&s, ("s1", "a1"), "turn", "a lot", true).is_err());
+    assert!(entry(&s, ("s1", "a9"), "turn", "5", true).is_err());
+}
+
+/// A number is in the unit that the window shows.
+#[test]
+fn a_length_is_typed_in_the_unit_of_the_project() {
+    let mut j = sheet();
+    j.edit(Edit::Model(fluut_model::edit::Edit::SetUnits(
+        "inch".into(),
+    )));
+    j.wait_snapshot().unwrap();
+    let s = typed(&mut j, "at.1", "1", true);
+    assert!((place_of(&s, "a1").at[1].v - 25.4).abs() < 1e-9);
+    let s = typed(&mut j, "at.1", "2 mm", true);
+    assert!((place_of(&s, "a1").at[1].v - 2.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_typed_size_keeps_the_proportions_or_not() {
+    let mut j = sheet();
+    let s = now(&j);
+    let [w, h] = s.artwork["a1"].size.unwrap();
+    let s = typed(&mut j, "size.0", &format!("{}", w * 2.0), true);
+    assert!(near(
+        edit::size(&s, &place_of(&s, "a1")).unwrap(),
+        [2.0 * w, 2.0 * h]
+    ));
+    let p = place_of(&s, "a1");
+    assert_eq!(p.scale[0], p.scale[1], "equal to the last bit");
+    let s = typed(&mut j, "size.1", &format!("{h}"), false);
+    assert!(near(
+        edit::size(&s, &place_of(&s, "a1")).unwrap(),
+        [2.0 * w, h]
+    ));
+    // Both by the same factor from here.
+    let s = typed(&mut j, "size.1", &format!("{}", h * 3.0), true);
+    assert!(near(
+        edit::size(&s, &place_of(&s, "a1")).unwrap(),
+        [6.0 * w, 3.0 * h]
+    ));
+    for bad in ["0", "-5"] {
+        assert!(entry(&s, ("s1", "a1"), "size.0", bad, true).is_err());
+    }
+}
+
+/// Mirrored as it is seen: a turned artwork is flipped left to right too, and
+/// twice is as before.
+#[test]
+fn mirror_flips_what_is_seen() {
+    let mut j = sheet();
+    typed(&mut j, "turn", "30", true);
+    let was = place_of(&now(&j), "a1");
+    let e = act(&now(&j), "s1", &["a1"], Act::Mirror);
+    let s = send(&mut j, e);
+    let p = place_of(&s, "a1");
+    assert!(p.mirror);
+    assert_eq!(p.turn.v, 330.0);
+    let s = typed(&mut j, "mirror", "false", true);
+    assert_eq!(place_of(&s, "a1"), was);
+    j.undo();
+    j.wait();
+    assert_eq!(place_of(&now(&j), "a1"), p, "one step");
+}
+
+#[test]
+fn centre_turn_and_hide_act_on_all_in_one_step() {
+    let mut j = sheet();
+    typed(&mut j, "at.0", "20", true);
+    typed(&mut j, "anchor", "left", true);
+    let was = now(&j).project.setups.clone();
+    let e = act(&now(&j), "s1", &["a1", "a2"], Act::Centre);
+    let s = send(&mut j, e);
+    let p = place_of(&s, "a1");
+    assert_eq!((p.anchor, p.at.map(|n| n.v)), (SheetAt::Centre, [0.0; 2]));
+    j.undo();
+    j.wait();
+    assert_eq!(now(&j).project.setups, was);
+    let e = act(&now(&j), "s1", &["a1", "a2"], Act::Turn);
+    let s = send(&mut j, e);
+    assert_eq!(
+        (place_of(&s, "a1").turn.v, place_of(&s, "a2").turn.v),
+        (90.0, 90.0)
+    );
+    for _ in 0..3 {
+        let e = act(&now(&j), "s1", &["a1", "a2"], Act::Turn);
+        send(&mut j, e);
+    }
+    assert_eq!(now(&j).project.setups, was, "four quarters");
+    let e = act(&now(&j), "s1", &["a1", "a2", "a3"], Act::Hide(true));
+    let s = send(&mut j, e);
+    assert!(s.scenes["s1"].edge_ids.is_empty());
+}
+
+#[test]
+fn different_factors_and_other_sheets_are_told() {
+    let mut j = sheet();
+    let s = typed(&mut j, "size.0", "50", false);
+    // Whether it has arcs is the file's: the round ones are the holes.
+    let e = entry(&s, ("s1", "a3"), "size.0", "50", false);
+    let s = send(&mut j, e);
+    let v = vm(&s, &whole(&["a3"]));
+    assert!(
+        v.notes.iter().any(|n| n.contains("ellipses")),
+        "{:?}",
+        v.notes
+    );
+    let e = act(&s, "s1", &["a3"], Act::Hide(true));
+    let s = send(&mut j, e);
+    let v = vm(&s, &whole(&["a3"]));
+    assert!(
+        v.notes.iter().any(|n| n.contains("still cut")),
+        "{:?}",
+        v.notes
+    );
+}
+
+#[test]
+fn rows_add_with_shift() {
+    let s1 = Selection::Setup("s1".into());
+    let one = added(&s1, Some("s1"), "a1");
+    assert_eq!(one, whole(&["a1"]));
+    let two = added(&one, Some("s1"), "a3");
+    assert_eq!(two, whole(&["a1", "a3"]));
+    assert_eq!(added(&one, Some("s1"), "a1"), s1);
+    assert_eq!(
+        added(&inside("a1", &["e-g1.1.0"]), Some("s1"), "a2"),
+        whole(&["a2"])
+    );
+}
+
+#[test]
+fn picks_are_told_in_words() {
+    let s = now(&sheet());
+    let text = |x: &Sel| pick_text(&s.project, x);
+    assert_eq!(text(&Sel::artwork("a2", None)), "Sign, whole artwork");
+    let one = Sel::artwork("a2", Some("e-g1.2.0"));
+    assert_eq!(text(&one), "Sign, one curve (e-g1.2.0)");
+    let Selection::Artwork(a) = whole(&["a1", "a2"]) else {
+        unreachable!()
+    };
+    assert_eq!(
+        a.picks(),
+        [Sel::artwork("a1", None), Sel::artwork("a2", None)]
+    );
+}
