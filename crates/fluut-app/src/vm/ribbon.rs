@@ -29,6 +29,8 @@ pub enum Stage {
     #[default]
     Model,
     Setup,
+    /// The artwork on a Sheet (D19 §5.3).
+    Draw,
     Toolpaths,
     Simulate,
     Post,
@@ -36,9 +38,10 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 6] = [
+    pub const ALL: [Stage; 7] = [
         Stage::Model,
         Stage::Setup,
+        Stage::Draw,
         Stage::Toolpaths,
         Stage::Simulate,
         Stage::Post,
@@ -49,6 +52,7 @@ impl Stage {
         tr(match self {
             Stage::Model => "ribbon-stage-model",
             Stage::Setup => "ribbon-stage-setup",
+            Stage::Draw => "ribbon-stage-draw",
             Stage::Toolpaths => "ribbon-stage-toolpaths",
             Stage::Simulate => "ribbon-stage-simulate",
             Stage::Post => "ribbon-stage-post",
@@ -231,6 +235,14 @@ pub enum Command {
     History,
     /// The window that changes the keyboard shortcuts (#112).
     Shortcuts,
+    /// Put the selected artwork in the middle of its Sheet (#137).
+    CentreArtwork,
+    /// Turn it a quarter counter-clockwise.
+    TurnArtwork,
+    /// Exchange its left and right.
+    MirrorArtwork,
+    /// Select all artwork that the current Sheet shows.
+    SelectArtwork,
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -349,6 +361,7 @@ impl Command {
             Command::Shortcuts,
             Command::RemoveToolLibrary,
         ]);
+        v.extend(draw::COMMANDS);
         v
     }
 
@@ -409,6 +422,8 @@ impl Command {
             Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Edge, T::Background],
             Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
+            Command::CentreArtwork | Command::TurnArtwork | Command::MirrorArtwork => &[T::Artwork],
+            Command::SelectArtwork => &[T::Setup, T::Background],
             Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
                 &[T::ToolLibrary]
             }
@@ -525,6 +540,10 @@ impl Command {
             Command::History => "edit.history",
             Command::RemoveToolLibrary => "library.remove_tool_library",
             Command::Shortcuts => "view.shortcuts",
+            Command::CentreArtwork => "artwork.centre",
+            Command::TurnArtwork => "artwork.turn_90",
+            Command::MirrorArtwork => "artwork.mirror",
+            Command::SelectArtwork => "artwork.select_all",
         }
     }
 
@@ -599,6 +618,10 @@ impl Command {
             Command::History => "ribbon-history",
             Command::RemoveToolLibrary => "ribbon-remove-tool-library",
             Command::Shortcuts => "ribbon-shortcuts",
+            Command::CentreArtwork => "ribbon-centre-artwork",
+            Command::TurnArtwork => "ribbon-turn-artwork",
+            Command::MirrorArtwork => "ribbon-mirror-artwork",
+            Command::SelectArtwork => "ribbon-select-artwork",
             Command::AddToolpath(_) | Command::AddFixture(_) => unreachable!("returned above"),
         })
     }
@@ -693,6 +716,10 @@ impl Command {
             Command::History => "history",
             Command::RemoveToolLibrary => "delete",
             Command::Shortcuts => "keyboard",
+            Command::CentreArtwork => "centre",
+            Command::TurnArtwork => "turn-90",
+            Command::MirrorArtwork => "mirror",
+            Command::SelectArtwork => "select-all",
         }
     }
 
@@ -708,6 +735,8 @@ impl Command {
             Command::Redo => vec![Chord::ctrl("Y"), Chord::ctrl_shift("Z")],
             Command::Rename => vec![Chord::plain("F2")],
             Command::Delete => vec![Chord::plain("Delete")],
+            Command::MirrorArtwork => vec![Chord::plain("M")],
+            Command::SelectArtwork => vec![Chord::ctrl("A")],
             _ => Vec::new(),
         }
     }
@@ -790,6 +819,11 @@ pub enum GroupId {
     Templates,
     /// Measure and Section view (#61).
     Inspect,
+    /// Bring artwork onto a Sheet (#137).
+    Place,
+    /// Where artwork lies on its Sheet.
+    Arrange,
+    Select,
 }
 
 impl GroupId {
@@ -816,6 +850,9 @@ impl GroupId {
             GroupId::Visibility => "ribbon-group-visibility",
             GroupId::Inspect => "ribbon-group-inspect",
             GroupId::Templates => "ribbon-group-templates",
+            GroupId::Place => "ribbon-group-place",
+            GroupId::Arrange => "ribbon-group-arrange",
+            GroupId::Select => "ribbon-group-select",
             GroupId::Gallery(_) => unreachable!("returned above"),
         })
     }
@@ -922,6 +959,8 @@ pub struct RibbonVm {
     pub artwork: Vec<String>,
     /// None of [`RibbonVm::artwork`] shows.
     artwork_hidden: bool,
+    /// The artwork that the current Sheet shows.
+    pub shown_artwork: Vec<String>,
     /// The project links models that Update can read again.
     has_links: bool,
     /// The unproven picks of the selected Setup or toolpath (#178).
@@ -1071,6 +1110,7 @@ impl RibbonVm {
             can_rename: false,
             artwork: Vec::new(),
             artwork_hidden: false,
+            shown_artwork: Vec::new(),
             has_links: false,
             unproven: Vec::new(),
             busy: jobs.is_busy(),
@@ -1138,6 +1178,8 @@ impl RibbonVm {
                 vm.setup_name = Some(crate::text::data(&st.name));
                 vm.based_on.clone_from(&st.based_on);
                 vm.parents = based_on::parents(s, &st.id);
+                let shown = st.artwork.iter().filter(|x| !x.hidden);
+                vm.shown_artwork = shown.map(|x| x.artwork.clone()).collect();
             }
             vm.simulated = setup.as_deref().is_some_and(|id| s.sims.contains_key(id));
             // Only this stage shows them; the findings text is not free.
@@ -1212,6 +1254,7 @@ impl RibbonVm {
                 ),
                 (GroupId::Selected, Self::selected_group()),
             ],
+            Stage::Draw => draw::groups(),
             Stage::Toolpaths => {
                 let mut g: Vec<_> = Category::ALL
                     .into_iter()
@@ -1401,13 +1444,10 @@ impl RibbonVm {
         }
         let row = matches!(self.selection, Selection::Setup(_) | Selection::Toolpath(_));
         let toolpath = matches!(self.selection, Selection::Toolpath(_));
-        let artwork = match &self.selection {
-            Selection::Artwork(a) => Some(a),
-            _ => None,
-        };
-        let inside = artwork.is_some_and(|a| a.is_inside());
         let no_setup = self.setup.is_none();
+        let artwork = self.open.then(|| self.why_not_artwork(c)).flatten();
         let specific = match c {
+            _ if artwork.is_some() => artwork,
             Command::NewProject | Command::Open | Command::ImportTools | Command::ImportPost
                 if !self.open =>
             {
@@ -1421,29 +1461,6 @@ impl RibbonVm {
                 Some("why-no-simulation")
             }
             Command::ShowStock => Some("why-no-simulation"),
-            Command::Rename
-            | Command::MoveUp
-            | Command::MoveDown
-            | Command::Delete
-            | Command::ToggleBody
-                if inside =>
-            {
-                Some("why-inside-artwork")
-            }
-            Command::Rename if artwork.is_some() => Some("why-several-artworks"),
-            Command::MoveUp | Command::MoveDown if artwork.is_some_and(|a| a.one().is_none()) => {
-                Some("why-several-artworks")
-            }
-            Command::MoveUp | Command::MoveDown | Command::ToggleBody
-                if artwork.is_some_and(|a| a.sheet.is_none()) =>
-            {
-                Some("why-artwork-nowhere")
-            }
-            Command::CalculateSelected
-                if artwork.is_some() && self.selected_toolpaths.is_empty() =>
-            {
-                Some("why-artwork-not-cut")
-            }
             Command::Rename
             | Command::Duplicate
             | Command::MoveUp
@@ -1520,7 +1537,7 @@ impl RibbonVm {
                 | Command::Measure
                 | Command::SectionView
                 | Command::RemoveToolLibrary
-        );
+        ) && !draw::COMMANDS.contains(&c);
         let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
         Some(tr(key))
     }
@@ -1630,6 +1647,7 @@ impl RibbonVm {
                 C::MoveDown,
                 C::Detach,
                 C::ConfirmPicks,
+                C::SelectArtwork,
                 C::Delete,
             ],
             Target::Toolpath => &[
@@ -1656,6 +1674,9 @@ impl RibbonVm {
             Target::Artwork => &[
                 C::AddToolpathMenu,
                 C::CalculateSelected,
+                C::CentreArtwork,
+                C::TurnArtwork,
+                C::MirrorArtwork,
                 C::ToggleBody,
                 C::Rename,
                 C::MoveUp,
@@ -1711,6 +1732,7 @@ impl RibbonVm {
                 ],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
+                vec![C::SelectArtwork],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
                 vec![C::ConfirmPicks],
                 vec![C::Delete],
@@ -1726,6 +1748,7 @@ impl RibbonVm {
             ],
             Target::Artwork => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
+                vec![C::CentreArtwork, C::TurnArtwork, C::MirrorArtwork],
                 vec![C::ToggleBody, C::Rename, C::MoveUp, C::MoveDown],
                 vec![C::Reimport],
                 vec![C::Delete],
@@ -1749,6 +1772,7 @@ impl RibbonVm {
                     C::ChoosePost,
                 ],
                 vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
+                vec![C::SelectArtwork],
                 vec![C::NewSetupMenu, C::NewFromTemplate],
                 vec![C::ShowAllBodies],
             ],
@@ -1780,7 +1804,7 @@ impl RibbonVm {
 
     /// Whether a menu or the inspector lists `c` for the current Setup:
     /// **Machine axes** only for a rotary Setup, whose toolpaths have two
-    /// drawings (#44); every other command always, greyed out when it
+    /// drawings (#44), and **Select all artwork** only for a Sheet; every other command always, greyed out when it
     /// cannot run.
     ///
     /// A toolpath type only for the Setups that can hold it, as the
@@ -1788,6 +1812,7 @@ impl RibbonVm {
     pub fn offered(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
+            Command::SelectArtwork => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
@@ -1892,6 +1917,10 @@ impl RibbonVm {
             Command::NewFromTemplate => self.open,
             Command::SaveAsTemplate => self.open && self.is_row(),
             Command::Timeline => self.open && !self.strip.low,
+            Command::CentreArtwork
+            | Command::TurnArtwork
+            | Command::MirrorArtwork
+            | Command::SelectArtwork => self.draw_enabled(c),
         }
     }
 
@@ -1933,5 +1962,6 @@ pub(super) fn menu_commands(items: &[MenuItemVm], out: &mut Vec<Command>) {
     }
 }
 
+mod draw;
 #[cfg(test)]
 mod tests;

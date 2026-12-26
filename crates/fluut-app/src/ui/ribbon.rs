@@ -12,6 +12,7 @@ use crate::scene::PathFrame;
 use crate::text::tr;
 use crate::vm::Selection;
 use crate::vm::artwork::edit::{self, Act};
+use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
@@ -689,6 +690,13 @@ pub(super) fn run(
         | Command::Timeline => {
             run_view(c, vm, state);
         }
+        Command::CentreArtwork => artwork_act(Act::Centre, vm, jobs, state),
+        Command::TurnArtwork => artwork_act(Act::Turn, vm, jobs, state),
+        Command::MirrorArtwork => artwork_act(Act::Mirror, vm, jobs, state),
+        Command::SelectArtwork => {
+            let all = vm.shown_artwork.iter().cloned().collect();
+            state.selection = ArtworkSel::several(vm.setup.as_deref(), all).into();
+        }
         Command::ToggleBody if !vm.artwork.is_empty() => {
             artwork_act(Act::Hide(vm.hides_artwork()), vm, jobs, state);
         }
@@ -790,9 +798,11 @@ fn shortcuts(
             continue;
         };
         // A text field keeps the keys it needs; a key without Ctrl also
-        // waits while a name is typed or a pick is on.
+        // waits while a name is typed or a pick is on. A new selection would
+        // end the pick.
+        let waits = !chord.command || cmd == Command::SelectArtwork;
         if (typing && chord.needed_by_text())
-            || (!chord.command && (state.renaming.is_some() || state.pick.is_some()))
+            || (waits && (state.renaming.is_some() || state.pick.is_some()))
         {
             continue;
         }

@@ -50,6 +50,13 @@ fn change(
     newer_from(h, r, what);
 }
 
+/// Clicks something of the inspector, scrolled into view first.
+fn press(h: &mut Harness<'static, State>, role: Role, label: &str) {
+    h.get_by_role_and_label(role, label).scroll_to_me();
+    h.run_steps(4);
+    h.get_by_role_and_label(role, label).click();
+}
+
 #[test]
 fn a_sheet_has_a_list_of_artwork_and_one_of_toolpaths() {
     let mut h = sheet_with("art-rows", &[]);
@@ -99,8 +106,7 @@ fn the_place_is_typed_in_the_inspector() {
     change(&mut h, "Width", |h| enter(h, "Width", "50"));
     let p = placed(&mut h, "a1");
     assert_eq!(p.scale[0], p.scale[1]);
-    h.get_by_role_and_label(Role::CheckBox, "Keep proportions")
-        .click();
+    press(&mut h, Role::CheckBox, "Keep proportions");
     h.run_steps(3);
     change(&mut h, "Width", |h| enter(h, "Width", "60"));
     let p = placed(&mut h, "a1");
@@ -109,17 +115,13 @@ fn the_place_is_typed_in_the_inspector() {
     h.run_steps(3);
     h.get_by_label("Must be above 0.");
     change(&mut h, "Mirrored", |h| {
-        h.get_by_role_and_label(Role::CheckBox, "Mirrored")
-            .scroll_to_me();
-        h.run_steps(4);
-        h.get_by_role_and_label(Role::CheckBox, "Mirrored").click();
+        press(h, Role::CheckBox, "Mirrored");
     });
     let p = placed(&mut h, "a1");
     assert!(p.mirror);
     assert_eq!(p.turn.v, 270.0);
     change(&mut h, "the anchor", |h| {
-        h.get_by_role_and_label(Role::RadioButton, "Back right corner")
-            .click();
+        press(h, Role::RadioButton, "Back right corner");
     });
     assert_eq!(placed(&mut h, "a1").anchor.as_str(), "back_right");
     // A user of it is one click away.
@@ -188,4 +190,56 @@ fn a_row_is_renamed_and_moved() {
         .map(|x| &*x.artwork)
         .collect();
     assert_eq!(on, ["a1", "a3", "a2"]);
+}
+
+/// The Draw tab works on what is selected, and so do its keys.
+#[test]
+fn the_draw_tab_centres_turns_and_mirrors() {
+    let mut h = sheet_with("art-draw", &["a1"]);
+    stage(&mut h, "DRAW");
+    let button = |h: &Harness<'static, State>, label: &str| {
+        // The ribbon's, above the inspector's.
+        let all = h.get_all_by_role_and_label(Role::Button, label);
+        all.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+            .unwrap()
+            .click();
+    };
+    change(&mut h, "X", |h| enter(h, "X", "12"));
+    change(&mut h, "Centre", |h| button(h, "Centre on sheet"));
+    assert_eq!(placed(&mut h, "a1").at.map(|n| n.v), [0.0; 2]);
+    change(&mut h, "Turn", |h| button(h, "Turn 90°"));
+    assert_eq!(placed(&mut h, "a1").turn.v, 90.0);
+    change(&mut h, "M", |h| h.key_press(egui::Key::M));
+    let p = placed(&mut h, "a1");
+    assert_eq!((p.mirror, p.turn.v), (true, 270.0));
+    // One undo for one key.
+    change(&mut h, "Undo", |h| h.get_by_label("Undo").click());
+    assert!(!placed(&mut h, "a1").mirror);
+
+    // All that the Sheet shows.
+    change(&mut h, "the eye", |h| h.get_by_label("Show Holes").click());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, whole(&["a1", "a2"]));
+}
+
+/// In a text field the letter is a letter, and Ctrl+A is all of the text.
+#[test]
+fn the_keys_for_artwork_wait_while_the_user_types() {
+    let mut h = sheet_with("art-keys", &["a1"]);
+    let r = snapshot(&mut h).revision;
+    let field = |h: &Harness<'static, State>| {
+        h.get_by_role_and_label(Role::TextInput, "Turn")
+            .is_focused()
+    };
+    h.get_by_role_and_label(Role::TextInput, "Turn").focus();
+    h.run_steps(3);
+    assert!(field(&h));
+    h.key_press(egui::Key::M);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, whole(&["a1"]));
+    settle(&mut h);
+    assert_eq!(snapshot(&mut h).revision, r);
+    assert!(!placed(&mut h, "a1").mirror);
 }

@@ -1031,9 +1031,10 @@ enabled = false
     },
     Shot {
         name: "artwork",
-        shows: "Artwork on a Sheet: its row in the Browser, and its settings, its place and the toolpaths that use it in the inspector",
+        shows: "Artwork on a Sheet: the Draw stage, its row in the Browser, and its settings, its place and the toolpaths that use it in the inspector",
         crop: None,
         run: |r| {
+            r.click("DRAW");
             r.app().ui.selection = ArtworkSel::whole(Some("s1"), "a2").into();
             r.h.run_steps(4);
         },
@@ -1043,6 +1044,7 @@ enabled = false
         shows: "A new Sheet: the viewport and the message name the sizes that are still to be typed",
         crop: None,
         run: |r| {
+            r.click("SETUP");
             r.click("New Sheet");
             r.settle();
             r.h.run_steps(4);
