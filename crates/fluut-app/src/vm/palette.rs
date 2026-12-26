@@ -167,8 +167,9 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
         }
         let (stage, group) = at[0].clone();
         let vm = stage_vm(stage);
-        // The Draw tab shows this one for every Setup, with the reason.
-        if !vm.offered(c) && c != Command::SelectArtwork {
+        // The Draw tab shows these for every Setup, with the reason.
+        let drawn = matches!(c, Command::PlaceArtwork | Command::SelectArtwork);
+        if !vm.offered(c) && !drawn {
             continue;
         }
         // The ribbon shows these in every stage: say only the group.

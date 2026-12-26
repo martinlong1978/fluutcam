@@ -1040,6 +1040,20 @@ enabled = false
         },
     },
     Shot {
+        name: "place-artwork",
+        shows: "Place artwork: the drawing in the middle of the sheet, to scale, and the size that each unit gives, before the project changes",
+        crop: None,
+        run: |r| {
+            std::fs::write("badge.dxf", badge()).expect("write the drawing");
+            r.ask(DialogKind::PlaceArtwork, "badge.dxf");
+            r.app().ui.selection = Selection::None;
+            r.h.run_steps(2);
+            r.click("Place artwork");
+            r.settle();
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
         name: "sheet-new",
         shows: "A new Sheet: the viewport and the message name the sizes that are still to be typed",
         crop: None,
@@ -1051,6 +1065,21 @@ enabled = false
         },
     },
 ];
+
+/// A small drawing, 50 × 30 in a unit that it does not name.
+fn badge() -> String {
+    let line = |a: [i32; 2], b: [i32; 2]| {
+        let [ax, ay] = a;
+        let [bx, by] = b;
+        format!("0\nLINE\n8\n0\n10\n{ax}\n20\n{ay}\n11\n{bx}\n21\n{by}\n")
+    };
+    let circle = |x: i32, r: i32| format!("0\nCIRCLE\n8\n0\n10\n{x}\n20\n15\n40\n{r}\n");
+    let corners = [[8, 0], [42, 0], [50, 15], [42, 30], [8, 30], [0, 15]];
+    let sides = (0..6).map(|i| line(corners[i], corners[(i + 1) % 6]));
+    let all: String = sides.collect();
+    let holes = circle(25, 9) + &circle(8, 2) + &circle(42, 2);
+    format!("0\nSECTION\n2\nENTITIES\n{all}{holes}0\nENDSEC\n0\nEOF\n")
+}
 
 /// The report in the crash report shot: fixed, so the picture does not
 /// change with the version.

@@ -2,11 +2,11 @@
 
 //! Bringing a drawing in as artwork, and taking artwork out again (D19 §3.3).
 
-use super::{Summary, drawing, is_drawing};
+use super::{Box2, Summary, drawing, is_drawing};
 use crate::ops::{ImportReport, declared_unit, fail, next_id, source_kind};
 use crate::session::Session;
 use crate::store::ModelStore;
-use fluut_cam::geometry::BodyGeom;
+use fluut_cam::geometry::{BodyGeom, SetupBody};
 use fluut_model::Diagnostic;
 use fluut_model::edit::{ArtworkEdit, Edit, EditError};
 use fluut_model::project::{Artwork, GeometrySource, Placed, Project, SetupKind, SourceKind};
@@ -29,15 +29,73 @@ pub struct DrawingLook {
     /// Whether the size depends on the unit that the user chooses: an SVG file
     /// says its own.
     pub needs_unit: bool,
+    /// The unit that it was read with.
+    pub unit: Option<String>,
     /// Width and height of what the drawing shows, mm; `None` when it has no
     /// curve.
     pub size: Option<[f64; 2]>,
+    /// What it shows as lines for a small picture, from 0 to its size. Not
+    /// all of a very large drawing.
+    pub lines: Vec<Vec<[f64; 2]>>,
     /// How many curves it shows, and how many it hides.
     pub shown: usize,
     pub hidden: usize,
     /// The names of its layers, in order.
     pub layers: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The units that a DXF file is most often drawn in.
+const UNITS: [&str; 5] = ["mm", "cm", "m", "in", "ft"];
+
+/// Points of [`DrawingLook::lines`] in all, about.
+const POINTS: usize = 20_000;
+
+fn mm_of(unit: &str) -> Option<f64> {
+    fluut_io_2d::Unit::parse(unit).map(fluut_io_2d::Unit::mm)
+}
+
+impl DrawingLook {
+    /// The units to choose from; none when the file says its own.
+    pub fn units(&self) -> Vec<&'static str> {
+        if !self.needs_unit {
+            return Vec::new();
+        }
+        let more = self.declared.filter(|d| !UNITS.contains(d));
+        more.into_iter().chain(UNITS).collect()
+    }
+
+    /// Width and height, mm, when `unit` is the unit of the file.
+    pub fn size_in(&self, unit: &str) -> Option<[f64; 2]> {
+        let [w, h] = self.size?;
+        if !self.needs_unit {
+            return Some([w, h]);
+        }
+        let f = mm_of(unit)? / mm_of(self.unit.as_deref()?)?;
+        Some([w * f, h * f])
+    }
+}
+
+/// What a drawing shows, as lines from the lower left corner of `b`.
+fn lines(bodies: &[SetupBody], b: Box2) -> Vec<Vec<[f64; 2]>> {
+    let chord = (b[2] - b[0]).max(b[3] - b[1]).max(1e-6) / 500.0;
+    let (mut out, mut points) = (Vec::new(), 0);
+    for body in bodies {
+        let BodyGeom::Wire(w) = &body.geom else {
+            continue;
+        };
+        let shown = (w.curves.iter().enumerate()).filter(|(i, _)| !w.is_hidden(*i));
+        for (_, c) in shown {
+            if points > POINTS {
+                return out;
+            }
+            let line = c.curve.tessellate(c.range, chord).into_iter();
+            let line: Vec<_> = line.map(|(_, p)| [p.x() - b[0], p.y() - b[1]]).collect();
+            points += line.len();
+            out.push(line);
+        }
+    }
+    out
 }
 
 /// Looks at the drawing `file` as an import with `unit` would read it
@@ -77,7 +135,9 @@ pub fn look(file: &Path, unit: Option<&str>) -> Result<DrawingLook, Vec<Diagnost
     Ok(DrawingLook {
         declared,
         needs_unit,
+        unit: g.unit,
         size: all_of.size,
+        lines: all_of.room.map_or_else(Vec::new, |b| lines(&all, b)),
         shown: all_of.shown,
         hidden: all_of.hidden,
         layers: layers.into_iter().collect(),

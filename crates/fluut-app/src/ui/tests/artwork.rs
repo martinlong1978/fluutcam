@@ -192,22 +192,22 @@ fn a_row_is_renamed_and_moved() {
     assert_eq!(on, ["a1", "a3", "a2"]);
 }
 
+/// Clicks a button of the ribbon, which is above that of the inspector.
+fn ribbon(h: &mut Harness<'static, State>, label: &str) {
+    let all = h.get_all_by_role_and_label(Role::Button, label);
+    let top = all.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+    top.unwrap().click();
+}
+
 /// The Draw tab works on what is selected, and so do its keys.
 #[test]
 fn the_draw_tab_centres_turns_and_mirrors() {
     let mut h = sheet_with("art-draw", &["a1"]);
     stage(&mut h, "DRAW");
-    let button = |h: &Harness<'static, State>, label: &str| {
-        // The ribbon's, above the inspector's.
-        let all = h.get_all_by_role_and_label(Role::Button, label);
-        all.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
-            .unwrap()
-            .click();
-    };
     change(&mut h, "X", |h| enter(h, "X", "12"));
-    change(&mut h, "Centre", |h| button(h, "Centre on sheet"));
+    change(&mut h, "Centre", |h| ribbon(h, "Centre on sheet"));
     assert_eq!(placed(&mut h, "a1").at.map(|n| n.v), [0.0; 2]);
-    change(&mut h, "Turn", |h| button(h, "Turn 90°"));
+    change(&mut h, "Turn", |h| ribbon(h, "Turn 90°"));
     assert_eq!(placed(&mut h, "a1").turn.v, 90.0);
     change(&mut h, "M", |h| h.key_press(egui::Key::M));
     let p = placed(&mut h, "a1");
@@ -242,4 +242,80 @@ fn the_keys_for_artwork_wait_while_the_user_types() {
     settle(&mut h);
     assert_eq!(snapshot(&mut h).revision, r);
     assert!(!placed(&mut h, "a1").mirror);
+}
+
+/// 60 × 40 in the unit of the file, which names inches.
+const INCH_DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n1\n0\nENDSEC\n\
+    0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n60\n21\n0\n\
+    0\nLINE\n8\n0\n10\n60\n20\n0\n11\n60\n21\n40\n0\nENDSEC\n0\nEOF\n";
+
+/// Asks the ribbon for `file` and waits for the window with its size.
+fn ask_for(h: &mut Harness<'static, State>, command: &str, kind: DialogKind, file: PathBuf) {
+    scripted(h).answer(kind, file);
+    ribbon(h, command);
+    wait_for(h, "the size of the drawing", |h| {
+        app(h).ui.placing.is_some()
+    });
+    h.run_steps(3);
+}
+
+#[test]
+fn a_drawing_shows_its_size_before_it_is_placed() {
+    let dir = temp("place");
+    std::fs::write(dir.join("plate.dxf"), INCH_DXF).unwrap();
+    let mut h = harness();
+    h.step();
+    open(&mut h, super::lock::copy_of("sheet", "art-place-on"));
+    stage(&mut h, "DRAW");
+    let r = snapshot(&mut h).revision;
+    let file = || dir.join("plate.dxf");
+    ask_for(&mut h, "Place artwork", DialogKind::PlaceArtwork, file());
+    h.get_by_label("Place plate.dxf");
+    // What the file says is chosen; it is only a suggestion.
+    h.get_by_label("in: 1524 × 1016 mm (named in the file)");
+    h.get_by_label("Larger than the sheet. Check the unit, or change the size after it is placed.");
+    // Cancel changes nothing.
+    let cancel = h.get_all_by_role_and_label(Role::Button, "Cancel").last();
+    cancel.unwrap().click();
+    h.run_steps(3);
+    settle(&mut h);
+    assert!(app(&mut h).ui.placing.is_none());
+    assert_eq!(snapshot(&mut h).revision, r);
+
+    ask_for(&mut h, "Place artwork", DialogKind::PlaceArtwork, file());
+    h.get_by_role_and_label(Role::RadioButton, "mm: 60 × 40 mm")
+        .click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Larger than").is_none());
+    h.key_press(egui::Key::Enter);
+    newer_from(&mut h, r, "the artwork");
+    settle(&mut h);
+    assert_eq!(app(&mut h).ui.selection, whole(&["a4"]));
+    let s = snapshot(&mut h);
+    let size = s.artwork["a4"].size.unwrap();
+    assert!((size[0] - 60.0).abs() < 1e-6 && (size[1] - 40.0).abs() < 1e-6);
+    assert_eq!(placed(&mut h, "a4").at.map(|n| n.v), [0.0; 2]);
+    h.get_by_label("Placed plate on Front");
+}
+
+/// Import model takes the same step for a drawing when there is a Sheet.
+#[test]
+fn import_model_asks_for_the_size_of_a_drawing_too() {
+    let dir = temp("art-import");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10">
+        <rect width="20" height="10" fill="none" stroke="black"/></svg>"#;
+    std::fs::write(dir.join("label.svg"), svg).unwrap();
+    let mut h = harness();
+    h.step();
+    open(&mut h, super::lock::copy_of("sheet", "art-import-on"));
+    let r = snapshot(&mut h).revision;
+    let file = dir.join("label.svg");
+    ask_for(&mut h, "Import model", DialogKind::Import, file);
+    h.get_by_label("The file gives its own size.");
+    h.get_by_label("20 × 10 mm");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    settle(&mut h);
+    assert!(app(&mut h).ui.placing.is_none());
+    assert_eq!(snapshot(&mut h).revision, r);
 }

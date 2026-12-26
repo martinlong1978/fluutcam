@@ -23,6 +23,7 @@ mod linked;
 mod machines;
 mod model_tools;
 mod palette;
+mod place;
 mod post_import;
 mod post_warnings;
 mod posting;
@@ -46,6 +47,8 @@ use crate::jobs::{CalcTargets, Created, Edit, JobKind, Jobs, Outcome};
 use crate::text::{diagnostic, tr, tr_args};
 use crate::updates::Updates;
 use crate::vm::Selection;
+use crate::vm::artwork::place::Placing;
+use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::guide::GuideState;
 use crate::vm::inspector::tool_edit;
 use crate::vm::pick::PickMode;
@@ -168,6 +171,8 @@ pub struct UiState {
     pub keep_size: bool,
     /// Artwork that toolpaths use, to be deleted when the user says so.
     pub delete_artwork: Option<artwork::Deleting>,
+    /// A drawing that was read, until the user says how it comes in.
+    pub placing: Option<Placing>,
     /// Hidden bodies, Measure and Section view: how the viewport shows the
     /// model, never saved in the project (#61).
     pub display: crate::vm::Display,
@@ -236,6 +241,7 @@ impl Default for UiState {
             open_external: crate::desktop::open,
             keep_size: true,
             delete_artwork: None,
+            placing: None,
             display: Default::default(),
             timeline: Default::default(),
             palette: None,
@@ -436,6 +442,9 @@ impl FluutApp {
                 }
                 self.ui.selection = Selection::Toolpath(id);
             }
+            Some(Created::Artwork { id, sheet }) => {
+                self.ui.selection = ArtworkSel::whole(Some(&sheet), &id).into();
+            }
             None => {}
         }
         self.ui.guide.observe(self.jobs.last.as_ref());
@@ -562,6 +571,7 @@ impl FluutApp {
                     .show_inside(ui, &mut tabs);
             });
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
+        place::prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         artwork::delete_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
@@ -602,6 +612,7 @@ impl FluutApp {
             || ui.new_project.is_some()
             || ui.link_offer.is_some()
             || ui.delete_artwork.is_some()
+            || ui.placing.is_some()
             || self.jobs.recovery.is_some()
             || self.jobs.locked.is_some()
             || self.updates.needs_prompt()

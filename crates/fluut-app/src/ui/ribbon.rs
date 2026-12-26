@@ -690,6 +690,7 @@ pub(super) fn run(
         | Command::Timeline => {
             run_view(c, vm, state);
         }
+        Command::PlaceArtwork => project::ask(jobs, dialogs, DialogKind::PlaceArtwork),
         Command::CentreArtwork => artwork_act(Act::Centre, vm, jobs, state),
         Command::TurnArtwork => artwork_act(Act::Turn, vm, jobs, state),
         Command::MirrorArtwork => artwork_act(Act::Mirror, vm, jobs, state),

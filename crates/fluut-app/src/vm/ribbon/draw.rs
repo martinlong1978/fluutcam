@@ -7,7 +7,8 @@ use super::{Command, GroupId, RibbonVm, Selection};
 use fluut_model::project::SetupKind;
 
 /// The commands that this stage brings, each once.
-pub(super) const COMMANDS: [Command; 4] = [
+pub(super) const COMMANDS: [Command; 5] = [
+    Command::PlaceArtwork,
     Command::CentreArtwork,
     Command::TurnArtwork,
     Command::MirrorArtwork,
@@ -18,7 +19,7 @@ pub(super) const COMMANDS: [Command; 4] = [
 pub(super) fn groups() -> Vec<(GroupId, Vec<Command>)> {
     use Command as C;
     vec![
-        (GroupId::Place, vec![C::Reimport]),
+        (GroupId::Place, vec![C::PlaceArtwork, C::Reimport]),
         (
             GroupId::Arrange,
             vec![C::CentreArtwork, C::TurnArtwork, C::MirrorArtwork],
@@ -37,11 +38,13 @@ impl RibbonVm {
         self.setup_kind == Some(SetupKind::Sheet)
     }
 
-    /// Whether `c`, one of [`COMMANDS`], can run now. They are edits or
-    /// change the selection, so a job does not stop them.
+    /// Whether `c`, one of [`COMMANDS`], can run now. An import waits
+    /// for a job; the others are edits or change the selection, so a job does
+    /// not stop them.
     pub(super) fn draw_enabled(&self, c: Command) -> bool {
         self.open
             && match c {
+                Command::PlaceArtwork => self.on_sheet() && !self.busy,
                 Command::SelectArtwork => self.on_sheet() && !self.shown_artwork.is_empty(),
                 _ => !self.artwork.is_empty(),
             }
@@ -51,12 +54,11 @@ impl RibbonVm {
     /// that is selected; `None` when that is not the reason.
     pub(super) fn why_not_artwork(&self, c: Command) -> Option<&'static str> {
         use Command as C;
-        if c == C::SelectArtwork {
-            return Some(if self.on_sheet() {
-                "why-sheet-shows-none"
-            } else {
-                "why-not-a-sheet"
-            });
+        if matches!(c, C::SelectArtwork | C::PlaceArtwork) {
+            if !self.on_sheet() {
+                return Some("why-not-a-sheet");
+            }
+            return (c == C::SelectArtwork).then_some("why-sheet-shows-none");
         }
         let Selection::Artwork(a) = &self.selection else {
             return COMMANDS.contains(&c).then_some("why-no-artwork");

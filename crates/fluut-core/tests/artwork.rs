@@ -254,13 +254,24 @@ fn the_size_is_known_before_the_import() {
     assert!((size(&mm)[0] - 60.0).abs() < 1e-9 && (size(&mm)[1] - 40.0).abs() < 1e-9);
     let inch = look(&f, Some("in")).unwrap();
     assert!((size(&inch)[0] - 1524.0).abs() < 1e-6, "{inch:?}");
+    // One look is enough for all units.
+    assert_eq!(mm.units(), ["mm", "cm", "m", "in", "ft"]);
+    let from_mm = mm.size_in("in").unwrap();
+    assert!((from_mm[0] - size(&inch)[0]).abs() < 1e-6);
+    assert!((inch.size_in("mm").unwrap()[1] - 40.0).abs() < 1e-9);
+    // The lines of the small picture fill its size.
+    let all = || mm.lines.iter().flatten();
+    assert_eq!(mm.lines.len(), 6);
+    assert!(all().all(|p| p[0] > -1e-9 && p[0] < 60.0 + 1e-9 && p[1] > -1e-9));
+    assert!(all().any(|p| p[0] > 60.0 - 1e-9) && all().any(|p| p[1] > 40.0 - 1e-9));
 
     let f = d.join("sign.svg");
     let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10">
         <rect x="1" y="1" width="8" height="4"/><rect display="none" width="20" height="10"/></svg>"#;
     std::fs::write(&f, svg).unwrap();
     let l = look(&f, None).unwrap();
-    assert!(!l.needs_unit);
+    assert!(!l.needs_unit && l.units().is_empty());
+    assert_eq!(l.size_in("in"), l.size);
     assert_eq!((l.shown > 0, l.hidden > 0), (true, true));
     // What is hidden does not count.
     assert!((size(&l)[0] - 8.0).abs() < 1e-9 && (size(&l)[1] - 4.0).abs() < 1e-9);

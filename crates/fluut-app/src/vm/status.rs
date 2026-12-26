@@ -4,7 +4,7 @@
 //! ended.
 
 use crate::jobs::{JobKind, Jobs, Outcome};
-use crate::text::{diagnostic, tr, tr_args};
+use crate::text::{data, diagnostic, tr, tr_args};
 use fluut_model::Diagnostic;
 use fluut_model::project::Project;
 
@@ -31,6 +31,8 @@ impl StatusVm {
                 JobKind::Import => tr_args("job-importing", &[("file", &r.subject)]),
                 JobKind::Reimport => tr("job-reimporting"),
                 JobKind::Update => tr("job-updating"),
+                JobKind::ReadDrawing => tr_args("job-reading-link", &[("file", &r.subject)]),
+                JobKind::PlaceArtwork => tr_args("job-importing", &[("file", &r.subject)]),
                 JobKind::ReadLink => tr_args("job-reading-link", &[("file", &r.subject)]),
                 JobKind::AddSetup => tr("job-adding-setup"),
                 JobKind::AddToolpath => tr("job-adding-toolpath"),
@@ -133,6 +135,17 @@ impl StatusVm {
                     ),
                     false,
                 ),
+                Outcome::DrawingRead(d) => {
+                    let file = d.path.file_name();
+                    let file = file.map_or_else(String::new, |n| data(n.to_string_lossy()));
+                    (tr_args("job-drawing-read", &[("file", &file)]), false)
+                }
+                Outcome::ArtworkPlaced { name, sheet, .. } => {
+                    let on = jobs.snapshot.as_ref().and_then(|s| s.project.setup(sheet));
+                    let on = on.map_or_else(String::new, |st| data(&st.name));
+                    let args = [("name", &*data(name)), ("sheet", &on)];
+                    (tr_args("job-artwork-placed", &args), false)
+                }
                 Outcome::SetupAdded { id, name } => (setup_added(jobs, id, name), false),
                 Outcome::SetupDuplicated { name, .. } => {
                     (tr_args("job-setup-added", &[("name", name)]), false)

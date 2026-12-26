@@ -135,6 +135,7 @@ fn ids_are_pinned_and_unique() {
         (Command::History, "edit.history"),
         (Command::Shortcuts, "view.shortcuts"),
         (Command::RemoveToolLibrary, "library.remove_tool_library"),
+        (Command::PlaceArtwork, "artwork.place"),
         (Command::CentreArtwork, "artwork.centre"),
         (Command::TurnArtwork, "artwork.turn_90"),
         (Command::MirrorArtwork, "artwork.mirror"),
@@ -184,6 +185,7 @@ fn stages_hold_their_commands() {
             "project.save",
             "project.save_as",
             "model.import",
+            "artwork.place",
             "model.reimport",
             "selection.confirm_picks",
             "model.update_linked",
@@ -228,6 +230,7 @@ fn stages_hold_their_commands() {
     assert_eq!(
         ids(&vm(&j, Stage::Draw)),
         [
+            "artwork.place",
             "model.reimport",
             "artwork.centre",
             "artwork.turn_90",
@@ -803,7 +806,7 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 Command::AddFixture(k) => k.fits(kind),
                 // Only a rotary Setup's toolpaths have two drawings.
                 Command::MachineAxes => kind == SetupKind::Rotary,
-                Command::SelectArtwork => kind == SetupKind::Sheet,
+                Command::PlaceArtwork | Command::SelectArtwork => kind == SetupKind::Sheet,
                 _ => true,
             };
             assert_eq!(
@@ -1422,7 +1425,9 @@ fn commands_on_artwork_say_why_they_cannot_run() {
     assert!(r.enabled(Command::SelectArtwork));
     let j = opened("block");
     let r = vm_with(&j, Stage::Draw, &Selection::None);
-    assert_eq!(why(&r, Command::SelectArtwork), "Select a Sheet first.");
+    for c in [Command::SelectArtwork, Command::PlaceArtwork] {
+        assert_eq!(why(&r, c), "Select a Sheet first.");
+    }
 }
 
 /// While a job runs, artwork can be moved: the worker makes the edits after
@@ -1433,7 +1438,10 @@ fn a_job_does_not_stop_the_commands_for_artwork() {
     j.calculate(CalcTargets::All);
     let r = vm_with(&j, Stage::Draw, &artwork(&["a1"]));
     for c in super::draw::COMMANDS {
-        assert!(r.enabled(c), "{}", c.id());
+        // An import is a job itself.
+        assert_eq!(r.enabled(c), c != Command::PlaceArtwork, "{}", c.id());
     }
+    let why = r.why_not(Command::PlaceArtwork).unwrap();
+    assert_eq!(why, crate::text::tr("why-busy"));
     j.wait();
 }

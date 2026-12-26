@@ -4,6 +4,7 @@
 //! and the edits of its place on a Sheet.
 
 pub mod edit;
+pub mod place;
 pub mod select;
 
 use super::inspector::{display, num_text};

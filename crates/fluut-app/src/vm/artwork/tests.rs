@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::edit::{Act, act, entry};
+use super::place::{Fit, Placing, picture};
 use super::select::{Click, added, clicked};
 use super::*;
 use crate::jobs::{Edit, Jobs};
@@ -459,4 +460,56 @@ fn picks_are_told_in_words() {
         a.picks(),
         [Sel::artwork("a1", None), Sel::artwork("a2", None)]
     );
+}
+
+fn drawing(size: Option<[f64; 2]>, declared: Option<&'static str>) -> crate::jobs::DrawingRead {
+    crate::jobs::DrawingRead {
+        path: "x.dxf".into(),
+        sheet: "s1".into(),
+        look: Arc::new(fluut_core::artwork::import::DrawingLook {
+            declared,
+            needs_unit: true,
+            unit: Some("mm".into()),
+            size,
+            lines: Vec::new(),
+            shown: 1,
+            hidden: 0,
+            layers: Vec::new(),
+            diagnostics: Vec::new(),
+        }),
+    }
+}
+
+#[test]
+fn a_drawing_is_held_against_the_sheet_with_each_unit() {
+    let j = opened("sheet");
+    let s = j.snapshot.clone().unwrap();
+    let new = |size, declared| Placing::new(&s, drawing(size, declared)).unwrap();
+    let mut p = new(Some([60.0, 40.0]), None);
+    // Without a word of the file, the unit of the project.
+    assert_eq!((p.unit, p.fit()), (Some("mm"), Fit::Fits));
+    assert_eq!(p.units()[4].1, "ft: 18288 × 12192 mm");
+    p.unit = Some("in");
+    assert_eq!(p.fit(), Fit::Larger);
+    assert!(p.can_place() && p.warning().is_some());
+    // The unit that the file names comes first, also a rare one.
+    let p = new(Some([1000.0, 900.0]), Some("um"));
+    assert_eq!((p.unit, p.fit()), (Some("um"), Fit::Tiny));
+    assert_eq!(p.units().len(), 6);
+    let p = new(None, None);
+    assert!(!p.can_place());
+    assert_eq!(p.size_text(), "No curves");
+
+    let plain = opened("block").snapshot.clone().unwrap();
+    assert!(Placing::new(&plain, drawing(None, None)).is_none());
+}
+
+#[test]
+fn the_picture_has_one_scale_for_the_sheet_and_the_drawing() {
+    let (sheet, art, scale) = picture(Some([200.0, 100.0]), [50.0, 50.0], 100.0, 80.0);
+    assert_eq!((sheet, scale), ([0.0, 15.0, 100.0, 50.0], 2.0));
+    assert_eq!(art, [37.5, 27.5, 25.0, 25.0]);
+    // A larger drawing still fits the picture.
+    let (sheet, art, _) = picture(Some([200.0, 100.0]), [400.0, 100.0], 100.0, 80.0);
+    assert_eq!((sheet[2], art[2]), (50.0, 100.0));
 }

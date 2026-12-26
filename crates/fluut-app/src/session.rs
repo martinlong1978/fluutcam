@@ -575,6 +575,21 @@ impl Worker {
                 let outcome = self.read_link(path);
                 self.finish(&cx, outcome);
             }
+            Request::ReadDrawing(cx, path, sheet) => {
+                let outcome = match fluut_core::artwork::import::look(&path, None) {
+                    Ok(look) => Outcome::DrawingRead(crate::jobs::DrawingRead {
+                        path,
+                        sheet,
+                        look: Arc::new(look),
+                    }),
+                    Err(d) => Outcome::Failed(d),
+                };
+                self.finish(&cx, outcome);
+            }
+            Request::PlaceArtwork(cx, path, unit, sheet) => {
+                let outcome = self.place_artwork(&path, unit.as_deref(), &sheet);
+                self.finish(&cx, outcome);
+            }
             Request::AddSetup {
                 cx,
                 kind,
@@ -1056,16 +1071,7 @@ impl Worker {
         let Some(st) = self.state.as_mut() else {
             return Outcome::Failed(vec![no_project()]);
         };
-        let s = &mut st.session;
-        let all = s.project.setups.iter().map(|x| x.id.clone());
-        let sheet = all.collect::<Vec<_>>().into_iter().find(|x| s.is_sheet(x));
-        let drawing = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("dxf") || e.eq_ignore_ascii_case("svg"));
-        let done = match sheet.filter(|_| drawing) {
-            Some(sheet) => s.import_artwork(path, unit, Some(&sheet)).map(|r| r.file),
-            None => s.import_model_unit(path, unit),
-        };
+        let done = st.session.import_model_unit(path, unit);
         match done {
             Ok(r) => {
                 for d in r.diagnostics {
@@ -1076,6 +1082,30 @@ impl Worker {
                 Outcome::Imported {
                     file: file_name(path),
                     bodies: r.bodies.len(),
+                }
+            }
+            Err(d) => Outcome::Failed(d),
+        }
+    }
+
+    /// Puts the drawing `path` in the middle of the Sheet `sheet`.
+    fn place_artwork(&mut self, path: &Path, unit: Option<&str>, sheet: &str) -> Outcome {
+        let Some(st) = self.state.as_mut() else {
+            return Outcome::Failed(vec![no_project()]);
+        };
+        match st.session.import_artwork(path, unit, Some(sheet)) {
+            Ok(r) => {
+                for d in r.file.diagnostics {
+                    push_unique(&mut st.session.warnings, d);
+                }
+                st.edit_error = None;
+                let new = st.session.project.artwork(&r.artwork);
+                let name = new.map_or_else(String::new, |a| a.name.clone());
+                self.snapshot();
+                Outcome::ArtworkPlaced {
+                    id: r.artwork,
+                    name,
+                    sheet: sheet.to_owned(),
                 }
             }
             Err(d) => Outcome::Failed(d),

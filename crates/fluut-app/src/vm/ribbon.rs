@@ -235,6 +235,8 @@ pub enum Command {
     History,
     /// The window that changes the keyboard shortcuts (#112).
     Shortcuts,
+    /// Bring a drawing onto the current Sheet (#137).
+    PlaceArtwork,
     /// Put the selected artwork in the middle of its Sheet (#137).
     CentreArtwork,
     /// Turn it a quarter counter-clockwise.
@@ -423,7 +425,7 @@ impl Command {
             Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
             Command::CentreArtwork | Command::TurnArtwork | Command::MirrorArtwork => &[T::Artwork],
-            Command::SelectArtwork => &[T::Setup, T::Background],
+            Command::PlaceArtwork | Command::SelectArtwork => &[T::Setup, T::Background],
             Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
                 &[T::ToolLibrary]
             }
@@ -540,6 +542,7 @@ impl Command {
             Command::History => "edit.history",
             Command::RemoveToolLibrary => "library.remove_tool_library",
             Command::Shortcuts => "view.shortcuts",
+            Command::PlaceArtwork => "artwork.place",
             Command::CentreArtwork => "artwork.centre",
             Command::TurnArtwork => "artwork.turn_90",
             Command::MirrorArtwork => "artwork.mirror",
@@ -618,6 +621,7 @@ impl Command {
             Command::History => "ribbon-history",
             Command::RemoveToolLibrary => "ribbon-remove-tool-library",
             Command::Shortcuts => "ribbon-shortcuts",
+            Command::PlaceArtwork => "ribbon-place-artwork",
             Command::CentreArtwork => "ribbon-centre-artwork",
             Command::TurnArtwork => "ribbon-turn-artwork",
             Command::MirrorArtwork => "ribbon-mirror-artwork",
@@ -716,6 +720,7 @@ impl Command {
             Command::History => "history",
             Command::RemoveToolLibrary => "delete",
             Command::Shortcuts => "keyboard",
+            Command::PlaceArtwork => "drawing-in",
             Command::CentreArtwork => "centre",
             Command::TurnArtwork => "turn-90",
             Command::MirrorArtwork => "mirror",
@@ -1219,6 +1224,7 @@ impl RibbonVm {
                     GroupId::Import,
                     vec![
                         C::ImportModel,
+                        C::PlaceArtwork,
                         C::Reimport,
                         C::ConfirmPicks,
                         C::UpdateLinked,
@@ -1354,7 +1360,7 @@ impl RibbonVm {
         if c == Command::ToggleEnabled && self.toolpath_on == Some(false) {
             return tr("ribbon-enable");
         }
-        if c == Command::ToggleBody && matches!(self.selection, Selection::Artwork(_)) {
+        if c == Command::ToggleBody && self.names_artwork() {
             return tr(if self.hides_artwork() {
                 "ribbon-hide-artwork"
             } else {
@@ -1365,6 +1371,16 @@ impl RibbonVm {
             return tr("ribbon-show-body");
         }
         c.label()
+    }
+
+    /// Whether **Hide** is for artwork: on the Draw stage also before some is
+    /// selected.
+    fn names_artwork(&self) -> bool {
+        match self.selection {
+            Selection::Artwork(_) => true,
+            Selection::Body(_) => false,
+            _ => self.stage == Stage::Draw,
+        }
     }
 
     /// Whether **Hide** hides the selected artwork: it shows what is hidden
@@ -1537,7 +1553,7 @@ impl RibbonVm {
                 | Command::Measure
                 | Command::SectionView
                 | Command::RemoveToolLibrary
-        ) && !draw::COMMANDS.contains(&c);
+        ) && (c == Command::PlaceArtwork || !draw::COMMANDS.contains(&c));
         let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
         Some(tr(key))
     }
@@ -1647,6 +1663,7 @@ impl RibbonVm {
                 C::MoveDown,
                 C::Detach,
                 C::ConfirmPicks,
+                C::PlaceArtwork,
                 C::SelectArtwork,
                 C::Delete,
             ],
@@ -1732,7 +1749,7 @@ impl RibbonVm {
                 ],
                 vec![C::NewSetupBasedOn, C::BaseOn, C::Detach],
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
-                vec![C::SelectArtwork],
+                vec![C::PlaceArtwork, C::SelectArtwork],
                 vec![C::Rename, C::Duplicate, C::MoveUp, C::MoveDown],
                 vec![C::ConfirmPicks],
                 vec![C::Delete],
@@ -1772,7 +1789,7 @@ impl RibbonVm {
                     C::ChoosePost,
                 ],
                 vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
-                vec![C::SelectArtwork],
+                vec![C::PlaceArtwork, C::SelectArtwork],
                 vec![C::NewSetupMenu, C::NewFromTemplate],
                 vec![C::ShowAllBodies],
             ],
@@ -1804,7 +1821,8 @@ impl RibbonVm {
 
     /// Whether a menu or the inspector lists `c` for the current Setup:
     /// **Machine axes** only for a rotary Setup, whose toolpaths have two
-    /// drawings (#44), and **Select all artwork** only for a Sheet; every other command always, greyed out when it
+    /// drawings (#44), and **Place artwork** and
+    /// **Select all artwork** only for a Sheet; every other command always, greyed out when it
     /// cannot run.
     ///
     /// A toolpath type only for the Setups that can hold it, as the
@@ -1812,7 +1830,7 @@ impl RibbonVm {
     pub fn offered(&self, c: Command) -> bool {
         match c {
             Command::MachineAxes => self.setup_kind == Some(SetupKind::Rotary),
-            Command::SelectArtwork => self.on_sheet(),
+            Command::PlaceArtwork | Command::SelectArtwork => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
@@ -1917,7 +1935,8 @@ impl RibbonVm {
             Command::NewFromTemplate => self.open,
             Command::SaveAsTemplate => self.open && self.is_row(),
             Command::Timeline => self.open && !self.strip.low,
-            Command::CentreArtwork
+            Command::PlaceArtwork
+            | Command::CentreArtwork
             | Command::TurnArtwork
             | Command::MirrorArtwork
             | Command::SelectArtwork => self.draw_enabled(c),

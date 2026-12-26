@@ -15,6 +15,8 @@ pub struct Summary {
     /// Width and height as it is drawn, mm: of the curves that the drawing
     /// shows, or of all when it shows none. `None` without a curve.
     pub size: Option<[f64; 2]>,
+    /// The box of that size in the coordinates of the drawing.
+    pub(super) room: Option<Box2>,
     /// How many curves the drawing shows, and how many it hides.
     pub shown: usize,
     pub hidden: usize,
@@ -118,8 +120,10 @@ impl Summary {
         if !named(&list) {
             list.clear();
         }
+        let room = bounds(round);
         Summary {
-            size: bounds(round).map(|b: Box2| [b[2] - b[0], b[3] - b[1]]),
+            size: room.map(|b| [b[2] - b[0], b[3] - b[1]]),
+            room,
             shown: seen.len(),
             hidden: hidden.len(),
             colour: colour.0.flatten(),

@@ -167,6 +167,16 @@ pub struct LinkRead {
     pub linked: Option<String>,
 }
 
+/// A drawing that was read to be placed on a Sheet; nothing has changed yet
+/// (#137).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawingRead {
+    pub path: PathBuf,
+    /// The Sheet that it is meant for.
+    pub sheet: String,
+    pub look: Arc<fluut_core::artwork::import::DrawingLook>,
+}
+
 /// A state in the undo history: just after step `id`, or before it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct HistoryStep {
@@ -280,6 +290,10 @@ pub enum Request {
     },
     /// Reads which design a `.craftx` file holds.
     ReadLink(JobCx, PathBuf),
+    /// Reads a drawing for the Sheet with this id.
+    ReadDrawing(JobCx, PathBuf, String),
+    /// Puts a drawing on a Sheet: file, unit and Sheet.
+    PlaceArtwork(JobCx, PathBuf, Option<String>, String),
     AddSetup {
         cx: JobCx,
         kind: SetupKind,
@@ -357,6 +371,8 @@ pub enum JobKind {
     Reimport,
     Update,
     ReadLink,
+    ReadDrawing,
+    PlaceArtwork,
     AddSetup,
     AddToolpath,
     Duplicate,
@@ -374,6 +390,7 @@ impl JobKind {
     fn changes_project(self) -> bool {
         match self {
             JobKind::Import
+            | JobKind::PlaceArtwork
             | JobKind::Reimport
             | JobKind::Update
             | JobKind::AddSetup
@@ -386,6 +403,7 @@ impl JobKind {
             | JobKind::New
             | JobKind::Save
             | JobKind::ReadLink
+            | JobKind::ReadDrawing
             | JobKind::SaveTemplate
             | JobKind::Calculate
             | JobKind::Post
@@ -441,6 +459,14 @@ pub enum Outcome {
     },
     /// The design a `.craftx` file holds.
     LinkRead(LinkRead),
+    /// A drawing as it would come in.
+    DrawingRead(DrawingRead),
+    /// The artwork `id` is new on the Sheet `sheet`.
+    ArtworkPlaced {
+        id: String,
+        name: String,
+        sheet: String,
+    },
     SetupAdded {
         id: String,
         name: String,
@@ -552,6 +578,8 @@ pub struct Jobs {
     pub updated: Option<Vec<fluut_core::reimport::ReimportReport>>,
     /// The last `.craftx` file read, until the UI takes it.
     pub link_read: Option<LinkRead>,
+    /// The last drawing read, until the UI takes it.
+    pub drawing: Option<DrawingRead>,
     /// The last program made and not written, until the UI takes it.
     pub program: Option<Program>,
     /// A program was not written because it was out of date, until the UI
@@ -588,6 +616,7 @@ pub struct Jobs {
 pub enum Created {
     Setup(String),
     Toolpath(String),
+    Artwork { id: String, sheet: String },
 }
 
 /// How long dropping [`Jobs`] waits for the worker to close the project.
@@ -656,6 +685,7 @@ impl Jobs {
             created: None,
             updated: None,
             link_read: None,
+            drawing: None,
             program: None,
             stale_program: false,
             recovery: None,
@@ -827,6 +857,31 @@ impl Jobs {
         }
         let name = file_label(&path);
         self.start_job(JobKind::ReadLink, name, |cx| Request::ReadLink(cx, path));
+    }
+
+    /// Reads the drawing `path`, meant for the Sheet `sheet`, to show its
+    /// size. The project stays as it is. Ignored while a job runs or with no
+    /// project.
+    pub fn look_at_drawing(&mut self, path: PathBuf, sheet: &str) {
+        if self.is_busy() || self.snapshot.is_none() {
+            return;
+        }
+        let (name, sheet) = (file_label(&path), sheet.to_owned());
+        self.start_job(JobKind::ReadDrawing, name, |cx| {
+            Request::ReadDrawing(cx, path, sheet)
+        });
+    }
+
+    /// Puts the drawing `path` in the middle of the Sheet `sheet`, with the
+    /// unit of the file. Ignored while a job runs or with no project.
+    pub fn place_artwork(&mut self, path: PathBuf, unit: Option<String>, sheet: &str) {
+        if self.is_busy() || self.snapshot.is_none() {
+            return;
+        }
+        let (name, sheet) = (file_label(&path), sheet.to_owned());
+        self.start_job(JobKind::PlaceArtwork, name, |cx| {
+            Request::PlaceArtwork(cx, path, unit, sheet)
+        });
     }
 
     /// Adds a Setup of `kind`, optionally based on Setup `based_on`, named
@@ -1216,6 +1271,13 @@ impl Jobs {
                     }
                     Outcome::TemplateRefused(why) => self.template = Some(Err(why.clone())),
                     Outcome::LinkRead(l) => self.link_read = Some(l.clone()),
+                    Outcome::DrawingRead(d) => self.drawing = Some(d.clone()),
+                    Outcome::ArtworkPlaced { id, sheet, .. } => {
+                        self.created = Some(Created::Artwork {
+                            id: id.clone(),
+                            sheet: sheet.clone(),
+                        });
+                    }
                     Outcome::Programmed(p) => self.program = Some((**p).clone()),
                     Outcome::Stale => self.stale_program = true,
                     Outcome::RecoveryOffered(o) => self.recovery = Some(o.clone()),

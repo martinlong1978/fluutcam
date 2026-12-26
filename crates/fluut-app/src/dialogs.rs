@@ -21,6 +21,8 @@ pub enum DialogKind {
     New(DisplayUnit),
     SaveAs,
     Import,
+    /// A drawing to place on a Sheet.
+    PlaceArtwork,
     /// Where Post writes a program of one file.
     PostOutput,
     /// The folder for a program of several files.
@@ -48,6 +50,9 @@ pub struct Picked {
 
 /// Model file extensions the import dialog offers.
 pub const MODEL_EXTENSIONS: [&str; 6] = ["step", "stp", "craftx", "stl", "dxf", "svg"];
+
+/// Drawings: what lies on a Sheet as artwork.
+pub const DRAWING_EXTENSIONS: [&str; 2] = ["dxf", "svg"];
 
 /// The linked model files (SolidCraft's exchange format), a filter of its
 /// own in the import dialog.
@@ -193,6 +198,9 @@ impl Dialogs {
                 .set_title(tr("dialog-import-title"))
                 .add_filter(tr("dialog-filter-model"), &MODEL_EXTENSIONS)
                 .add_filter(tr("dialog-filter-linked"), &LINKED_EXTENSIONS),
+            DialogKind::PlaceArtwork => d
+                .set_title(tr("dialog-artwork-title"))
+                .add_filter(tr("dialog-filter-drawing"), &DRAWING_EXTENSIONS),
             DialogKind::PostOutput => d.set_title(tr("dialog-post-title")),
             DialogKind::PostFolder { files } => d.set_title(tr_args(
                 "dialog-post-folder-title",
@@ -223,6 +231,7 @@ impl Dialogs {
                     match kind {
                         DialogKind::Open
                         | DialogKind::Import
+                        | DialogKind::PlaceArtwork
                         | DialogKind::ImportToolsSource
                         | DialogKind::AddToolLibrary
                         | DialogKind::ImportPostSource => d.pick_file().await,

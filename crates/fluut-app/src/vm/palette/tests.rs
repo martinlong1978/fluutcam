@@ -251,8 +251,9 @@ fn a_toolpath_type_a_setup_cannot_hold_is_not_listed() {
             .entries
             .iter()
             .any(|e| e.action == Action::Run(MenuAction::Run(c)));
-        // The Draw tab shows this one for every Setup.
-        if !r.offered(c) && c != Command::SelectArtwork {
+        // The Draw tab shows these for every Setup.
+        let drawn = matches!(c, Command::PlaceArtwork | Command::SelectArtwork);
+        if !r.offered(c) && !drawn {
             assert!(!listed, "{} for {kind:?}", c.id());
         }
     }
