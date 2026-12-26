@@ -371,3 +371,67 @@ fn the_model_row_makes_a_sheet_from_its_menu() {
     );
     assert_eq!(app(&mut h).ui.inspector_focus, Some("setup-sheet"));
 }
+
+/// Two rows changed before the window has the project as the first left it:
+/// both edits are made from the same old snapshot. The worker makes each
+/// from the project as it is by then (#131), so both hold. A place that
+/// went back while the user chose the table would be a wrong zero.
+#[test]
+fn two_edits_from_one_old_snapshot_both_hold() {
+    let mut j = opened("sheet");
+    j.add_setup(SetupKind::Sheet, Some("s1"));
+    j.wait();
+    let child = j.snapshot.as_ref().unwrap().project.setups[1].id.clone();
+    let what = |s: &crate::session::Snapshot, id: &str| {
+        let r = resolve_setup(&s.project, id).unwrap();
+        let ZeroSpec::Sheet { at, z } = r.zero else {
+            panic!("{:?}", r.zero)
+        };
+        (r.sheet.unwrap().mm().unwrap(), at.as_str(), z.as_str())
+    };
+    // The first Sheet has its own fields; the second inherits both.
+    for id in [child.as_str(), "s1"] {
+        for (first, second, want) in [
+            (
+                ("sheet.width", "200"),
+                ("sheet.thickness", "9"),
+                ([200.0, 80.0, 9.0], "centre", "top"),
+            ),
+            (
+                ("zero.place", "back_left"),
+                ("zero.z", "table"),
+                ([200.0, 80.0, 9.0], "back_left", "table"),
+            ),
+            (
+                ("zero.z", "top"),
+                ("zero.place", "front"),
+                ([200.0, 80.0, 9.0], "front", "top"),
+            ),
+        ] {
+            let old = j.snapshot.clone().unwrap();
+            let before = what(&old, id);
+            let edits =
+                [first, second].map(|(k, v)| crate::change::setup_entry(&old, id, k, v).unwrap());
+            let mut one = None;
+            for e in edits {
+                j.edit(e);
+                let s = j.wait_snapshot().unwrap();
+                one.get_or_insert_with(|| what(&s, id));
+            }
+            let now = |j: &crate::jobs::Jobs| what(j.snapshot.as_ref().unwrap(), id);
+            assert_eq!(now(&j), want, "{id}: {first:?}, {second:?}");
+            // Each is an undo step of its own.
+            j.undo();
+            j.wait();
+            assert_eq!(Some(now(&j)), one, "{id}: {second:?} undone");
+            j.undo();
+            j.wait();
+            assert_eq!(now(&j), before, "{id}: {first:?} undone");
+            for _ in 0..2 {
+                j.redo();
+                j.wait();
+            }
+            assert_eq!(now(&j), want);
+        }
+    }
+}
