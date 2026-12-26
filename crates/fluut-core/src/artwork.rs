@@ -168,15 +168,20 @@ pub(crate) fn drawing(
         if g.kind == SourceKind::Dxf && !on(&w.name) && w.curves.is_empty() {
             w.lost.clear();
         }
+        // Nothing of the layers that it names: a new layer elsewhere in the
+        // file is no news for it.
+        if layers.is_some() && w.curves.is_empty() && w.lost.is_empty() {
+            continue;
+        }
         out.push(SetupBody {
             id: b.id.clone(),
             geom: BodyGeom::Wire(w),
         });
     }
-    let gone = src.unread_layers.iter();
-    for l in gone.filter(|l| !names.contains(l.as_str()) && on(l)) {
+    let gone = (src.unread_layers.iter()).filter(|l| !names.contains(l.as_str()) && on(l));
+    for (i, l) in gone.enumerate() {
         out.push(SetupBody {
-            id: format!("b-{}.{}", g.id, out.len() + 1),
+            id: format!("b-{}.{}", g.id, src.bodies.len() + i + 1),
             geom: BodyGeom::Wire(WireBody {
                 name: l.clone(),
                 lost: vec![Lost {
@@ -187,6 +192,13 @@ pub(crate) fn drawing(
                 }],
                 ..WireBody::default()
             }),
+        });
+    }
+    if out.is_empty() {
+        // On the Sheet, but with nothing in it: not the same as not there.
+        out.push(SetupBody {
+            id: format!("b-{}.0", g.id),
+            geom: BodyGeom::Wire(WireBody::default()),
         });
     }
     Some(out)

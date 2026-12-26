@@ -80,7 +80,8 @@ const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" heigh
 
 /// The toolpaths, each alone on a Sheet of its own, because each one also
 /// depends on what those before it on the same Setup left of the stock.
-/// `t8` is on a 3-axis Setup and cuts the drawing itself.
+/// `t8` is on a 3-axis Setup and cuts the drawing itself. That Setup has the
+/// bodies of all files, so every new version of a file changes it.
 const PATHS: [(&str, &str, &str); 8] = [
     ("t1", "trace", "drive_curves = [{ artwork = \"a1\" }]"),
     (
@@ -430,19 +431,24 @@ const TABLE: &[(&str, &str, Change)] = &[
     ("only the text of the file", ".......x", |s, d| {
         file(s, d, "g1", &format!("999\nA note\n{}", dxf(&curves())))
     }),
-    ("a colour", "........", |s, d| {
+    ("a colour", ".......x", |s, d| {
         file(s, d, "g2", &svg("#ff0000", "#00ff00"))
     }),
-    ("the name of a shape", "........", |s, d| {
+    ("the name of a shape", ".......x", |s, d| {
         file(s, d, "g2", &svg("plate", "panel"))
     }),
-    ("the shown curve moves", "...xx.x.", |s, d| {
+    ("the shown curve grows", "...xx.xx", |s, d| {
+        file(s, d, "g2", &svg("width=\"30\"", "width=\"31\""))
+    }),
+    // It is all that the drawing shows, so its middle, and with it the whole
+    // of it, is still at the same place of the sheet. The hidden one is not.
+    ("the shown curve moves", "....x..x", |s, d| {
         file(s, d, "g2", &svg("x=\"15\"", "x=\"14\""))
     }),
-    ("the hidden curve moves", "....x...", |s, d| {
+    ("the hidden curve moves", "....x..x", |s, d| {
         file(s, d, "g2", &svg("cx=\"30\"", "cx=\"31\""))
     }),
-    ("the hidden curve is shown", "...xx.x.", |s, d| {
+    ("the hidden curve is shown", "...xx.xx", |s, d| {
         file(s, d, "g2", &svg("display=\"none\" ", ""))
     }),
     // The Sheet.
@@ -528,7 +534,6 @@ fn every_change_makes_the_toolpaths_that_it_touches_out_of_date() {
 }
 
 #[test]
-#[ignore = "the hash of a Sheet still has all of its artwork"]
 fn a_change_leaves_the_other_toolpaths_current() {
     compare("others", |wanted, changed| wanted == '.' && changed);
 }
@@ -595,7 +600,6 @@ fn random_changes_leave_nothing_current_that_is_not() {
 
 /// On one Sheet a toolpath also depends on what those before it left.
 #[test]
-#[ignore = "the hash of a Sheet still has all of its artwork"]
 fn a_change_goes_on_to_the_later_toolpaths_of_the_sheet() {
     let (mut s, d) = project("later");
     for (id, a) in [("n1", "a2"), ("n2", "a3")] {
@@ -621,7 +625,6 @@ fn a_change_goes_on_to_the_later_toolpaths_of_the_sheet() {
 
 /// One file read with another unit is another drawing.
 #[test]
-#[ignore = "the hash of a source does not have its unit yet"]
 fn another_unit_is_another_drawing() {
     let (mut s, d) = project("unit");
     // Only this source, so that nothing but the unit is another.

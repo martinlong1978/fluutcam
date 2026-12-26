@@ -7,7 +7,7 @@ use crate::ALGORITHM_VERSION;
 use crate::store::ModelStore;
 use fluut_model::hash::{setup_text, sha256_hex, toolpath_p_text, toolpath_r_text};
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::{Project, SetupKind, StockSpec, Toolpath};
+use fluut_model::project::{GeometrySource, Project, SetupKind, StockSpec, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::{Tool, ToolStore};
 use std::collections::BTreeMap;
@@ -25,8 +25,12 @@ pub fn uses_stock(t: &Toolpath, tool: Option<&Tool>) -> bool {
 pub enum NodeId {
     /// A geometry source file.
     Geometry(String),
-    /// A Setup frame: bodies in W, stock, zero.
+    /// A Setup frame: bodies in W, stock, zero. Of a Sheet: all but its
+    /// artwork.
     Setup(String),
+    /// A Sheet with everything that lies on it, for its picture. No result
+    /// depends on it: each has the artwork that its toolpath picks.
+    Artwork(String),
     /// A toolpath's `ToolpathResult`.
     Result(String),
     /// A toolpath's post output (feeds, speed, names).
@@ -48,12 +52,17 @@ pub struct Graph {
 }
 
 /// Sources holding the Setup's bodies (all sources when the Setup names
-/// none), by id.
+/// none), by id. Of a Sheet: those of the artwork on it.
 fn setup_sources<'a>(s: &ResolvedSetup, p: &'a Project, store: &ModelStore) -> Vec<&'a str> {
+    let on = |g: &GeometrySource| {
+        let placed = p.setup(&s.id).into_iter().flat_map(|x| &x.artwork);
+        let mut art = placed.filter_map(|x| p.artwork(&x.artwork));
+        art.any(|a| a.source() == g.id)
+    };
     p.geometry
         .iter()
         .filter(|g| match &s.geometry.bodies {
-            _ if s.kind == SetupKind::Sheet => crate::artwork::is_drawing(g),
+            _ if s.kind == SetupKind::Sheet => on(g),
             None => true,
             Some(ids) => store
                 .source(&g.id)
@@ -70,9 +79,11 @@ impl Graph {
     pub fn build(p: &Project, store: &ModelStore, tools: &ToolStore, machine: &str) -> Graph {
         let mut nodes = BTreeMap::new();
         for g in &p.geometry {
-            let hash = store
-                .source(&g.id)
-                .map_or_else(|| "missing".to_owned(), |s| s.hash.clone());
+            // The same file read in another unit is another model.
+            let hash = store.source(&g.id).map_or_else(
+                || "missing".to_owned(),
+                |s| format!("{} {:?}", s.hash, g.unit),
+            );
             nodes.insert(
                 NodeId::Geometry(g.id.clone()),
                 Node {
@@ -99,17 +110,33 @@ impl Graph {
             };
             let material = r.as_ref().ok().and_then(|r| r.material.clone());
             let mut text = format!("{ALGORITHM_VERSION}\n{body}machine.def = {machine}\n");
-            if r.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet) {
-                text.push_str(&format!("artwork = {:?} {:?}\n", p.artwork, s.artwork));
-            }
             let mut deps = Vec::new();
+            let mut sources = String::new();
             for id in srcs {
                 let d = NodeId::Geometry(id.to_owned());
-                text.push_str(&format!("geometry {id} = {}\n", nodes[&d].hash));
+                sources.push_str(&format!("geometry {id} = {}\n", nodes[&d].hash));
                 deps.push(d);
             }
             let setup = NodeId::Setup(s.id.clone());
+            // The artwork of a Sheet is not in the hash of the Setup but in
+            // those of the toolpaths that pick it (D19 §3.7).
+            let sheet = r.as_ref().ok().filter(|r| r.kind == SetupKind::Sheet);
+            let lying = sheet.map(|r| crate::artwork::on_sheet(p, store, r));
+            if lying.is_none() {
+                text.push_str(&sources);
+            }
             let setup_hash = sha256_hex(text.as_bytes());
+            if lying.is_some() {
+                let art = format!("{setup_hash}\n{:?}\n{:?}\n{sources}", p.artwork, s.artwork);
+                deps.push(setup.clone());
+                nodes.insert(
+                    NodeId::Artwork(s.id.clone()),
+                    Node {
+                        hash: sha256_hex(art.as_bytes()),
+                        deps: std::mem::take(&mut deps),
+                    },
+                );
+            }
             nodes.insert(
                 setup.clone(),
                 Node {
@@ -152,6 +179,11 @@ impl Graph {
                 let m = material.as_deref();
                 let mut text = format!("{setup_hash}\n{}", toolpath_r_text(t, tool, m));
                 let mut deps = vec![setup.clone()];
+                // All that the calculation gets of the artwork.
+                if let Some(on) = &lying {
+                    let taken = crate::artwork::picked(on, t).text;
+                    text.push_str(&format!("artwork:\n{taken}"));
+                }
                 if uses_stock(t, tool) {
                     text.push_str(&format!("in_process:\n{stock_text}"));
                     deps.extend(stock_deps.iter().cloned());

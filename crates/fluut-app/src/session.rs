@@ -1586,12 +1586,14 @@ impl State {
     fn snapshot(&mut self, revision: u64) -> Snapshot {
         let graph = self.session.graph();
         let project = self.session.project.clone();
-        // Setup scenes, rebuilt only when the Setup's node hash changes.
+        // Setup scenes, rebuilt only when the hash of the Setup changes, or
+        // of the artwork on a Sheet.
         let mut scenes = BTreeMap::new();
         let resolved = resolve_all(&project);
         for (s, rs) in project.setups.iter().zip(resolved.iter().cloned()) {
             let hash = graph
-                .hash(&NodeId::Setup(s.id.clone()))
+                .hash(&NodeId::Artwork(s.id.clone()))
+                .or_else(|| graph.hash(&NodeId::Setup(s.id.clone())))
                 .unwrap_or_default()
                 .to_owned();
             if self.scenes.get(&s.id).is_none_or(|(h, _)| *h != hash) {
