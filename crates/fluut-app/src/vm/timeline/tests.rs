@@ -433,3 +433,66 @@ fn the_strip_is_one_line_when_closed_or_in_a_low_window() {
     v.open = false;
     assert!(!v.full());
 }
+
+/// A toolpath with two tools has a clip for each, with a tool change between
+/// them (#144).
+#[test]
+fn a_plan_has_a_clip_for_each_tool() {
+    use crate::session::tests::plans::{TWO, planned};
+    let mut j = planned(TWO);
+    let p = program(&j);
+    assert_eq!(ids(&p), ["t1~1", "t1~2", "t2", "t3"]);
+    // Two of the three toolpaths are one clip; the pocket is not two.
+    assert_eq!(p.missing, 3);
+    j.calculate(CalcTargets::All);
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let p = program(&j);
+    let names: Vec<&str> = p.clips.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(
+        names[..2],
+        ["Pocket, 12 mm flat end mill", "Pocket, 6 mm flat"]
+    );
+    assert_eq!(p.clips[1].tool, "6 mm flat");
+    for c in &p.clips {
+        assert!((c.end - c.start - s.times[&c.toolpath]).abs() < 1e-9);
+        assert_eq!(c.status, RowStatus::of(s.status(&c.toolpath)));
+    }
+    let of = |id: &str| s.times[id];
+    let total = of("t1") + of("t2") + of("t3");
+    assert!((p.duration - total).abs() < 1e-9);
+    let changes: Vec<usize> = (p.markers.iter())
+        .filter(|m| m.kind == MarkerKind::Tool)
+        .map(|m| m.clip)
+        .collect();
+    assert_eq!(changes, [1]);
+    // The pocket starts where its first part does.
+    assert_eq!(p.clip_of("t1"), Some(0));
+    assert_eq!(p.clip_of("t1~2"), Some(1));
+}
+
+/// Scrubbing in a part selects its toolpath, and the playhead stays where it
+/// was put.
+#[test]
+fn scrubbing_through_a_plan_selects_the_toolpath() {
+    use crate::session::tests::plans::{TWO, planned};
+    let mut j = planned(TWO);
+    j.calculate(CalcTargets::All);
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let p = program(&j);
+    let mut x = Scrub {
+        stage: Stage::Toolpaths,
+        selection: Selection::None,
+        playback: Playback::default(),
+        at: None,
+    };
+    let to = Spot {
+        clip: 1,
+        t: p.clips[1].start + 1.0,
+    };
+    x.to(&p, &s, to);
+    assert_eq!(x.selection, Selection::Toolpath("t1".into()));
+    assert_eq!(x.at.as_ref().map(|a| &*a.toolpath), Some("t1~2"));
+    assert_eq!(x.playhead(&p, &s), Some(to));
+}

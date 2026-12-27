@@ -18,6 +18,7 @@ use crate::vm::ribbon::Command;
 use crate::vm::timeline::{At, Layout, MarkerKind, Program, Scrub, Spot, Strip, playhead};
 use crate::vm::tree::{RowStatus, calculating};
 use eframe::egui::{self, Align2, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use fluut_model::project::plan_id;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -103,12 +104,23 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
     };
     state.timeline.strip.low = ui.ctx().content_rect().height() < LOW_WINDOW;
     let program = state.timeline.program(&snap);
+    // The tool chosen of a toolpath with several has the playhead.
+    let put = state.timeline.at.clone();
+    let put = match state.part() {
+        Some(part) => put.filter(|a| a.toolpath == part).or_else(|| {
+            Some(At {
+                toolpath: part.to_owned(),
+                t: 0.0,
+            })
+        }),
+        None => put,
+    };
     let at = playhead(
         &program,
         &snap,
         &state.selection,
         &state.playback,
-        state.timeline.at.as_ref(),
+        put.as_ref(),
     );
     let p = *Palette::get(state.dark);
     let full = state.timeline.strip.full();
@@ -341,7 +353,7 @@ fn row_response(
     dialogs: &mut Dialogs,
 ) {
     if r.clicked() || r.secondary_clicked() {
-        state.selection = item.clone();
+        state.select(item.clone());
     }
     r.context_menu(|ui| browser::object_menu(ui, jobs, state, dialogs, item));
     r.on_hover_text(tooltip);
@@ -370,7 +382,10 @@ fn clip(
         let label = tr_args("timeline-clip-label", &args);
         egui::WidgetInfo::selected(egui::WidgetType::Button, true, false, label)
     });
-    let on = matches!(&state.selection, Selection::Toolpath(id) if *id == k.toolpath);
+    let on = match state.part() {
+        Some(part) => part == k.toolpath,
+        None => state.selection == Selection::Toolpath(plan_id(&k.toolpath).to_owned()),
+    };
     let done = matches!(status, RowStatus::Done | RowStatus::Warning);
     if on {
         let fill = ui.visuals().selection.bg_fill;
@@ -406,8 +421,12 @@ fn clip(
     } else {
         String::new()
     };
-    let item = Selection::Toolpath(k.toolpath.clone());
+    let taken = r.clicked() || r.secondary_clicked();
+    let item = Selection::Toolpath(plan_id(&k.toolpath).to_owned());
     row_response(r, &item, &tooltip, jobs, state, dialogs);
+    if taken {
+        state.select_toolpath(&k.toolpath);
+    }
 }
 
 /// The lane under the clips: where the toolpaths start, the markers and
@@ -501,6 +520,12 @@ fn scrub(cx: &Cx<'_>, to: Spot, state: &mut UiState) {
     s.to(cx.program, cx.snap, to);
     state.stage = s.stage;
     state.selection = s.selection;
+    let clip = &cx.program.clips[to.clip];
+    let setup = &cx.program.groups[clip.group].setup;
+    if !cx.snap.sims.contains_key(setup) {
+        // The path under the playhead lights up.
+        state.select_toolpath(&clip.toolpath);
+    }
     state.playback = s.playback;
     state.timeline.at = s.at;
 }
@@ -541,7 +566,7 @@ fn marker(p: &egui::Painter, o: Pos2, kind: MarkerKind, pal: &Palette) {
 fn follow(ui: &egui::Ui, cx: &Cx<'_>, rows: &Rows, layout: &Layout, state: &mut UiState) {
     let x = cx.at.map(|a| layout.x_of(cx.program, a));
     let chosen = match &state.selection {
-        Selection::Toolpath(id) => cx.program.clip_of(id),
+        Selection::Toolpath(id) => cx.program.clip_of(state.part().unwrap_or(id)),
         _ => None,
     };
     let (old_x, old_chosen) = std::mem::replace(&mut state.timeline.seen, (x, chosen));

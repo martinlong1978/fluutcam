@@ -103,6 +103,7 @@ fn main() {
     let mut paths: Vec<Option<&Lines>> = setup
         .toolpaths
         .iter()
+        .flat_map(|tp| snap.calculated_as(tp))
         .map(|tp| snap.paths.get(&tp.id).map(|p| &p.lines))
         .collect();
     paths.push(Some(&synthetic));

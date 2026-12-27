@@ -46,7 +46,7 @@ use crate::bench::Bench;
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::{CalcTargets, Created, Edit, JobKind, Jobs, Outcome};
-use crate::text::{diagnostic, tr, tr_args};
+use crate::text::{data, diagnostic, tr, tr_args};
 use crate::updates::Updates;
 use crate::vm::Selection;
 use crate::vm::artwork::place::Placing;
@@ -61,7 +61,7 @@ use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use eframe::egui_wgpu;
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use fluut_core::fluut_sim::Step;
-use fluut_model::project::DisplayUnit;
+use fluut_model::project::{DisplayUnit, plan_id};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -84,6 +84,9 @@ pub struct UiState {
     /// The ribbon tab. Changing it changes the ribbon, nothing else.
     pub stage: Stage,
     pub selection: Selection,
+    /// One tool of the selected toolpath, when it has several (`t1~2`): the
+    /// view shows its path alone. [`UiState::part`] reads it.
+    pub part: Option<String>,
     pub dark: bool,
     /// The row of the Setup inspector that Stock or Work zero pointed at:
     /// the message id of its name.
@@ -202,6 +205,7 @@ impl Default for UiState {
         UiState {
             stage: Stage::default(),
             selection: Selection::None,
+            part: None,
             dark: true,
             inspector_focus: None,
             show_about: false,
@@ -256,6 +260,29 @@ impl Default for UiState {
             history_open: false,
             reveal: None,
         }
+    }
+}
+
+impl UiState {
+    /// Selects `item`, all of it.
+    pub fn select(&mut self, item: Selection) {
+        self.selection = item;
+        self.part = None;
+    }
+
+    /// Selects the toolpath `id`; for the id of a part, the toolpath and that
+    /// part of it.
+    pub fn select_toolpath(&mut self, id: &str) {
+        let plan = plan_id(id);
+        self.select(Selection::Toolpath(plan.to_owned()));
+        self.part = (plan != id).then(|| id.to_owned());
+    }
+
+    /// The part of the selected toolpath that is chosen.
+    pub fn part(&self) -> Option<&str> {
+        let part = self.part.as_deref()?;
+        let of = Selection::Toolpath(plan_id(part).to_owned());
+        (self.selection == of).then_some(part)
     }
 }
 
@@ -417,6 +444,9 @@ impl FluutApp {
                 valid
             }
         };
+        if (self.ui.part.as_deref()).is_some_and(|p| s.toolpath(p).is_none()) {
+            self.ui.part = None;
+        }
         // Bodies no longer in the model are not hidden any more.
         let all = crate::vm::bodies::all(&s);
         self.ui.display.hidden.retain(|b| all.contains(b));
@@ -445,7 +475,7 @@ impl FluutApp {
                 if let Some(tool) = self.ui.guide.pending_tool.take() {
                     self.jobs.edit(Edit::Model(tool_edit(&id, &tool)));
                 }
-                self.ui.selection = Selection::Toolpath(id);
+                self.ui.select_toolpath(&id);
             }
             Some(Created::Artwork { id, sheet }) => {
                 self.ui.selection = ArtworkSel::whole(Some(&sheet), &id).into();
@@ -905,7 +935,11 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
         s.warnings.iter().map(|d| (String::new(), d)).collect();
     for st in &s.project.setups {
         for t in &st.toolpaths {
-            rows.extend(s.diagnostics(&t.id).iter().map(|d| (t.name.clone(), d)));
+            // A message on one tool of several has the name of that part.
+            let of =
+                |d: &fluut_model::Diagnostic| d.toolpath.as_deref().and_then(|id| s.toolpath(id));
+            let name = |d| data(&of(d).unwrap_or(t).name);
+            rows.extend(s.diagnostics(&t.id).iter().map(|d| (name(d), d)));
         }
     }
     if rows.is_empty() {

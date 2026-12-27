@@ -17,7 +17,7 @@ use crate::jobs::Jobs;
 use crate::plane::Map2;
 use crate::scene::{PathFrame, SetupScene};
 use crate::session::{Frame as SimFrame, Snapshot};
-use crate::text::{field_label, tr, tr_args};
+use crate::text::{data, field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::artwork::drag::Grip;
 use crate::vm::artwork::select::{Click, clicked, menu_on};
@@ -32,7 +32,7 @@ use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use fluut_core::artwork::split;
 use fluut_core::fluut_sim::StockMesh;
-use fluut_model::project::SetupKind;
+use fluut_model::project::{SetupKind, plan_id};
 use fluut_model::{Params, Sel};
 use std::sync::Arc;
 
@@ -316,7 +316,10 @@ fn upload(
     };
     let st = s.project.setup(setup);
     let ids: Vec<String> = st
-        .map(|st| st.toolpaths.iter().map(|t| t.id.clone()).collect())
+        .map(|st| {
+            let all = st.toolpaths.iter().flat_map(|t| s.calculated_as(t));
+            all.map(|t| t.id.clone()).collect()
+        })
         .unwrap_or_default();
     let key = Uploaded {
         setup: setup.to_owned(),
@@ -360,6 +363,28 @@ fn upload(
     vs.toolpaths = ids;
     vs.uploaded = Some(key);
     vs.drawn = None;
+}
+
+/// Which of the toolpaths drawn, `ids`, are the selected one: the tool chosen
+/// of one with several, or all of its tools. From the first to after the last.
+fn lit(ids: &[String], state: &UiState) -> Option<(u32, u32)> {
+    let Selection::Toolpath(t) = &state.selection else {
+        return None;
+    };
+    let on = |id: &String| match state.part() {
+        Some(part) => id == part,
+        None => plan_id(id) == t,
+    };
+    let (a, b) = (ids.iter().position(on)?, ids.iter().rposition(on)?);
+    Some((a as u32, b as u32 + 1))
+}
+
+/// The tool of a toolpath with several that a click took.
+fn picked_part(ids: &[String], picked: Pick) -> Option<String> {
+    let Pick::Toolpath(i) = picked else {
+        return None;
+    };
+    ids.get(i as usize).filter(|t| plan_id(t) != *t).cloned()
 }
 
 /// The view that shows everything of `scene`: in the 2D view the whole sheet
@@ -696,10 +721,7 @@ pub fn show(
         .section
         .as_ref()
         .map(section::SectionState::clip);
-    let selected_tp = match &state.selection {
-        Selection::Toolpath(t) => vs.toolpaths.iter().position(|x| x == t).map(|i| i as u32),
-        _ => None,
-    };
+    let selected_tp = lit(&vs.toolpaths, state);
     let scene = scene_of(&snap, &setup);
     let flat = vs.camera.flat.then_some(Flat {
         camera: vs.camera,
@@ -934,6 +956,7 @@ pub fn show(
             let at = (rect, pos, ppp);
             let picked = sheet_hit((r, rs, &frame), shown.as_ref(), &maps, at, view_mask);
             let shift = ui.input(|i| i.modifiers.shift);
+            state.part = picked_part(&vs.toolpaths, picked);
             state.selection = match picked {
                 Pick::Face(i) => scene.and_then(|s| s.faces.get(i as usize)).map_or(
                     Selection::Setup(setup.clone()),
@@ -946,7 +969,7 @@ pub fn show(
                     .toolpaths
                     .get(i as usize)
                     .map_or(Selection::Setup(setup.clone()), |t| {
-                        Selection::Toolpath(t.clone())
+                        Selection::Toolpath(plan_id(t).to_owned())
                     }),
                 Pick::Edge(i) => {
                     let edge = scene.and_then(|s| s.edge_ids.get(i as usize));
@@ -997,12 +1020,13 @@ pub fn show(
             Pick::Toolpath(i) => vs
                 .toolpaths
                 .get(i as usize)
-                .map(|t| Selection::Toolpath(t.clone())),
+                .map(|t| Selection::Toolpath(plan_id(t).to_owned())),
             Pick::Edge(i) => scene.and_then(|s| edge_selection(s, &state.selection, &setup, i)),
             Pick::None => None,
         };
         state.viewport_menu = match hit {
             Some(sel) => {
+                state.part = picked_part(&vs.toolpaths, picked);
                 state.selection = sel;
                 None
             }
@@ -1119,9 +1143,8 @@ pub fn show(
         Selection::Face { face, .. } => Some(tr_args("viewport-picked-face", &[("id", face)])),
         Selection::Edge { edge, .. } => Some(tr_args("viewport-picked-edge", &[("id", edge)])),
         Selection::Toolpath(t) => snap
-            .project
-            .toolpath(t)
-            .map(|(_, tp)| tr_args("viewport-picked-toolpath", &[("name", &tp.name)])),
+            .toolpath(state.part().unwrap_or(t))
+            .map(|tp| tr_args("viewport-picked-toolpath", &[("name", &data(&tp.name))])),
         Selection::Artwork(a) => Some(selected_text(&snap.project, a)),
         _ => None,
     };

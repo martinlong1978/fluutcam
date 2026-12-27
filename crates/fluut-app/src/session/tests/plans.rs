@@ -7,8 +7,8 @@ use super::*;
 use fluut_model::Severity;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// `block`, its pocket with these tools in place of its one.
-pub(crate) fn planned(tools: &str) -> Jobs {
+/// The file of `block`, its pocket with these tools in place of its one.
+pub(crate) fn plan_file(tools: &str) -> PathBuf {
     let from = project("block");
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let n = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -25,8 +25,12 @@ pub(crate) fn planned(tools: &str) -> Jobs {
     let text = text.replacen(one, "", 1).replacen(steps, &list, 1);
     let file = d.join("block.fluut");
     std::fs::write(&file, text).unwrap();
+    file
+}
+
+pub(crate) fn planned(tools: &str) -> Jobs {
     let mut j = Jobs::start(|| {});
-    j.open(file);
+    j.open(plan_file(tools));
     assert!(matches!(j.wait(), Some(Outcome::Opened { .. })));
     j
 }

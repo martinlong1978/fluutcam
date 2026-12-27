@@ -295,8 +295,9 @@ pub struct FrameState {
     pub dark: bool,
     /// Pick index of the picked face.
     pub face: Option<u32>,
-    /// Index of the selected toolpath; the others are dimmed.
-    pub toolpath: Option<u32>,
+    /// The index of the first of the selected toolpaths and that after the
+    /// last: the tools of one toolpath are together. The others are dimmed.
+    pub toolpath: Option<(u32, u32)>,
     pub stock_colour: StockColour,
     /// A section (#61): the model's faces and edges and the simulated stock
     /// with `m·p > d` are cut
@@ -904,10 +905,11 @@ impl Renderer {
         };
         put(0, Draw::default());
         for i in 0..self.toolpaths.len() as u32 {
-            let lit = f.toolpath.is_none_or(|s| s == i);
+            let selected = f.toolpath.map(|(from, to)| (from..to).contains(&i));
+            let lit = selected != Some(false);
             // Out of date: mixed with the background, in both themes.
             let fade = match self.stale.get(i as usize) {
-                Some(true) if f.toolpath == Some(i) => STALE_FADE_SELECTED,
+                Some(true) if selected == Some(true) => STALE_FADE_SELECTED,
                 Some(true) => STALE_FADE,
                 _ => 0.0,
             };

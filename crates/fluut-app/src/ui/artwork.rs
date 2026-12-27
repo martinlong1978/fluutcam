@@ -244,7 +244,7 @@ pub(super) fn inspector(
         }
         for u in &a.users {
             if ui.link(&u.label).clicked() {
-                state.selection = Selection::Toolpath(u.toolpath.clone());
+                state.select_toolpath(&u.toolpath);
             }
         }
     });

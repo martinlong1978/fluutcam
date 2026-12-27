@@ -19,7 +19,7 @@ use super::tree::RowStatus;
 use super::{Selection, fmt_num};
 use crate::session::Snapshot;
 use crate::text::{data, tr, tr_args};
-use fluut_model::project::{DisplayUnit, SetupKind};
+use fluut_model::project::{DisplayUnit, SetupKind, plan_id};
 use fluut_model::{FieldKind, ToolpathTypeId};
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -61,9 +61,10 @@ impl Strip {
     }
 }
 
-/// A toolpath on the strip.
+/// A toolpath on the strip, or one tool of a toolpath with several.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Clip {
+    /// Its id; `t1~2` for the second tool of `t1`.
     pub toolpath: String,
     pub name: String,
     /// Toolpath type.
@@ -126,7 +127,7 @@ pub struct Spot {
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Program {
     pub groups: Vec<Group>,
-    /// Every toolpath, in machining order.
+    /// Every toolpath, or its tools, in machining order.
     pub clips: Vec<Clip>,
     /// In clip order; those of one clip in the order they happen.
     pub markers: Vec<Marker>,
@@ -139,7 +140,7 @@ pub struct Program {
     pub length: String,
     /// What the totals are made of.
     pub totals_tip: String,
-    /// Clip index by toolpath id.
+    /// Clip index by toolpath id: of one with several tools the first too.
     index: BTreeMap<String, usize>,
 }
 
@@ -183,7 +184,9 @@ impl Program {
                 .ok()
                 .filter(|r| r.kind == SetupKind::Indexed)
                 .map(|r| r.index_angle);
-            for tp in &st.toolpaths {
+            // The last toolpath found without a time.
+            let mut lacks = "";
+            for tp in st.toolpaths.iter().flat_map(|t| s.calculated_as(t)) {
                 let i = p.clips.len();
                 if i == first {
                     if let Some(a) = index {
@@ -225,7 +228,12 @@ impl Program {
                     (t, t)
                 } else {
                     let d = s.times.get(&tp.id).copied();
-                    missing += usize::from(d.is_none() && tp.is_enabled() && moves);
+                    let of = plan_id(&tp.id);
+                    if d.is_none() && tp.is_enabled() && moves && lacks != of {
+                        // One with several tools counts once.
+                        missing += 1;
+                        lacks = of;
+                    }
                     (t, t + d.unwrap_or(0.0))
                 };
                 t = end;
@@ -235,6 +243,7 @@ impl Program {
                     rapid += x.rapid_length;
                 }
                 p.index.insert(tp.id.clone(), i);
+                p.index.entry(plan_id(&tp.id).to_owned()).or_insert(i);
                 p.clips.push(Clip {
                     toolpath: tp.id.clone(),
                     name: data(&tp.name),
@@ -513,7 +522,7 @@ impl Scrub {
             t: to.t,
         });
         if sim.is_none() {
-            self.selection = Selection::Toolpath(clip.toolpath.clone());
+            self.selection = Selection::Toolpath(plan_id(&clip.toolpath).to_owned());
         } else if current_setup(s, &self.selection).as_ref() != Some(setup) {
             self.selection = Selection::Setup(setup.clone());
         }
@@ -554,7 +563,8 @@ pub fn playhead(
     match selection {
         Selection::Toolpath(id) => {
             let clip = p.clip_of(id)?;
-            Some(put.filter(|x| x.clip == clip).unwrap_or(start(clip)))
+            let on = |x: &Spot| plan_id(&p.clips[x.clip].toolpath) == id;
+            Some(put.filter(on).unwrap_or(start(clip)))
         }
         _ => put.or_else(|| (!g.clips.is_empty()).then(|| start(g.clips.start))),
     }

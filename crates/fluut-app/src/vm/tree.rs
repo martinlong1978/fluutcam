@@ -9,10 +9,12 @@ use crate::jobs::{JobKind, Running};
 use crate::session::{Snapshot, ToolpathStatus};
 use crate::text::{data, tr, tr_args};
 use crate::vm::artwork::{self, ArtworkRow};
+use crate::vm::playback::clock;
 use crate::vm::setup::sheet;
 use fluut_model::PValue;
 use fluut_model::edit::{ArtworkEdit, Edit, apply};
-use fluut_model::project::SetupKind;
+use fluut_model::project::{SetupKind, plan_id};
+use fluut_model::tools::Tool;
 use std::path::Path;
 
 /// Status icon of a toolpath row (S 08 §8.6). Each has its own shape, so
@@ -70,6 +72,22 @@ pub struct ToolpathRow {
     pub status_text: String,
     pub selected: bool,
     pub enabled: bool,
+    /// The tools of one with a list of them, in their order.
+    pub parts: Vec<PartRow>,
+}
+
+/// One tool of a toolpath with several (D19 §4.2): it is shown, and all that
+/// changes it is done to its toolpath.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PartRow {
+    /// `t1~2`.
+    pub id: String,
+    /// The name of its tool.
+    pub label: String,
+    pub status: RowStatus,
+    pub status_text: String,
+    /// Its machining time; empty while it has none.
+    pub time: String,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -108,13 +126,40 @@ pub struct TreeVm {
     pub empty: Option<String>,
 }
 
-/// The toolpath that the running job calculates, and its percent.
+/// The toolpath that the running job calculates, or the part of one, and its
+/// percent.
 pub fn calculating(running: Option<&Running>) -> Option<(&str, u8)> {
     let r = running?;
     let calc = matches!(r.kind, JobKind::Calculate | JobKind::Post);
     let id = r.toolpath.as_deref().filter(|_| calc)?;
     let pct = (r.cx.progress.fraction() * 100.0).round().clamp(0.0, 100.0) as u8;
     Some((id, pct))
+}
+
+/// The rows of the tools of toolpath `id`, if it has a list.
+fn parts(s: &Snapshot, id: &str, calculating: Option<(&str, u8)>) -> Vec<PartRow> {
+    let made = s.parts.get(id).into_iter().flatten();
+    made.map(|t| {
+        let status = match calculating {
+            Some((id, p)) if id == t.id => RowStatus::Calculating(p),
+            _ => RowStatus::of(s.status(&t.id)),
+        };
+        let time = s.times.get(&t.id);
+        PartRow {
+            id: t.id.clone(),
+            label: tool_name(s, &t.tool),
+            status,
+            status_text: status.text(),
+            time: time.map_or_else(String::new, |t| clock(*t)),
+        }
+    })
+    .collect()
+}
+
+/// The name of the tool `reference`, or its id, or else the reference.
+pub fn tool_name(s: &Snapshot, reference: &str) -> String {
+    let name = |t: &Tool| data(if t.name.is_empty() { &t.id } else { &t.name });
+    (s.tools.get(reference)).map_or_else(|| data(reference), name)
 }
 
 impl TreeVm {
@@ -149,7 +194,7 @@ impl TreeVm {
                     .iter()
                     .map(|t| {
                         let status = match &calculating {
-                            Some((id, p)) if *id == t.id => RowStatus::Calculating(*p),
+                            Some((id, p)) if plan_id(id) == t.id => RowStatus::Calculating(*p),
                             _ => RowStatus::of(s.status(&t.id)),
                         };
                         ToolpathRow {
@@ -160,6 +205,7 @@ impl TreeVm {
                             status_text: status.text(),
                             selected: *sel == Selection::Toolpath(t.id.clone()),
                             enabled: t.is_enabled(),
+                            parts: parts(s, &t.id, calculating),
                         }
                     })
                     .collect(),
@@ -451,6 +497,51 @@ mod tests {
         let s = run(&mut j, drop_edit(&s, &t1, &b).unwrap());
         assert_eq!(order(&s), ["t2", "t3"]);
         assert_eq!(s.project.setup(&child).unwrap().toolpaths[0].id, "t1");
+    }
+
+    /// A toolpath with two tools has a row for each, with its own state and
+    /// time, and one state for them together (#144).
+    #[test]
+    fn the_parts_of_a_plan_are_below_it() {
+        use crate::session::tests::plans::{TWO, planned};
+        let mut j = planned(TWO);
+        let row = |j: &crate::jobs::Jobs| {
+            let t = TreeVm::new(j.snapshot.as_deref(), j.running.as_ref(), &Selection::None);
+            assert!(
+                t.setups[0].toolpaths[1..]
+                    .iter()
+                    .all(|r| r.parts.is_empty())
+            );
+            t.setups[0].toolpaths[0].clone()
+        };
+        let before = row(&j);
+        assert_eq!(before.label, "Pocket");
+        let names: Vec<_> = (before.parts.iter())
+            .map(|p| (&*p.id, &*p.label, p.status, &*p.time))
+            .collect();
+        let none = RowStatus::NotCalculated;
+        let want = [
+            ("t1~1", "12 mm flat end mill", none, ""),
+            ("t1~2", "6 mm flat", none, ""),
+        ];
+        assert_eq!(names, want);
+        j.calculate(CalcTargets::All);
+        while (j.running.as_ref()).is_some_and(|r| r.toolpath.as_deref() != Some("t1~2")) {
+            assert!(j.wait_event());
+        }
+        // The second tool runs, and with it the toolpath.
+        let now = row(&j);
+        assert!(matches!(now.status, RowStatus::Calculating(_)), "{now:?}");
+        assert!(matches!(now.parts[1].status, RowStatus::Calculating(_)));
+        assert!(!matches!(now.parts[0].status, RowStatus::Calculating(_)));
+        j.wait();
+        let done = row(&j);
+        let s = j.snapshot.clone().unwrap();
+        for p in &done.parts {
+            assert_eq!(p.time, crate::vm::playback::clock(s.times[&p.id]));
+            assert_eq!(p.status_text, p.status.text());
+        }
+        assert_eq!(done.status, RowStatus::of(s.status("t1")));
     }
 
     #[test]
