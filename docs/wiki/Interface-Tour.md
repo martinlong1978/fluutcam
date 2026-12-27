@@ -61,6 +61,8 @@ The Browser lists each Setup, with its kind (for example `three_axis`) beside it
 
 Hover over a toolpath to see its type, tool and status.
 
+**A toolpath with several tools** has a row for each tool under it, with the state and the time of that tool. Click one to see its path alone. The rows cannot be changed: their menu is that of the toolpath. See [A pocket with several tools](Add-a-Toolpath#a-pocket-with-several-tools).
+
 **Artwork.** A Sheet has two lists: **Artwork** and **Toolpaths**. A row of artwork has an eye, a square in the colour of the drawing, its name, and the word "mirrored" when it is. Layers or groups of the file are under it. A line through the eye with "still cut" means that the artwork is hidden and a toolpath cuts it. Artwork that is on no Sheet is under **Model**. Hold **Shift** to select more than one. See [Place artwork on a Sheet](Place-Artwork).
 
 **Rename.** Select a row and press **F2**, or double-click the row, or choose **Rename** from its context menu. Type the new name and press Enter. Esc cancels. Leaving the box also saves the name. An empty name is refused.
@@ -175,7 +177,7 @@ If a setting has a problem, the message appears right under it, in amber for a w
 
 ## Messages and the Simulation tab
 
-**Messages** lists the diagnostics of every toolpath in the project, and any warnings from opening the project: the kind (Warning or Error), the toolpath, and the text. Hover over a message to see its code. [Diagnostics](Diagnostics) explains each one.
+**Messages** lists the diagnostics of every toolpath in the project, and any warnings from opening the project: the kind (Warning or Error), the toolpath, and the text. Hover over a message to see its code. A message that is a link is about places on the part: click it to select the toolpath and go to the first place, and again for the next one. [Diagnostics](Diagnostics) explains each one.
 
 ![The Simulation tab](images/simulated.png)
 
@@ -188,7 +190,7 @@ If a setting has a problem, the message appears right under it, in amber for a w
 The strip along the bottom of the window shows the whole program from left to right. It is there as soon as a project is open.
 
 - **Setups** are the bars at the top, each with its name, its index angle if it has one, and its estimated time.
-- **Toolpaths** are the clips under them, in machining order. A clip is as wide as the toolpath's estimated time, but never too narrow for its mark. The mark at its left is the same as in the [Browser](#browser), with the same meaning. A clip with no current result is an outline: amber when its inputs have changed, red when it cannot be calculated, grey when it is disabled or not calculated yet. Those have no time, so their width says nothing.
+- **Toolpaths** are the clips under them, in machining order. A clip is as wide as the toolpath's estimated time, but never too narrow for its mark. The mark at its left is the same as in the [Browser](#browser), with the same meaning. A toolpath with several tools has a clip for each tool. A clip with no current result is an outline: amber when its inputs have changed, red when it cannot be calculated, grey when it is disabled or not calculated yet. Those have no time, so their width says nothing.
 - The **line** under the clips has the playhead (the orange dot), a tick where each toolpath starts, and markers for what the machine does between toolpaths:
 
 | Marker | Meaning |

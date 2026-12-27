@@ -805,7 +805,7 @@ text = "With the offset pattern the outermost pass goes along the wall, so there
 
 [[advice]]
 match = "cam.pocket_2d.left"
-text = "A round tool leaves material in a corner that is sharper than the tool, and in places that are narrower. Add a smaller tool at the end of the list, or leave it. The message gives the size and the largest places. It is worked out from the curves, for a flat tool."
+text = "A round tool leaves material in a corner that is sharper than the tool, and in places that are narrower. Add a smaller tool at the end of the list, or leave it. The message gives the size and the largest places; click it in the window to go to them. It is worked out from the curves, for a flat tool."
 
 [[advice]]
 match = "cam.pocket_2d.left_unknown"
@@ -817,4 +817,4 @@ text = "You chose no pass along the wall. Cut the wall with another toolpath, or
 
 [[advice]]
 match = "cam.pocket_2d.start_not_cleared"
-text = "The pocket starts below the top of the stock, and there is still material above it. The tool goes through that material at the plunge feed, and may cut more at once than the step down. Raise the top height, or clear the material with an earlier toolpath."
+text = "The pocket starts below the top of the stock, and there is still material above it. The tool goes through that material at the plunge feed, and may cut more at once than the step down. Raise the start depth (the top height), or clear the material with an earlier toolpath."

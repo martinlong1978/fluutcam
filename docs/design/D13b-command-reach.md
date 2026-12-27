@@ -176,4 +176,9 @@ Left as follow-ups (features, not wiring): add a toolpath from a picked face; se
   palette and the keyboard shortcuts list the kinds. It is the same edit as the **Add** list of the
   Fixtures group, `fixtures.add` through `Change::Setup`, and shows that group. Workpiece is a column
   of small buttons now, so that the stage is no wider.
+- **Tools of a pocket (#144).** `Command::AddTool` (**Add tool**) and `Command::OneTool` (**Use one tool**)
+  act on a selected toolpath of a type that can have a list of tools. They are in the Toolpaths stage's
+  **Selected** group, on the menu of the toolpath and of its rows for the tools, in the inspector and in
+  the palette, all through `Change::Tools`. For other types they are greyed out with the reason. Move,
+  remove, choose and the four values of a tool are fields of the list in the inspector, not commands.
 - **Still open:** fixtures as objects (select, drag, a menu of their own), which waits for #56.

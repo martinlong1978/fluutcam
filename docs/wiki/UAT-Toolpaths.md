@@ -1315,7 +1315,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Add `wall_pass = "first"` and post.
   3. Change it to `wall_pass = "none"` and run `fluut calc`.
   4. Take `wall_allowance` out and run `fluut calc`.
-- **Expected:** Step 1: the 12 mm tool stays 0.5 mm further off the walls and the island than in UAT-TP-170. The 6 mm tool goes once along the whole wall on each level, last. Step 2: that pass is first on each level. Step 3: the warning `cam.pocket_2d.wall_left` says that 0.7 mm stays on the wall (the allowance and the 0.2 mm of `stock_to_leave`), and `cam.pocket_2d.left` counts it: about 127 mm² in 2 places. Step 4: both lines say `failed`, with the error `param.pocket_2d.wall_pass.offset`. Exit status 1.
+- **Expected:** Step 1: the 12 mm tool stays 0.5 mm further off the walls and the island than in UAT-TP-170. The 6 mm tool goes once along the whole wall on each level, last. Step 2: that pass is first on each level. Step 3: the warning `cam.pocket_2d.wall_left` says that 0.7 mm stays on the wall (the allowance and the 0.2 mm of `stock_to_leave`), and `cam.pocket_2d.left` does not count it: about 7.7 mm² in 4 places, as in UAT-TP-170. Step 4: both lines say `failed`, with the error `param.pocket_2d.wall_pass.offset`. Exit status 1.
 - [ ] Pass
 
 ### UAT-TP-172 Mistakes in a list of tools
@@ -1356,4 +1356,82 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Write the lines of [Scripting, Toolpath](Scripting#toolpath) that set `t.tool` and `t.passes.tools` in a script, with `let t = fluut.project.setups[0].toolpaths[0]; t.passes = #{};` before them and the tools `fluut/starter#flat-12` and `shop#flat-6`. Add `print(t.calculate());` at the end, and run it on the project.
 - **Expected:** The report has `parts` with two entries, `t1~1` and `t1~2`, and their cutting lengths add up to that of the report.
+- [ ] Pass
+
+### UAT-TP-176 Give a pocket a second tool in the window
+
+- **Preconditions:** A copy of `block`, open.
+- **Steps:**
+  1. Select "Pocket" and look at its **Tool** tab. Then click **Add tool** in the inspector.
+  2. Look at the list. In the list of tool 1 choose "Starter tools: Flat 12 mm, 12 mm flat end mill". In tool 2 choose the 6 mm tool of the project.
+  3. Click **Reset to default** below the **Stepover** and the **Step down** of tool 1. Click **Calculate selected**.
+  4. Click **Undo** until the toolpath has one tool again.
+- **Expected:** Step 1: with one tool there is no list. The **Tool** tab opens with two tools; the first is the 6 mm tool with the stepover 2.4 and the step down 4 that were typed before. Step 2: each choice is there at once, and the toolpath is not calculated. Step 3: the boxes show the values of the cutting data of the 12 mm tool, and the grey lines below them say so. "Pocket" has a row for each tool below it in the Browser and a clip for each on the timeline, with a time each, and the toolpath has the sum. Step 4: one undo for each thing you did; at the end the toolpath has the 6 mm tool, 2.4 and 4 as at the start, and no rows below it.
+- [ ] Pass
+
+### UAT-TP-177 Where Add tool and Use one tool are
+
+- **Preconditions:** A copy of `block`, open.
+- **Steps:**
+  1. Select "Pocket". Look for **Add tool** and **Use one tool** in the ribbon (Toolpaths stage, **Selected**), on the right-click menu of the toolpath in the Browser, in the viewport and on the timeline, in the inspector, and in the command palette (Ctrl+K).
+  2. Use **Add tool** from the menu, then look for the two commands again.
+  3. Use **Use one tool** from the ribbon.
+  4. Select "Cut out" and hover over the two commands in the ribbon.
+- **Expected:** Step 1: **Add tool** is in all these places. **Use one tool** is greyed out, and its tooltip says that the toolpath has one tool. Step 2: both work. Step 3: the toolpath has the first tool of the list, with its values. Step 4: both are greyed out, and the tooltip says that this type works with one tool.
+- [ ] Pass
+
+### UAT-TP-178 Change the list
+
+- **Preconditions:** The project of UAT-TP-176 after step 3.
+- **Steps:**
+  1. Type 5 for the **Stepover** of tool 1, then click **Reset to default**.
+  2. Click **Add tool**. Move the last tool up twice.
+  3. Read the messages.
+  4. Take tool 1 out, then one more.
+  5. Undo the last step. Give the toolpath one tool with **Use one tool**, type a **Plunge** feed, and click **Add tool**.
+- **Expected:** Step 1: only the row of that tool and those after it are out of date. Step 2: the tool goes up one place at each click. Step 3: before you calculate, a warning under the tool that is larger than the one before it says to put the larger tools first. Step 4: with one tool left the list is gone and the toolpath has that tool with its values. Step 5: a note says that the typed plunge feed is not used now.
+- [ ] Pass
+
+### UAT-TP-179 The rows of the tools
+
+- **Preconditions:** The project of UAT-TP-176 after step 3, calculated.
+- **Steps:**
+  1. Click the row of the 6 mm tool, then its clip, then the row "Pocket".
+  2. Click a line of the path in the viewport.
+  3. Right-click the row of the 6 mm tool and choose **Duplicate**. Undo.
+  4. The same with **Disable**, then **Enable**.
+  5. Try to rename or to drag the row of a tool.
+- **Expected:** Step 1: the viewport shows the path of the 6 mm tool alone, both times, and the inspector stays that of "Pocket". On "Pocket" both paths show. Step 2: the row of the tool that made the line is chosen. Step 3: the whole toolpath is copied, with both tools. Step 4: the whole toolpath is off, and on again and calculated. Step 5: nothing happens to the row; the toolpath can be renamed and moved.
+- [ ] Pass
+
+### UAT-TP-180 One tool that fails or is out of date
+
+- **Preconditions:** The project of UAT-TP-176 after step 3, calculated.
+- **Steps:**
+  1. Type a **Stepover** of 9 for tool 2 (more than the tool is wide). Calculate all.
+  2. Try to post.
+  3. Click **Reset to default** below it. Look at the Browser before you calculate again.
+- **Expected:** Step 1: the row of tool 2 and the row "Pocket" have the red triangle, tool 1 stays calculated, and the message is under tool 2. Step 2: nothing is posted, and the message names the toolpath and the tool. Step 3: "Pocket" is not shown as calculated while tool 2 is not.
+- [ ] Pass
+
+### UAT-TP-181 The marks of what is left
+
+- **Preconditions:** The project of UAT-TP-176 after step 3, calculated.
+- **Steps:**
+  1. Select "Pocket". Look at the corners of the pocket in the viewport.
+  2. Click the warning about what is left in the **Messages** tab, five times. Then click it in the inspector.
+  3. Select "Cut out".
+  4. Do the same with a **2D pocket** with two tools on a [Sheet](Setups-Stock-and-Zero#a-sheet), in the 2D view.
+- **Expected:** Step 1: a ring marks each of the four corners. Step 2: each click brings the next corner to the middle of the view, with a larger red ring; the fifth is the first again. Step 3: no rings. Step 4: the rings are in the 2D view too, in the right corners.
+- [ ] Pass
+
+### UAT-TP-182 Several tools on a Sheet, from drawing to program
+
+- **Preconditions:** A Sheet with a drawing of a shape with sharp corners.
+- **Steps:**
+  1. Click the shape and add a **2D pocket**. Choose a 6 mm tool, and click **Add tool**.
+  2. On the **Heights** tab give **Start depth** the offset -1. On the **Passes** tab set **Wall allowance** to 0.2. Calculate.
+  3. Set the start depth back to 0. Calculate, simulate and post.
+  4. Give one of the tools a name of 60 letters in the tool library. Make the window narrow, and choose **Light theme** and then the dark one.
+- **Expected:** Step 1: one click for the shape, one for the type, two for the tool, one for the second tool. Step 2: a warning says that there is material above the start depth. Step 3: the simulation lists the toolpath once for each tool, and the program has one tool change between them. Step 4: the long name is cut with "…" in the Browser, the list and the timeline, nothing lies over something else, and all of it can be read in both themes.
 - [ ] Pass

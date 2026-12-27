@@ -676,4 +676,6 @@ toolpaths with one tool each, its parts.
 - Cache, in-process stock, simulation, times and posts see the parts only. A plan MUST give the
   same program as its parts made by hand.
 - Nothing can come between the parts. On, off, move, copy and delete act on the plan.
+- The window MUST show each part with its own state and time, and MUST NOT let the user edit
+  one. A plan is up to date only when all its parts are.
 - A plan with an error in its list MUST NOT be divided, and MUST NOT be posted.

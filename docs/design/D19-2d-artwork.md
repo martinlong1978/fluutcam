@@ -391,7 +391,7 @@ wall_pass = "last"                   # first | last | none
 
 #### As built (#144)
 
-The plans of 4.2 and the settings above, without the window. Where the text was not precise:
+The plans of 4.2 and the settings above. Where the text was not precise:
 
 - **Where.** `fluut-core/src/plan.rs`. `Divided::new` puts the parts in the place of the plan, and the session takes every toolpath that it calculates, simulates, times or posts from there. `parts` in it is the only place that knows how a type is divided: an inlay or a V-carve with flat areas adds its own list of toolpaths, each of any type.
 - **Tool or list.** A toolpath has `tool` or `passes.tools`. Both together are the error `param.tools.single`. A spindle speed, a feed, a step down or a stepover of the toolpath beside a list is the error `param.tools.value`: it would not be clear for which tool it is. Plunge and ramp feeds come from the presets only.
@@ -405,7 +405,13 @@ The plans of 4.2 and the settings above, without the window. Where the text was 
 - **Start depth.** `cam.pocket_2d.start_not_cleared` compares the stock left over above the top height with the area that the tool cuts, for every `pocket_2d`. A layer on the walls of up to a tenth of the tool does not count: roughing leaves it for the pass that finishes the wall.
 - **What is left.** For each floor: the area that is wanted, less what each tool reaches (the area made smaller by radius and allowance, then larger by the radius). A place counts where material stands more than twice the tolerance off the tools. So a corner that is as round as the tool, and the facets of a curve that is drawn within the tolerance, never count. Material that is gone already, by the stock left over, does not count. Neither does what the machining boundary keeps the tools from. The tools are taken as flat. If the regions fail, `cam.pocket_2d.left_unknown` says that it is not known. Only the last part of a plan has this message, for all tools of the plan. See section 12 for the measurement.
 - **Same tool twice.** Allowed. There is no tool change between two parts with the same tool.
-- **Not built.** The list in the inspector, the rows of the browser, the clips of the timeline, and the marks of the places in the view.
+- **A layer left on purpose.** With `wall_pass = "none"` the allowance is named by `cam.pocket_2d.wall_left` and is not in the size of `cam.pocket_2d.left`, which measures the pocket made smaller by it.
+- **Places.** A `Diagnostic` can hold `places`, in the work frame. `cam.pocket_2d.left` gives all of them, the largest first, and the cache keeps them. The view draws a ring round each while the toolpath is selected, in 3D and in 2D. The message is a link in the inspector and in the Messages tab: each click goes to the next place.
+- **State of a plan in the window.** The window asks the parts (`Snapshot.parts`). A plan is calculated only when every part is. Its state is the first of these that a part has: disabled, a broken pick, an error, out of date, not calculated, a warning, done. Counts of toolpaths count a plan once. Its time and length are the sums.
+- **Selecting a part.** `Selection` stays the plan, so every command acts on it. Which tool is shown is a second value beside it (`UiState::part`).
+- **Editor.** `vm/tool_list.rs` has the actions on a list, for every setting of the kind `Tables` that holds tools; `Change::Tools` makes each of them one undo step. From one tool to a list, the tool and its four values become the first entry, and back again. Typed plunge, ramp and lead feeds have no place in an entry: they are dropped, and a note names them. **Add tool** proposes the next smaller tool of the same shape, from the library of the last tool first; without one, the same tool again. Move and remove act on an entry, not on a selected object, so they are buttons of the editor and not commands (D13b).
+- **Same messages.** A message that all tools give is shown once, at the toolpath; others are shown under their tool. `param.tools.order` is shown before a calculation too.
+- **Start depth** is the label of the top height in `pocket_2d` only (`param-pocket_2d-heights-top-label`).
 
 ### 4.4 `contour_2d`
 
