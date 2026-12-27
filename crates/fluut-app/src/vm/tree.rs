@@ -137,7 +137,7 @@ pub fn calculating(running: Option<&Running>) -> Option<(&str, u8)> {
 }
 
 /// The rows of the tools of toolpath `id`, if it has a list.
-fn parts(s: &Snapshot, id: &str, calculating: Option<(&str, u8)>) -> Vec<PartRow> {
+pub fn parts(s: &Snapshot, id: &str, calculating: Option<(&str, u8)>) -> Vec<PartRow> {
     let made = s.parts.get(id).into_iter().flatten();
     made.map(|t| {
         let status = match calculating {

@@ -784,6 +784,8 @@ fn field(
                     finish(jobs, state, &f.path, points_edit(&snap, tp, &f.path, &t));
                 }
             }
+            // The Tool tab has them, in the place of the one tool.
+            Widget::Tools => {}
             Widget::ReadOnly => {
                 ui.label(&f.value).on_hover_text(tr("inspector-read-only"));
             }

@@ -4,7 +4,9 @@
 //! Browser, the timeline and the inspector read of it and of its parts.
 
 use super::*;
+use crate::vm::tool_list::ToolAct;
 use fluut_model::Severity;
+use fluut_model::params::ParamMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The file of `block`, its pocket with these tools in place of its one.
@@ -286,4 +288,183 @@ fn a_plan_opens_with_its_saved_results() {
     assert!(current(s.status("t1")), "{:?}", s.status("t1"));
     assert_eq!(s.times["t1"], before.times["t1"]);
     assert_eq!(s.diagnostics("t1"), before.diagnostics("t1"));
+}
+
+fn tools_of(s: &Snapshot) -> (String, Option<Vec<String>>) {
+    let t = s.project.toolpath("t1").unwrap().1;
+    let list = t.tool_list().map(|l| {
+        let one = |e| fluut_model::PValue::Table(ParamMap::clone(e)).to_toml();
+        l.iter().map(one).collect()
+    });
+    (t.tool.clone(), list)
+}
+
+/// Does it as the window does, and checks that it is one step to undo and
+/// never an error in the list.
+fn act(j: &mut Jobs, act: ToolAct) -> Arc<Snapshot> {
+    let before = snap(j);
+    let e = crate::change::tools(&before, "t1", act).expect("something to do");
+    j.edit(e);
+    let s = j.wait_snapshot().unwrap();
+    assert_eq!(s.edit_error, None);
+    j.undo();
+    j.wait();
+    assert_eq!(snap(j).project, before.project, "one step");
+    j.redo();
+    j.wait();
+    let s = snap(j);
+    let wrong: Vec<_> = (s.diagnostics("t1").iter())
+        .filter(|d| d.code.starts_with("param.tools.") && d.severity == Severity::Error)
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    s
+}
+
+fn value(key: &'static str, v: f64) -> ToolAct {
+    let value = Some(fluut_model::PValue::Num(fluut_model::Num::float(v)));
+    ToolAct::Value { at: 1, key, value }
+}
+
+const STARTER_6: &str = "fluut/starter#flat-6";
+
+/// `block` with a 12 mm tool and values typed for it.
+fn typed() -> Jobs {
+    let mut j = opened("block");
+    for (key, v) in [
+        ("tool", "\"fluut/starter#flat-12\""),
+        ("tool_params.spindle_rpm", "9000"),
+        ("tool_params.feed.cut", "700.0"),
+        ("tool_params.feed.plunge", "50.0"),
+    ] {
+        let e = fluut_model::edit::Edit::set_toolpath_field("t1", key, Some(v));
+        j.edit(Edit::Model(e));
+        assert_eq!(j.wait_snapshot().unwrap().edit_error, None);
+    }
+    j
+}
+
+/// The first tool added makes a list: the tool there was is the first in it,
+/// with what was typed for it. The new one is the next smaller of its kind.
+#[test]
+fn adding_a_tool_keeps_the_one_there_was_and_its_values() {
+    let mut j = typed();
+    let s = act(&mut j, ToolAct::Add);
+    let (tool, list) = tools_of(&s);
+    assert_eq!(tool, "");
+    let list = list.unwrap();
+    assert_eq!(
+        list[0],
+        "{ tool = \"fluut/starter#flat-12\", spindle_rpm = 9000, feed = 700.0, \
+         step_down = 4.0, stepover = 2.4 }"
+    );
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[1], format!("{{ tool = \"{STARTER_6}\" }}"));
+    // A plunge feed has no place in the list: it comes from the presets.
+    let t = s.project.toolpath("t1").unwrap().1;
+    for path in [
+        "tool_params.spindle_rpm",
+        "tool_params.feed.cut",
+        "tool_params.feed.plunge",
+        "passes.stepover",
+        "passes.step_down",
+    ] {
+        assert_eq!(t.params.get(path), None, "{path}");
+    }
+    assert_eq!(s.parts["t1"].len(), 2);
+    // One more, behind the last. There is no smaller one: the same again.
+    let (_, list) = tools_of(&act(&mut j, ToolAct::Add));
+    assert_eq!(list.unwrap()[2], format!("{{ tool = \"{STARTER_6}\" }}"));
+}
+
+/// The way back takes the first tool and its values.
+#[test]
+fn one_tool_again_has_the_values_of_the_first_in_the_list() {
+    let mut j = typed();
+    let before = snap(&j);
+    act(&mut j, ToolAct::Add);
+    let s = act(&mut j, ToolAct::One);
+    assert_eq!(tools_of(&s), ("fluut/starter#flat-12".into(), None));
+    let (was, is) = (&before.project, &s.project);
+    let get = |p: &fluut_model::project::Project, path: &str| {
+        p.toolpath("t1").unwrap().1.params.get(path).cloned()
+    };
+    for path in [
+        "tool_params.spindle_rpm",
+        "tool_params.feed.cut",
+        "passes.stepover",
+        "passes.step_down",
+    ] {
+        assert!(get(was, path).is_some());
+        assert_eq!(get(is, path), get(was, path), "{path}");
+    }
+    assert!(crate::change::tools(&s, "t1", ToolAct::One).is_none());
+}
+
+#[test]
+fn the_tools_of_a_list_are_changed_one_by_one() {
+    let mut j = planned(TWO);
+    let s = act(&mut j, value("stepover", 1.5));
+    let two = "{ tool = \"shop#flat-6\", stepover = 1.5 }";
+    let one = "{ tool = \"fluut/starter#flat-12\" }";
+    assert_eq!(tools_of(&s).1.unwrap(), [one, two]);
+    let s = act(&mut j, ToolAct::Move { at: 1, up: true });
+    assert_eq!(tools_of(&s).1.unwrap(), [two, one]);
+    // Nothing is above the first or below the last.
+    assert!(crate::change::tools(&s, "t1", ToolAct::Move { at: 0, up: true }).is_none());
+    assert!(crate::change::tools(&s, "t1", ToolAct::Move { at: 1, up: false }).is_none());
+    act(&mut j, ToolAct::Move { at: 0, up: false });
+    // A typed value stays with another tool, as it does without a list.
+    let reference = STARTER_6.to_owned();
+    let s = act(&mut j, ToolAct::Use { at: 1, reference });
+    let three = format!("{{ tool = \"{STARTER_6}\", stepover = 1.5 }}");
+    assert_eq!(tools_of(&s).1.unwrap(), [one, &three]);
+    let clear = ToolAct::Value {
+        at: 1,
+        key: "stepover",
+        value: None,
+    };
+    let s = act(&mut j, clear);
+    assert_eq!(
+        tools_of(&s).1.unwrap()[1],
+        format!("{{ tool = \"{STARTER_6}\" }}")
+    );
+    // The one that is left is the tool of the toolpath.
+    act(&mut j, value("feed", 300.0));
+    let s = act(&mut j, ToolAct::Remove { at: 0 });
+    assert_eq!(tools_of(&s), (STARTER_6.into(), None));
+    let t = s.project.toolpath("t1").unwrap().1;
+    let feed = t.params.get("tool_params.feed.cut");
+    assert_eq!(feed.and_then(fluut_model::PValue::num), Some(300.0));
+}
+
+/// The list may change before a click is worked off (#131): the click means
+/// the tool that was shown at that place, and does nothing without it.
+#[test]
+fn a_change_finds_its_tool_in_a_list_that_moved() {
+    let mut j = planned(TWO);
+    let s = snap(&j);
+    let e = |act| crate::change::tools(&s, "t1", act).unwrap();
+    let edits = [
+        e(ToolAct::Move { at: 0, up: false }),
+        e(value("feed", 300.0)),
+        e(ToolAct::Remove { at: 1 }),
+    ];
+    for x in edits {
+        j.edit(x);
+    }
+    let last = loop {
+        let s = j.wait_snapshot().unwrap();
+        if s.edit_error.is_some() {
+            break s;
+        }
+    };
+    // It was moved up, then got its feed there. It is not the one that was
+    // to be removed any more.
+    let want = [
+        "{ tool = \"shop#flat-6\", feed = 300.0 }",
+        "{ tool = \"fluut/starter#flat-12\" }",
+    ];
+    assert_eq!(tools_of(&last).1.unwrap(), want);
+    let why = last.edit_error.as_deref().unwrap();
+    assert!(why.starts_with("The list of tools changed"), "{why}");
 }

@@ -31,6 +31,7 @@ pub mod templates;
 pub mod timeline;
 pub mod tool_import;
 pub mod tool_libs;
+pub mod tool_list;
 pub mod tree;
 pub mod unsaved;
 pub mod view2d;

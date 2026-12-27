@@ -168,6 +168,7 @@ palette-object-tool = Tool in { $library }
 palette-number = number { $n }
 palette-setup-of = { $name } (Setup number { $n })
 change-list-moved = The list changed before the move was made, so nothing was moved.
+change-tools-moved = The list of tools changed before this was done, so nothing was changed.
 change-artwork-gone = This artwork is not on the Sheet any more, so nothing was changed.
 change-artwork-askew = The artwork has been turned in the meantime, so its width and height cannot change apart. Try it again.
 change-fixture-gone = The fixture changed or went before this was done, so nothing was changed.
@@ -589,6 +590,9 @@ tool-shape-bull = Bull nose
 tool-shape-v = V-bit
 tool-shape-taper = Taper
 tool-shape-drill = Drill
+# The tools of a toolpath that has several
+tools-entry = Tool { $number }
+tools-count = { $count } tools
 inspector-type = Type
 inspector-default = Default: { $value }
 inspector-default-none = Default: not set

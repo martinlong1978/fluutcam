@@ -1822,6 +1822,10 @@ impl State {
                     ..ValidateCx::new(tool)
                 };
                 let mut diags = validate(t, &cx);
+                // Known before the calculation says it too.
+                for d in divided.part(&t.id).iter().flat_map(|p| &p.notes) {
+                    push_unique(&mut diags, d.clone());
+                }
                 if let Some(r) = rs {
                     for d in self.session.wrong_picks(r, whole) {
                         push_unique(&mut diags, d.on(&t.id));

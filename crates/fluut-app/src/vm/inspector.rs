@@ -16,15 +16,20 @@ use crate::session::Snapshot;
 use crate::text::{data, diagnostic, field_help_id, field_label, help_text, tr, tr_args};
 use crate::vm::artwork::{ArtworkVm, ArtworksVm};
 use crate::vm::tool_libs::ToolLibRow;
+use crate::vm::tool_list::is_of_one_tool;
+use crate::vm::tree::{parts, tool_name};
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
-use fluut_model::project::{DisplayUnit, SetupKind, Toolpath};
+use fluut_model::project::{DisplayUnit, SetupKind, Toolpath, part_of};
 use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
 };
 use std::path::Path;
+pub use tools::{ToolEntryVm, ToolListVm};
+
+mod tools;
 
 /// How a field is edited.
 #[derive(Clone, PartialEq, Debug)]
@@ -55,6 +60,9 @@ pub enum Widget {
     Points {
         unit: Option<&'static str>,
     },
+    /// The list of tools, which the Tool tab shows in the place of the one
+    /// tool ([`ToolpathVm::tools`]).
+    Tools,
     ReadOnly,
 }
 
@@ -72,6 +80,17 @@ impl DiagVm {
             code: d.code.clone(),
             text: diagnostic(d),
         }
+    }
+
+    /// [`DiagVm::of`], with the name of the tool in front when only one of
+    /// several tools of a toolpath gives it.
+    fn of_tool(d: &Diagnostic, s: &Snapshot) -> DiagVm {
+        let mut out = DiagVm::of(d);
+        let part = d.toolpath.as_deref().filter(|id| part_of(id).is_some());
+        if let Some(t) = part.and_then(|id| s.toolpath(id)) {
+            out.text = format!("{}: {}", tool_name(s, &t.tool), out.text);
+        }
+        out
     }
 }
 
@@ -123,6 +142,8 @@ pub struct ToolpathVm {
     /// Type, Setup and tool.
     pub subtitle: String,
     pub tool: ToolChoiceVm,
+    /// The list it has instead of the one tool.
+    pub tools: Option<ToolListVm>,
     pub tabs: Vec<TabVm>,
     /// Diagnostics that name no field.
     pub general: Vec<DiagVm>,
@@ -404,12 +425,26 @@ impl Cx<'_> {
             FieldKind::Enum(opts) => Widget::Enum {
                 options: opts.iter().map(|o| ((*o).to_owned(), data(*o))).collect(),
             },
+            FieldKind::Tables(_) => Widget::Tools,
             _ => Widget::ReadOnly,
         }
     }
 
-    fn field(&self, path: String, m: &FieldMeta, diags: &[Diagnostic]) -> FieldVm {
+    fn field(&self, path: String, m: &FieldMeta) -> FieldVm {
+        let kind = self.tp.kind();
         let local = self.tp.params.get(&path);
+        let help = field_help_id(kind.as_str(), &path);
+        // One that is set where it must not be shows, to be mended.
+        let wrong = local.is_some() && self.tp.tool_list().is_some() && is_of_one_tool(&path);
+        let shown = visible(kind, &path, |p| self.effective(p)) || wrong;
+        FieldVm {
+            visible: shown && !matches!(m.kind, FieldKind::Tables(_)),
+            ..self.field_of(path, m, local, &help)
+        }
+    }
+
+    /// A field with the value `local`, or its default; without messages.
+    fn field_of(&self, path: String, m: &FieldMeta, local: Option<&PValue>, help: &str) -> FieldVm {
         let missing = self.must_be_given(&path);
         let default = || const_value(m).filter(|_| !missing);
         let value = match local.cloned().or_else(default) {
@@ -425,7 +460,6 @@ impl Cx<'_> {
                 _ => String::new(),
             },
         };
-        let kind = self.tp.kind();
         let widget = self.widget(&path, m, local);
         let unit = match &widget {
             Widget::Number { unit } | Widget::Height { unit, .. } | Widget::Points { unit } => {
@@ -435,7 +469,7 @@ impl Cx<'_> {
         };
         FieldVm {
             label: field_label(m),
-            help: help_text(&field_help_id(kind.as_str(), &path), unit),
+            help: help_text(help, unit),
             widget,
             value,
             set: local.is_some(),
@@ -444,12 +478,8 @@ impl Cx<'_> {
             } else {
                 self.default_text(m)
             },
-            visible: visible(kind, &path, |p| self.effective(p)),
-            diagnostics: diags
-                .iter()
-                .filter(|d| d.field.as_deref() == Some(path.as_str()))
-                .map(DiagVm::of)
-                .collect(),
+            visible: true,
+            diagnostics: Vec::new(),
             path,
         }
     }
@@ -478,12 +508,7 @@ impl InspectorVm {
                         unit,
                         on_sheet,
                     };
-                    InspectorVm::Toolpath(toolpath_vm(
-                        &cx,
-                        &s.tools,
-                        &setup.name,
-                        s.diagnostics(id),
-                    ))
+                    InspectorVm::Toolpath(toolpath_vm(&cx, s, &setup.name))
                 }
                 None => empty(),
             },
@@ -513,7 +538,10 @@ impl InspectorVm {
     }
 }
 
-fn toolpath_vm(cx: &Cx, tools: &ToolStore, setup: &str, diags: &[Diagnostic]) -> ToolpathVm {
+fn toolpath_vm(cx: &Cx, s: &Snapshot, setup: &str) -> ToolpathVm {
+    let all = s.diagnostics(&cx.tp.id);
+    let list = ToolListVm::new(cx, s, parts(s, &cx.tp.id, None), all);
+    let diags = &tools::others(cx.tp, all);
     let leaves = Params::leaf_fields(cx.tp.kind());
     let tabs = Group::ALL
         .into_iter()
@@ -522,13 +550,21 @@ fn toolpath_vm(cx: &Cx, tools: &ToolStore, setup: &str, diags: &[Diagnostic]) ->
             let fields: Vec<FieldVm> = leaves
                 .iter()
                 .filter(|(p, _)| p.starts_with(&prefix))
-                .map(|(p, m)| cx.field(p.clone(), m, diags))
+                .map(|(p, m)| FieldVm {
+                    diagnostics: (diags.iter())
+                        .filter(|d| d.field.as_ref() == Some(p))
+                        .map(|d| DiagVm::of_tool(d, s))
+                        .collect(),
+                    ..cx.field(p.clone(), m)
+                })
                 .collect();
+            let own = list.as_ref().filter(|_| g == Group::ToolParams);
             let errors = fields
                 .iter()
                 .flat_map(|f| f.diagnostics.iter())
                 .filter(|d| d.error)
-                .count();
+                .count()
+                + own.map_or(0, ToolListVm::errors);
             TabVm {
                 group: g,
                 label: tr(&format!("group-{}", g.key())),
@@ -542,17 +578,18 @@ fn toolpath_vm(cx: &Cx, tools: &ToolStore, setup: &str, diags: &[Diagnostic]) ->
         .iter()
         .filter(|d| d.field.as_deref() != Some("tool"))
         .filter(|d| d.field.as_deref().is_none_or(|f| !paths.contains(&f)))
-        .map(DiagVm::of)
+        .map(|d| DiagVm::of_tool(d, s))
         .collect();
-    let tool = cx.tool.map_or_else(
-        || data(&cx.tp.tool),
-        |t| data(if t.name.is_empty() { &t.id } else { &t.name }),
+    let tool = (list.as_ref()).map_or_else(
+        || tool_name(s, &cx.tp.tool),
+        |l| tools::tools_text(l.entries.len()),
     );
     ToolpathVm {
         id: cx.tp.id.clone(),
         title: data(&cx.tp.name),
         subtitle: format!("{} · {setup} · {tool}", cx.tp.kind().as_str()),
-        tool: tool_choice(cx, tools, diags),
+        tool: tool_choice(cx, &s.tools, &cx.tp.tool, diags),
+        tools: list,
         tabs,
         general,
     }
@@ -585,7 +622,8 @@ pub(crate) fn tool_label(library: &str, t: &Tool, unit: DisplayUnit) -> String {
     )
 }
 
-fn tool_choice(cx: &Cx, tools: &ToolStore, diags: &[Diagnostic]) -> ToolChoiceVm {
+/// The picker of a tool that has `value`.
+fn tool_choice(cx: &Cx, tools: &ToolStore, value: &str, diags: &[Diagnostic]) -> ToolChoiceVm {
     let mut options = Vec::new();
     if cx.tp.kind() == ToolpathTypeId::ManualNc {
         options.push((String::new(), tr("inspector-none")));
@@ -603,7 +641,7 @@ fn tool_choice(cx: &Cx, tools: &ToolStore, diags: &[Diagnostic]) -> ToolChoiceVm
             ));
         }
     }
-    let value = cx.tp.tool.clone();
+    let value = value.to_owned();
     if !options.iter().any(|(v, _)| *v == value) {
         options.insert(0, (value.clone(), data(&value)));
     }
@@ -638,29 +676,41 @@ pub fn number_edit(
 ) -> Result<Edit, String> {
     let (_, tp) = snap.project.toolpath(toolpath).ok_or("no toolpath")?;
     let m = Params::meta(tp.kind(), path).ok_or("no field")?;
-    let tool = snap.tools.get(&tp.tool);
-    let text = text.trim();
-    let value = if text.is_empty() {
-        None
-    } else {
-        let unit = EntryUnit::of(m.kind, snap.project.units);
-        let v = evaluate(text, unit, tool).map_err(|e| {
-            tr_args(
-                "inspector-invalid-entry",
-                &[("text", &format!("{text} ({e})"))],
-            )
-        })?;
-        Some(PValue::Num(if m.kind == FieldKind::Count {
-            Num::int(v.round() as i64)
-        } else {
-            Num::float(v)
-        }))
-    };
     Ok(Edit::SetParam {
         toolpath: toolpath.to_owned(),
         path: path.to_owned(),
-        value,
+        value: number_value(snap, m, &tp.tool, text)?,
     })
+}
+
+/// The value typed into a number field `m` of a toolpath with this tool;
+/// `None` for an empty box.
+///
+/// # Errors
+///
+/// A message for display under the field.
+pub fn number_value(
+    snap: &Snapshot,
+    m: &FieldMeta,
+    tool: &str,
+    text: &str,
+) -> Result<Option<PValue>, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let unit = EntryUnit::of(m.kind, snap.project.units);
+    let v = evaluate(text, unit, snap.tools.get(tool)).map_err(|e| {
+        tr_args(
+            "inspector-invalid-entry",
+            &[("text", &format!("{text} ({e})"))],
+        )
+    })?;
+    Ok(Some(PValue::Num(if m.kind == FieldKind::Count {
+        Num::int(v.round() as i64)
+    } else {
+        Num::float(v)
+    })))
 }
 
 fn points_text(ps: &[[Num; 3]], unit: DisplayUnit) -> String {

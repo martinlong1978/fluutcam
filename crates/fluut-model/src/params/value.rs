@@ -179,6 +179,22 @@ impl ParamMap {
         self.entries.iter().map(|(k, v)| (*k, v))
     }
 
+    /// The same values with `key` set or cleared. `fields` are those of the
+    /// list this is an entry of ([`FieldMeta::item_fields`]).
+    ///
+    /// # Errors
+    ///
+    /// No field has this key.
+    pub fn with(
+        mut self,
+        fields: &[FieldMeta],
+        key: &str,
+        value: Option<PValue>,
+    ) -> Result<ParamMap, String> {
+        self.put(fields.iter(), key, value)?;
+        Ok(self)
+    }
+
     /// Sets or clears `key`, keeping field order. `fields` lists the fields
     /// this map may hold.
     pub(crate) fn put<'a>(
