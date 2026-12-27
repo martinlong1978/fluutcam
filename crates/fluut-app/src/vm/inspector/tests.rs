@@ -322,7 +322,9 @@ fn every_field_kind_of_every_type_has_an_editor() {
                 on_sheet: false,
             };
             let w = cx.field(path.clone(), m, &[]).widget;
-            assert!(w != Widget::ReadOnly, "{t:?} {path}");
+            // The list of tools has none until the window can edit it (#144).
+            let read_only = path == "passes.tools";
+            assert_eq!(w == Widget::ReadOnly, read_only, "{t:?} {path}");
         }
     }
 }

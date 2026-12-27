@@ -984,9 +984,7 @@ impl V<'_, '_> {
             self.e(
                 "param.pocket_2d.wall_pass.offset",
                 "passes.wall_pass",
-                "with the offset pattern the outermost pass is the one along the wall: use the \
-                 raster pattern, or give a wall allowance"
-                    .into(),
+                "the offset pattern cuts along the wall: use `raster` or give an allowance".into(),
             );
         }
         if !matches!(self.tool.shape, ToolShape::Flat | ToolShape::Bull) {
