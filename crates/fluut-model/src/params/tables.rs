@@ -387,6 +387,18 @@ pub(crate) const CONTOUR_2D: &[FieldMeta] = &[
     ORDER,
 ];
 
+// ── A list of tools (D19 §4.2) ───────────────────────────────────────
+
+/// One tool of a list, with what it has in place of its preset.
+const TOOL_ENTRY: &[FieldMeta] = &[
+    f("tool", Passes, Text, NoDefault, R, false),
+    f("spindle_rpm", Passes, Speed, FromTool("rpm"), P, true),
+    f("feed", Passes, Feed, FromTool("feed"), P, true),
+    f("step_down", Passes, Length, FromTool("step_down"), R, true),
+    f("stepover", Passes, Length, FromTool("stepover"), R, true),
+];
+const TOOL_LIST: FieldMeta = f("tools", Passes, Tables(TOOL_ENTRY), NoDefault, R, false);
+
 // ── pocket_2d (§4) ───────────────────────────────────────────────────
 
 pub(crate) const POCKET_2D: &[FieldMeta] = &[
@@ -406,6 +418,7 @@ pub(crate) const POCKET_2D: &[FieldMeta] = &[
     MACHINING_TOLERANCE,
     MAX_SEGMENT_LENGTH,
     OUTPUT_ARCS,
+    TOOL_LIST,
     f(
         "pattern",
         Passes,
@@ -434,8 +447,25 @@ pub(crate) const POCKET_2D: &[FieldMeta] = &[
     ),
     f("pass_angle_deg", Passes, Angle, num(0.0), R, true),
     PASS_LAYOUT,
+    f(
+        "pocket_order",
+        Passes,
+        Enum(&["selection", "shortest"]),
+        text("selection"),
+        R,
+        false,
+    ),
     STOCK_TO_LEAVE,
     STOCK_TO_LEAVE_AXIAL,
+    f("wall_allowance", Passes, Length, num(0.0), R, true),
+    f(
+        "wall_pass",
+        Passes,
+        Enum(&["first", "last", "none"]),
+        Computed("as pattern and offset_order give it"),
+        R,
+        false,
+    ),
     RETRACT,
     SAFETY_DISTANCE,
     TRANSITIONS,

@@ -374,6 +374,7 @@ fn unit(kind: FieldKind) -> String {
         FieldKind::Point => "point `[x, y, z]` in mm".into(),
         FieldKind::Points => "list of points in mm".into(),
         FieldKind::Table(_) => "group of settings (below)".into(),
+        FieldKind::Tables(_) => "list; each item has the settings below".into(),
     }
 }
 
@@ -402,6 +403,9 @@ fn flatten(group_fields: &[&'static FieldMeta]) -> Vec<(String, &'static FieldMe
         out.push((f.key.to_owned(), *f));
         for s in f.sub_fields() {
             out.push((format!("{}.{}", f.key, s.key), s));
+        }
+        for s in f.item_fields() {
+            out.push((format!("{}[].{}", f.key, s.key), s));
         }
     }
     out

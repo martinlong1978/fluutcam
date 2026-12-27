@@ -208,6 +208,10 @@ pub(crate) fn check_ids(p: &Project) -> R<()> {
     if let Some(id) = named.into_iter().find(|id| id.contains('/')) {
         return err(format!("id `{id}` may not have a `/` in it"));
     }
+    // `t5~2` is the second part of the toolpath `t5` (D19 §4.2).
+    if let Some(id) = p.ids().find(|id| id.contains(PART)) {
+        return err(format!("id `{id}` may not have a `{PART}` in it"));
+    }
     super::artwork::check_places(p)
 }
 

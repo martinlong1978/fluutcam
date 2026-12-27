@@ -348,6 +348,7 @@ fn fits(meta: &FieldMeta, v: &PValue) -> bool {
         (FieldKind::Points, PValue::Points(_)) => true,
         // Sub-fields were checked when the table was read.
         (FieldKind::Table(_), PValue::Table(_)) => true,
+        (FieldKind::Tables(_), PValue::Tables(_)) => true,
         _ => false,
     }
 }

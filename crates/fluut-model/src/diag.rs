@@ -2,7 +2,8 @@
 
 //! Diagnostics with stable codes (D15 §1.7).
 
-use crate::project::Project;
+use crate::params::PValue;
+use crate::project::{Project, part_of, plan_id};
 use std::fmt;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -77,12 +78,26 @@ impl Diagnostic {
     pub fn place(&self, project: &Project) -> Option<String> {
         let id = self.toolpath.as_deref()?;
         let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
-        Some(match project.toolpath(id) {
-            Some((s, t)) => format!(
-                "Setup \"{}\", toolpath \"{}\"",
-                name(&s.name, &s.id),
-                name(&t.name, &t.id)
-            ),
+        Some(match project.toolpath(plan_id(id)) {
+            Some((s, t)) => {
+                // The tool of a part of a list (D19 §4.2), by its id: the
+                // project does not have its name.
+                let n = part_of(id).and_then(|(_, n)| n.checked_sub(1));
+                let entry = n.and_then(|n| t.tool_list()?.get(n)?.get("tool"));
+                let tool = match entry {
+                    Some(PValue::Enum(r)) => r.rsplit_once('#').map_or(r.as_str(), |x| x.1),
+                    _ => "",
+                };
+                let tool = match tool {
+                    "" => String::new(),
+                    t => format!(", tool \"{t}\""),
+                };
+                format!(
+                    "Setup \"{}\", toolpath \"{}\"{tool}",
+                    name(&s.name, &s.id),
+                    name(&t.name, &t.id)
+                )
+            }
             None => id.to_owned(),
         })
     }
@@ -135,5 +150,28 @@ mod tests {
         );
         let w = Diagnostic::warning("param.x", "no");
         assert_eq!(w.named(&p), "warning param.x: no");
+    }
+
+    /// A message on a part of a toolpath with a list of tools is one of that
+    /// toolpath, with the tool of the part (D19 §4.2).
+    #[test]
+    fn a_part_is_named_by_its_toolpath_and_its_tool() {
+        let mut p = Project::new("P", "fluut/generic-3axis-router@1");
+        let mut s = Setup::new("s1", "Top");
+        let mut t = Toolpath::new("t1", "Pocket", ToolpathTypeId::Pocket2d, "");
+        let list = "x = [{ tool = \"shop#a\" }, { tool = \"shop/bits#b 3\" }]";
+        let list: toml::Table = list.parse().unwrap();
+        t.params.set_toml("passes.tools", list.get("x")).unwrap();
+        s.toolpaths.push(t);
+        p.setups.push(s.into());
+        let place = |id: &str| Diagnostic::error("x", "no").on(id).place(&p).unwrap();
+        assert_eq!(
+            place("t1~2"),
+            "Setup \"Top\", toolpath \"Pocket\", tool \"b 3\""
+        );
+        assert_eq!(place("t1"), "Setup \"Top\", toolpath \"Pocket\"");
+        // A part that is gone since.
+        assert_eq!(place("t1~3"), "Setup \"Top\", toolpath \"Pocket\"");
+        assert_eq!(place("t2~1"), "t2~1");
     }
 }

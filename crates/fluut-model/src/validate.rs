@@ -7,11 +7,11 @@
 //! `param.` code.
 
 use crate::diag::Diagnostic;
-use crate::params::{PValue, Params, ToolpathTypeId};
-use crate::project::{SetupKind, Toolpath};
+use crate::params::{Group, PValue, Params, ToolpathTypeId};
+use crate::project::{SetupKind, TOOL_LIST, Toolpath};
 use crate::resolve::{
-    Compensation, LeadKind, RampKind, ResolvedHeights, ResolvedParams, Side, TabMode,
-    control_lead_min, resolve,
+    Compensation, LeadKind, Pattern, RampKind, ResolvedHeights, ResolvedParams, Side, TabMode,
+    WallPass, control_lead_min, resolve,
 };
 use crate::sheet;
 use crate::tools::{Tool, ToolShape};
@@ -88,8 +88,62 @@ impl<'a> ValidateCx<'a> {
     }
 }
 
-/// Validates one toolpath. The diagnostics carry the toolpath id.
+/// The settings of a toolpath that belong to one tool. With a list, each
+/// tool has its own from its preset or its entry.
+fn of_one_tool(p: &Params) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut of = |g: Group, keys: &[&str]| {
+        let set = p.group(g).iter().filter(|(k, _)| keys.contains(k));
+        out.extend(set.map(|(k, _)| format!("{}.{k}", g.key())));
+    };
+    of(Group::ToolParams, &["spindle_rpm", "feed"]);
+    of(Group::Passes, &["stepover", "step_down"]);
+    out
+}
+
+/// What is wrong with the list of tools of `tp` as a whole. Without an error
+/// it can be divided into a toolpath for each tool (D19 §4.2), which are
+/// validated one by one. Empty for a toolpath without a list.
+pub fn tool_list(tp: &Toolpath) -> Vec<Diagnostic> {
+    let Some(list) = tp.tool_list() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if list.is_empty() {
+        let d = Diagnostic::error("param.tools.empty", "the list of tools is empty");
+        out.push(d.at(TOOL_LIST));
+    }
+    if !tp.tool.is_empty() {
+        out.push(
+            Diagnostic::error(
+                "param.tools.single",
+                "the toolpath has a tool and a list of tools: keep one of them",
+            )
+            .at("tool"),
+        );
+    }
+    for field in of_one_tool(&tp.params) {
+        out.push(
+            Diagnostic::error(
+                "param.tools.value",
+                format!(
+                    "`{field}` is for one tool, and the toolpath has a list of tools: take it \
+                     out, and set it for each tool in the list"
+                ),
+            )
+            .at(&field),
+        );
+    }
+    tag(out, tp)
+}
+
+/// Validates one toolpath. The diagnostics carry the toolpath id. Of one
+/// with a list of tools, only the list ([`tool_list`]): the rest is
+/// validated in its parts.
 pub fn validate(tp: &Toolpath, cx: &ValidateCx) -> Vec<Diagnostic> {
+    if tp.tool_list().is_some() {
+        return tool_list(tp);
+    }
     let mut out = Vec::new();
     if tp.kind() == ToolpathTypeId::ManualNc {
         manual_nc(tp, &mut out);
@@ -915,6 +969,26 @@ impl V<'_, '_> {
         };
         self.required("passes.stepover", p.stepover);
         self.required("passes.step_down", p.step_down);
+        let (wa, r) = (p.wall_allowance, self.tool.radius());
+        if !(0.0..=r).contains(&wa) {
+            self.e(
+                "param.pocket_2d.wall_allowance.range",
+                "passes.wall_allowance",
+                format!(
+                    "wall allowance {wa} must be from 0 to the radius of the tool, {r}: the pass \
+                     along the wall does not take more"
+                ),
+            );
+        }
+        if p.wall_pass == Some(WallPass::None) && p.pattern == Pattern::Offset && wa == 0.0 {
+            self.e(
+                "param.pocket_2d.wall_pass.offset",
+                "passes.wall_pass",
+                "with the offset pattern the outermost pass is the one along the wall: use the \
+                 raster pattern, or give a wall allowance"
+                    .into(),
+            );
+        }
         if !matches!(self.tool.shape, ToolShape::Flat | ToolShape::Bull) {
             self.w(
                 "param.pocket_2d.tool_shape",

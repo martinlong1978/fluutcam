@@ -86,6 +86,9 @@ pub enum FieldKind {
     Points,
     /// Inline table with its own fields.
     Table(&'static [FieldMeta]),
+    /// Array of inline tables with these fields: a list of tools (D19 §4.2).
+    /// It is one value: its fields have no paths of their own.
+    Tables(&'static [FieldMeta]),
 }
 
 /// A constant default.
@@ -144,6 +147,14 @@ impl FieldMeta {
     pub fn sub_fields(&self) -> &'static [FieldMeta] {
         match self.kind {
             FieldKind::Table(f) => f,
+            _ => &[],
+        }
+    }
+
+    /// The fields of each item of a list.
+    pub fn item_fields(&self) -> &'static [FieldMeta] {
+        match self.kind {
+            FieldKind::Tables(f) => f,
             _ => &[],
         }
     }
