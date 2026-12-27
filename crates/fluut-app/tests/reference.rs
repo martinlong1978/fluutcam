@@ -64,7 +64,13 @@ fn through_jobs(project: &str, post: &str, golden: &str) {
 /// A copy of the reference project on a Grbl router: the generic router
 /// with one file with pauses, which Grbl can write (#80, #95).
 fn on_grbl(project: &str) -> PathBuf {
-    let d = out_dir(&format!("grbl-{project}"));
+    on_grbl_in(&format!("grbl-{project}"), project)
+}
+
+/// [`on_grbl`] in the folder `dir`, for a test that changes the project: the
+/// tests run at the same time.
+fn on_grbl_in(dir: &str, project: &str) -> PathBuf {
+    let d = out_dir(dir);
     let from = cli(&format!("projects/{project}"));
     std::fs::create_dir_all(d.join("tools")).unwrap();
     std::fs::create_dir_all(d.join("machines")).unwrap();
@@ -185,7 +191,7 @@ fn post_calculates_what_is_stale() {
 /// the session gives without it, also after it has calculated.
 #[test]
 fn a_pocket_with_two_tools_posts_like_the_session() {
-    let file = on_grbl("block");
+    let file = on_grbl_in("block-two-tools", "block");
     let text = std::fs::read_to_string(&file).unwrap().replace('\r', "");
     let tool = "  tool = \"shop#flat-6\"\n";
     let steps = "    stepover             = 2.4\n    step_down            = 4.0\n";
