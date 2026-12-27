@@ -462,7 +462,7 @@ pub(crate) const POCKET_2D: &[FieldMeta] = &[
         "wall_pass",
         Passes,
         Enum(&["first", "last", "none"]),
-        Computed("as pattern and offset_order give it"),
+        Computed("the pattern and the offset order; `last` with a wall allowance"),
         R,
         false,
     ),

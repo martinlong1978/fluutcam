@@ -41,7 +41,7 @@ pub use manual_nc::{ManualNc, manual_nc};
 pub use optimised_load_2d::OptimisedLoad2d;
 pub use optimised_load_3d::OptimisedLoad3d;
 pub use parallel::Parallel;
-pub use pocket_2d::Pocket2d;
+pub use pocket_2d::{Pocket2d, Reach, pocket_left};
 pub use pocket_3d::Pocket3d;
 pub use rotary::{RotaryAlongX, RotaryAroundA, RotaryRough, RotarySpiral};
 pub use scallop::Scallop;
