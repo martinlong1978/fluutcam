@@ -2160,7 +2160,10 @@ impl Session {
                     // Last, on the path as it will be kept.
                     .and_then(|g| within_sheet(g, t, tool, rs));
                 match g {
-                    Ok(g) => {
+                    Ok(mut g) => {
+                        if let Some(part) = divided.part(&t.id) {
+                            part.told(&input, &mut g.diagnostics);
+                        }
                         self.calculated += 1;
                         if feeds_stock && let Some(st) = stock.as_mut() {
                             update_stock(st, &g.result, t, tool, rs);

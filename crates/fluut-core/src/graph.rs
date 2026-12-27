@@ -183,8 +183,8 @@ impl Graph {
                 let mut text = format!("{setup_hash}\n{}", toolpath_r_text(t, tool, m));
                 // What the calculation of a part says of the whole plan.
                 if let Some(part) = d.part(&t.id) {
-                    let (left, last) = (part.says_left, part.is_last());
-                    text.push_str(&format!("part = {left} {last}\n"));
+                    text.push_str(&part.text());
+                    text.push('\n');
                 }
                 let mut deps = vec![setup.clone()];
                 // All that the calculation gets of the artwork.

@@ -14,6 +14,8 @@
 //!
 //! [`parts`] is the only place that knows how a type is divided.
 
+use fluut_cam::StrategyInput;
+use fluut_cam::strategy::{Reach, pocket_left};
 use fluut_model::params::{Num, PValue, ParamMap, ToolpathTypeId};
 use fluut_model::project::{PART, Project, TOOL_LIST, Toolpath, plan_id};
 use fluut_model::tools::{Tool, ToolStore};
@@ -31,15 +33,32 @@ pub struct Part {
     pub number: usize,
     /// How many parts the plan has.
     pub of: usize,
-    /// It says what no tool of the plan reaches.
-    pub says_left: bool,
+    /// How near each tool of the plan comes to the walls. Only the last part
+    /// of a pocket has it: its calculation says what no tool reaches.
+    pub reach: Vec<Reach>,
     /// What is not as usual about the plan here.
     pub notes: Vec<Diagnostic>,
 }
 
 impl Part {
-    pub fn is_last(&self) -> bool {
-        self.number == self.of
+    /// What the result of the part has from the rest of the plan, for its
+    /// hash.
+    pub(crate) fn text(&self) -> String {
+        format!("part {} of {} {:?}", self.number, self.of, self.reach)
+    }
+
+    /// The messages of the part's calculation as those of the plan: what one
+    /// tool does not do is no news when another one does it.
+    pub(crate) fn told(&self, input: &StrategyInput, diags: &mut Vec<Diagnostic>) {
+        diags.retain(|d| match d.code.as_str() {
+            // `cam.pocket_2d.left` says it for all the tools together.
+            "cam.pocket_2d.region.unreachable" => false,
+            "cam.pocket_2d.wall_left" => self.number == self.of,
+            _ => true,
+        });
+        if !self.reach.is_empty() {
+            diags.extend(pocket_left(input, &self.reach));
+        }
     }
 }
 
@@ -118,13 +137,15 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
         // No other type has a list.
         _ => return Vec::new(),
     };
-    // The smallest tool gets into most places; the last one of these, since
-    // the others are done by then.
-    let least = (sizes.iter().enumerate())
-        .filter_map(|(i, d)| Some((i, (*d)?)))
-        .reduce(|a, b| if b.1 <= a.1 { b } else { a })
-        .map(|(i, _)| i);
     let of = made.len();
+    let reach: Vec<Reach> = (made.iter().zip(list).zip(&sizes))
+        .filter_map(|((tp, _), d)| {
+            Some(Reach {
+                radius: 0.5 * (*d)?,
+                leave: leave(tp),
+            })
+        })
+        .collect();
     let part = |(i, tp): (usize, Toolpath)| {
         let mut notes = Vec::new();
         if let (Some(Some(d)), Some(before)) = (sizes.get(i), i.checked_sub(1))
@@ -145,12 +166,31 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
             plan: t.id.clone(),
             number: i + 1,
             of,
-            says_left: Some(i) == least,
+            reach: if i + 1 == of {
+                reach.clone()
+            } else {
+                Vec::new()
+            },
             notes,
         };
         (tp, p)
     };
     made.into_iter().enumerate().map(part).collect()
+}
+
+/// What the pocket `t` leaves on its walls, mm.
+fn leave(t: &Toolpath) -> f64 {
+    let num = |path: &str| t.params.get(path).and_then(PValue::num).unwrap_or(0.0);
+    let stock = num("passes.stock_to_leave");
+    if no_wall_pass(t) {
+        stock + num("passes.wall_allowance")
+    } else {
+        stock
+    }
+}
+
+fn no_wall_pass(t: &Toolpath) -> bool {
+    t.params.get("passes.wall_pass") == Some(&PValue::Enum("none".into()))
 }
 
 fn tool_of(entry: &ParamMap) -> &str {
@@ -203,7 +243,7 @@ fn pocket(t: &Toolpath, list: &[ParamMap], tools: &ToolStore) -> Vec<Toolpath> {
     let stock = num("passes.stock_to_leave").unwrap_or(0.0);
     let floor = num("passes.stock_to_leave_axial").unwrap_or(stock);
     let allowance = num("passes.wall_allowance").unwrap_or(0.0);
-    let never = t.params.get("passes.wall_pass") == Some(&PValue::Enum("none".into()));
+    let never = no_wall_pass(t);
     let one = |(i, e): (usize, &ParamMap)| {
         let mut tp = with_tool(t, e, i + 1, tools);
         if i > 0 {

@@ -78,11 +78,17 @@ impl Diagnostic {
     pub fn place(&self, project: &Project) -> Option<String> {
         let id = self.toolpath.as_deref()?;
         let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
-        Some(match project.toolpath(plan_id(id)) {
-            Some((s, t)) => {
+        // A project divided into the parts has the id itself, and in its
+        // name that of the tool.
+        let found = project.toolpath(id).map(|x| (x, true));
+        let found = found.or_else(|| Some((project.toolpath(plan_id(id))?, false)));
+        Some(match found {
+            Some(((s, t), whole)) => {
                 // The tool of a part of a list (D19 §4.2), by its id: the
                 // project does not have its name.
-                let n = part_of(id).and_then(|(_, n)| n.checked_sub(1));
+                let n = part_of(id)
+                    .filter(|_| !whole)
+                    .and_then(|(_, n)| n.checked_sub(1));
                 let entry = n.and_then(|n| t.tool_list()?.get(n)?.get("tool"));
                 let tool = match entry {
                     Some(PValue::Enum(r)) => r.rsplit_once('#').map_or(r.as_str(), |x| x.1),
