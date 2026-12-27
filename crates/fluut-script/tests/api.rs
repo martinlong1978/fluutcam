@@ -709,3 +709,41 @@ print(p.artwork.len);
     ];
     assert_eq!(text.lines().collect::<Vec<_>>(), want);
 }
+
+#[test]
+fn a_pocket_gets_a_list_of_tools() {
+    let src = r#"
+let t = fluut.project.setups[0].toolpaths[0];
+t.tool = "";
+t.passes = #{
+    tools: [
+        #{ tool: "fluut/starter#flat-12" },
+        #{ tool: "shop#flat-6", stepover: "1mm", feed: 900 },
+    ],
+};
+if t.passes.tools.len != 2 || t.passes.tools[1].stepover != 1.0 { throw "list " + t.passes.tools; }
+if t.state != "not_calculated" { throw t.state; }
+if t.result_summary != () { throw "early"; }
+let r = t.calculate();
+if r.toolpath != "t1" || r.state != "calculated" { throw "report " + r; }
+if r.parts.len != 2 || r.parts[1].toolpath != "t1~2" { throw "parts " + r.parts; }
+let sum = r.parts[0].cut_length + r.parts[1].cut_length;
+if (sum - r.cut_length).abs() > 0.000001 { throw "length"; }
+if t.state != "done" { throw t.state; }
+if (t.result_summary.cut_length - sum).abs() > 0.000001 { throw "summary"; }
+let left = t.diagnostics.filter(|d| d.code == "cam.pocket_2d.left");
+if left.len != 1 { throw "left " + t.diagnostics; }
+t.passes.tools = [#{ tool: "fluut/starter#flat-12" }, #{ tool: "shop#flat-6", feed: 900 }];
+// The first tool is as it was; the second has another stepover.
+if t.state != "stale" { throw t.state; }
+"#;
+    let (s, _, perm) = open("block", "tool_list");
+    let c = Arc::new(Console::new());
+    let o = run(src, Some(s), opts(perm, Default::default()), c);
+    o.result.unwrap();
+    let s = o.session.unwrap();
+    let text = write(&s.project);
+    let want =
+        "tools = [{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\", feed = 900";
+    assert!(text.contains(want), "{text}");
+}

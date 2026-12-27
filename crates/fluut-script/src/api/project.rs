@@ -379,7 +379,10 @@ impl ProjectH {
                 Ok(x) => x,
                 // With the names of the Setup and the toolpath (#115).
                 Err(d) => {
-                    let e: Vec<String> = d.iter().map(|d| d.named(&s.project)).collect();
+                    let e: Vec<String> = {
+                        let divided = s.divided();
+                        d.iter().map(|d| d.named(divided.project())).collect()
+                    };
                     return fail(format!("post failed: {}", e.join("; ")));
                 }
             };

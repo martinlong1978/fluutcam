@@ -5,7 +5,7 @@
 use super::setup::SetupH;
 use super::{Calc, Res, Rt, State, diag_array, fail};
 use crate::value::{inline, param_toml, to_dynamic};
-use fluut_core::{JobReport, JobState, NodeId, Targets};
+use fluut_core::{JobReport, JobState, NodeId, Session, Targets};
 use fluut_model::edit::Edit;
 use fluut_model::params::Group;
 use fluut_model::project::{Project, Setup, Toolpath, write};
@@ -93,6 +93,46 @@ pub(crate) fn run_calc(rt: &Rt, g: &mut State, targets: &Targets) -> Res<Array> 
         .collect())
 }
 
+/// The ids that toolpath `id` of the project is calculated as: more than one
+/// for a toolpath with several tools (D19 §4.2).
+fn parts(s: &Session, id: &str) -> Vec<String> {
+    let divided = s.divided();
+    let parts = divided.parts_of(id);
+    parts.iter().map(|t| t.id.clone()).collect()
+}
+
+/// The report about toolpath `id` from those of its `parts`, which are in it
+/// one by one when there is more than one tool.
+fn whole_report(id: &str, parts: &[Map]) -> Option<Map> {
+    if let [one] = parts
+        && one.get("toolpath").is_some_and(|t| t.to_string() == id)
+    {
+        return Some(one.clone());
+    }
+    let first = parts.first()?;
+    let state = |m: &Map| m.get("state").map_or(String::new(), ToString::to_string);
+    // The worst of them.
+    let worst = ["failed", "broken", "cancelled", "disabled", "calculated"]
+        .into_iter()
+        .find(|w| parts.iter().any(|m| state(m) == *w));
+    let mut out = Map::new();
+    out.insert("toolpath".into(), id.to_owned().into());
+    let same = state(first);
+    out.insert("state".into(), worst.map_or(same, str::to_owned).into());
+    let all = parts.iter().filter_map(|m| m.get("diagnostics"));
+    let all = all.filter_map(|d| d.clone().into_array().ok()).flatten();
+    out.insert("diagnostics".into(), all.collect::<Array>().into());
+    for k in ["cut_length", "rapid_length"] {
+        let each = parts.iter().map(|m| m.get(k)?.as_float().ok());
+        if let Some(sum) = each.sum::<Option<FLOAT>>() {
+            out.insert(k.into(), sum.into());
+        }
+    }
+    let parts: Array = parts.iter().map(|m| Dynamic::from_map(m.clone())).collect();
+    out.insert("parts".into(), parts.into());
+    Some(out)
+}
+
 impl ToolpathH {
     pub(crate) fn new(rt: Rt, generation: u64, id: &str) -> ToolpathH {
         ToolpathH {
@@ -159,33 +199,45 @@ impl ToolpathH {
     fn state(&mut self) -> Res<String> {
         self.with(|g, _, t| {
             let s = g.session()?;
-            if s.result(&t.id).is_some() {
-                return Ok("done".into());
-            }
-            let hash = s
-                .graph()
-                .hash(&NodeId::Result(t.id.clone()))
-                .unwrap_or_default()
-                .to_owned();
-            Ok(match g.calc.get(&t.id) {
-                Some(c) if c.failed && c.hash == hash => "error",
-                Some(c) if !c.failed => "stale",
-                _ => "not_calculated",
-            }
-            .into())
+            let graph = s.graph();
+            let parts = parts(s, &t.id);
+            let of = |id: &String| {
+                if g.session().is_ok_and(|s| s.result(id).is_some()) {
+                    return "done";
+                }
+                let hash = graph.hash(&NodeId::Result(id.clone())).unwrap_or_default();
+                match g.calc.get(id) {
+                    Some(c) if c.failed && c.hash == hash => "error",
+                    Some(c) if !c.failed => "stale",
+                    _ => "not_calculated",
+                }
+            };
+            // Of several tools the state that asks for the most.
+            let all: Vec<&str> = parts.iter().map(of).collect();
+            let worst = ["error", "not_calculated", "stale"];
+            let worst = worst.into_iter().find(|w| all.contains(w));
+            Ok(worst.unwrap_or("done").into())
         })
     }
 
     fn summary(&mut self) -> Res<Dynamic> {
         self.with(|g, _, t| {
-            let Some(r) = g.session()?.result(&t.id) else {
+            let s = g.session()?;
+            let results: Option<Vec<_>> = parts(s, &t.id).iter().map(|id| s.result(id)).collect();
+            let Some(results) = results.filter(|r| !r.is_empty()) else {
                 return Ok(Dynamic::UNIT);
             };
-            let st = r.stats();
-            let b = st.bounds;
+            let mut b = results[0].stats().bounds;
+            let (mut cut, mut rapid) = (0.0, 0.0);
+            for r in &results {
+                let st = r.stats();
+                b = b.union(&st.bounds);
+                cut += st.cut_length;
+                rapid += st.rapid_length;
+            }
             let mut m = Map::new();
-            m.insert("cut_length".into(), (st.cut_length as FLOAT).into());
-            m.insert("rapid_length".into(), (st.rapid_length as FLOAT).into());
+            m.insert("cut_length".into(), (cut as FLOAT).into());
+            m.insert("rapid_length".into(), (rapid as FLOAT).into());
             let v = |x: f64, y: f64, z: f64| -> Dynamic {
                 Dynamic::from_array(vec![x.into(), y.into(), z.into()])
             };
@@ -314,8 +366,20 @@ pub(super) fn register(e: &mut Engine) {
         let rt = h.rt.clone();
         let mut g = h.rt.at(h.generation)?;
         let r = run_calc(&rt, &mut g, &Targets::Toolpaths(vec![id.clone()]))?;
-        match r.into_iter().next() {
-            Some(m) => Ok(m.cast::<Map>()),
+        // There can be reports about the toolpaths before it, whose stock it
+        // needs.
+        let parts = parts(g.session()?, &id);
+        let mine = |m: &Map| {
+            let of = m.get("toolpath").map(ToString::to_string);
+            of.is_some_and(|t| parts.contains(&t))
+        };
+        let r: Vec<Map> = r
+            .into_iter()
+            .map(Dynamic::cast::<Map>)
+            .filter(mine)
+            .collect();
+        match whole_report(&id, &r) {
+            Some(m) => Ok(m),
             None => fail(format!("toolpath `{id}` is no longer in the project")),
         }
     });
@@ -324,10 +388,13 @@ pub(super) fn register(e: &mut Engine) {
     e.register_get("diagnostics", |h: &mut ToolpathH| -> Res<Array> {
         let id = h.id.clone();
         let g = h.rt.at(h.generation)?;
-        Ok(g.calc
-            .get(&id)
-            .map(|c| diag_array(&c.diagnostics))
-            .unwrap_or_default())
+        let mut out = Array::new();
+        for id in parts(g.session()?, &id) {
+            if let Some(c) = g.calc.get(&id) {
+                out.extend(diag_array(&c.diagnostics));
+            }
+        }
+        Ok(out)
     });
     e.register_fn("remove", |h: &mut ToolpathH| -> Res<()> {
         let id = h.id.clone();
