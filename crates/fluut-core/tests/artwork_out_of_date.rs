@@ -782,6 +782,49 @@ fn what_stays_current_is_what_a_new_session_calculates() {
     }
 }
 
+/// The last part also says what no tool of the list reaches. In a pocket with
+/// corners and with no wall allowance that is all that changes for a part when
+/// it is no longer the last one, or becomes it.
+#[test]
+fn what_a_list_leaves_is_said_by_the_part_that_is_last_now() {
+    let left = |s: &mut Session| -> Vec<String> {
+        let all = all_work(s);
+        let says = |x: &&(&String, &(_, Vec<Diagnostic>))| {
+            let told = &x.1.1;
+            told.iter().any(|d| d.code == "cam.pocket_2d.left")
+        };
+        all.iter()
+            .collect::<Vec<_>>()
+            .iter()
+            .filter(says)
+            .map(|x| x.0.clone())
+            .collect()
+    };
+    let changes: [(&str, &str, Change); 3] = [
+        ("an entry more", "t9~4", |s, _| {
+            list(s, ["shop#big", "shop#flat", "shop#small", "shop#tiny"])
+        }),
+        ("an entry less", "t9~2", |s, _| {
+            list(s, ["shop#big", "shop#flat"])
+        }),
+        ("a smaller last tool", "t9~3", |s, _| {
+            list(s, ["shop#big", "shop#flat", "shop#tiny"])
+        }),
+    ];
+    for (what, last, change) in changes {
+        let (mut s, d) = project("last");
+        pocket(&mut s, "geometry.drive_curves", "[{ artwork = \"a3\" }]");
+        // Not 0: parts that are not the last one do not have the setting.
+        let none = Edit::set_toolpath_field("t9", "passes.wall_allowance", None);
+        s.apply(none).unwrap();
+        assert_eq!(left(&mut s), ["t9~3"]);
+        change(&mut s, &d);
+        assert_true(&mut s, &d, what);
+        assert_eq!(left(&mut s), [last], "{what}");
+        s.close();
+    }
+}
+
 /// Knuth's generator: the same cases on every machine.
 struct Rng(u64);
 

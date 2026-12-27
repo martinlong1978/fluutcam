@@ -41,10 +41,14 @@ pub struct Part {
 }
 
 impl Part {
+    fn is_last(&self) -> bool {
+        self.number == self.of
+    }
+
     /// What the result of the part has from the rest of the plan, for its
-    /// hash.
+    /// hash: all that [`Part::told`] looks at.
     pub(crate) fn text(&self) -> String {
-        format!("part {} of {} {:?}", self.number, self.of, self.reach)
+        format!("last = {} {:?}", self.is_last(), self.reach)
     }
 
     /// The messages of the part's calculation as those of the plan: what one
@@ -53,7 +57,7 @@ impl Part {
         diags.retain(|d| match d.code.as_str() {
             // `cam.pocket_2d.left` says it for all the tools together.
             "cam.pocket_2d.region.unreachable" => false,
-            "cam.pocket_2d.wall_left" => self.number == self.of,
+            "cam.pocket_2d.wall_left" => self.is_last(),
             _ => true,
         });
         if !self.reach.is_empty() {
