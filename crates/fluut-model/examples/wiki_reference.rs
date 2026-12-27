@@ -543,7 +543,8 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
         for (path, f) in flatten(&fields) {
             let key = format!("{}.{}", g.key(), path);
             // A type can have its own name for a setting.
-            let own = format!("param-{}-{}-label", t.as_str(), key.replace('.', "-"));
+            let id = key.replace("[]", "").replace('.', "-");
+            let own = format!("param-{}-{id}-label", t.as_str());
             let label = cat.get(&own).or_else(|| cat.get(&f.label_id()));
             let label = label.cloned().unwrap_or_else(|| words(f.key));
             let help_key = key.replace("[]", "");

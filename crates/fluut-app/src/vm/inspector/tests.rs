@@ -448,7 +448,7 @@ fn a_list_of_tools_shows_each_with_its_values() {
     assert_eq!(two.tool.value, "shop#flat-6");
     assert_eq!(one.tool.value, "fluut/starter#flat-12");
     let named: Vec<&str> = two.values.iter().map(|f| &*f.label).collect();
-    assert_eq!(named, ["Spindle speed", "Feed", "Step down", "Stepover"]);
+    assert_eq!(named, ["Spindle speed", "Cut feed", "Step down", "Stepover"]);
     assert_eq!(two.values[3].path, "passes.tools.1.stepover");
     // A typed value, and the preset that it has the place of.
     assert_eq!((&*two.values[3].value, two.values[3].set), ("1.5", true));

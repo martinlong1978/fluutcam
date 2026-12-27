@@ -23,3 +23,4 @@ param-wall_allowance-label = Wall allowance
 param-wall_pass-label = Pass along the wall
 # The name that one toolpath type gives a setting.
 param-pocket_2d-heights-top-label = Start depth
+param-pocket_2d-passes-tools-feed-label = Cut feed

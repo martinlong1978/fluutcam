@@ -22,7 +22,7 @@ pub(super) fn link(
     text: egui::RichText,
     places: &[[f64; 3]],
 ) -> egui::Response {
-    let r = ui.add(egui::Link::new(text));
+    let r = ui.add(egui::Link::new(text.underline()));
     if r.clicked() {
         let shown = state.place.as_ref();
         let now = shown.and_then(|p| places.iter().position(|q| q == p));

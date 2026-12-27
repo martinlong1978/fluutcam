@@ -100,6 +100,11 @@ impl ToolListVm {
                 .filter(|f| f.key != "tool")
                 .map(|f| FieldVm {
                     diagnostics: here(f.key),
+                    label: field_label_of(
+                        cx.tp.kind().as_str(),
+                        &format!("{TOOL_LIST}.{}", f.key),
+                        f,
+                    ),
                     ..own.field_of(
                         format!("{TOOL_LIST}.{i}.{}", f.key),
                         f,
