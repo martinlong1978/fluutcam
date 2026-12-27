@@ -22,8 +22,8 @@ use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
 use crate::vm::artwork::edit::why_not_centre;
 use fluut_core::artwork::users;
-use fluut_model::ToolpathTypeId;
-use fluut_model::project::SetupKind;
+use fluut_model::project::{SetupKind, TOOL_LIST, Toolpath};
+use fluut_model::{Params, ToolpathTypeId};
 
 /// A workflow stage: one ribbon tab (D13 §2).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
@@ -200,6 +200,11 @@ pub enum Command {
     Duplicate,
     /// Turn the selected toolpath off, or on again.
     ToggleEnabled,
+    /// One more tool for the selected toolpath, which makes a list of its one
+    /// tool (#144).
+    AddTool,
+    /// Back from a list of tools to the first of them.
+    OneTool,
     /// Remove the selected Setup or toolpath.
     Delete,
     /// Open the Machines window at the machine of the selected Setup.
@@ -354,6 +359,8 @@ impl Command {
             Command::MoveDown,
             Command::Duplicate,
             Command::ToggleEnabled,
+            Command::AddTool,
+            Command::OneTool,
             Command::Delete,
             Command::EditMachine,
             Command::UpdateLinked,
@@ -414,7 +421,7 @@ impl Command {
                 &[T::Setup, T::Toolpath, T::Artwork]
             }
             Command::Duplicate | Command::ConfirmPicks => &[T::Setup, T::Toolpath],
-            Command::ToggleEnabled => &[T::Toolpath],
+            Command::ToggleEnabled | Command::AddTool | Command::OneTool => &[T::Toolpath],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
                 &[T::Setup, T::Face, T::Edge, T::Artwork, T::Background]
             }
@@ -540,6 +547,8 @@ impl Command {
             Command::MoveDown => "selection.move_down",
             Command::Duplicate => "selection.duplicate",
             Command::ToggleEnabled => "toolpath.toggle_enabled",
+            Command::AddTool => "toolpath.add_tool",
+            Command::OneTool => "toolpath.one_tool",
             Command::Delete => "selection.delete",
             Command::EditMachine => "setup.edit_machine",
             Command::UpdateLinked => "model.update_linked",
@@ -622,6 +631,8 @@ impl Command {
             Command::MoveDown => "ribbon-move-down",
             Command::Duplicate => "ribbon-duplicate",
             Command::ToggleEnabled => "ribbon-disable",
+            Command::AddTool => "ribbon-add-tool",
+            Command::OneTool => "ribbon-one-tool",
             Command::Delete => "ribbon-delete",
             Command::EditMachine => "ribbon-edit-machine",
             Command::UpdateLinked => "ribbon-update-linked",
@@ -724,6 +735,8 @@ impl Command {
             Command::MoveDown => "move-down",
             Command::Duplicate => "duplicate",
             Command::ToggleEnabled => "toggle-enabled",
+            Command::AddTool => "add-tool",
+            Command::OneTool => "one-tool",
             Command::Delete => "delete",
             Command::EditMachine => "edit-machine",
             Command::UpdateLinked => "reload-model",
@@ -811,6 +824,8 @@ impl Command {
                 | Command::StepBack
                 | Command::StepForward
                 | Command::MachineAxes
+                | Command::AddTool
+                | Command::OneTool
                 | Command::ShowStock
                 | Command::Timeline
                 | Command::Grid
@@ -910,6 +925,33 @@ pub struct CommandVm {
     pub menu: Option<Vec<MenuItemVm>>,
 }
 
+/// How the selected toolpath has its tools (#144).
+#[derive(Copy, Clone, PartialEq, Debug)]
+enum ToolsOf {
+    /// Its type works with one tool.
+    OnlyOne,
+    /// It has none yet.
+    None,
+    /// It has one, and can have more.
+    One,
+    /// It has a list.
+    List,
+}
+
+impl ToolsOf {
+    fn new(t: &Toolpath) -> ToolsOf {
+        if Params::meta(t.kind(), TOOL_LIST).is_none() {
+            ToolsOf::OnlyOne
+        } else if t.tool_list().is_some() {
+            ToolsOf::List
+        } else if t.tool.is_empty() {
+            ToolsOf::None
+        } else {
+            ToolsOf::One
+        }
+    }
+}
+
 /// What an entry of a command's menu does.
 #[derive(Clone, PartialEq, Debug)]
 pub enum MenuAction {
@@ -985,6 +1027,8 @@ pub struct RibbonVm {
     pub selection: Selection,
     /// The selected toolpath is on; `None` when none is selected.
     pub toolpath_on: Option<bool>,
+    /// The tools of the selected toolpath; `None` when none is selected.
+    tools: Option<ToolsOf>,
     /// Where the selected row stands in its list (index, length).
     place: Option<(usize, usize)>,
     can_move_up: bool,
@@ -1145,6 +1189,7 @@ impl RibbonVm {
             parents: Vec::new(),
             selection: cx.selection.clone(),
             toolpath_on: None,
+            tools: None,
             place: None,
             can_move_up: false,
             can_move_down: false,
@@ -1217,7 +1262,9 @@ impl RibbonVm {
                 vm.not_centred = why_not_centre(s, &st.id, &vm.artwork);
             }
             if let Selection::Toolpath(id) = cx.selection {
-                vm.toolpath_on = s.project.toolpath(id).map(|(_, t)| t.is_enabled());
+                let t = s.project.toolpath(id).map(|(_, t)| t);
+                vm.toolpath_on = t.map(Toolpath::is_enabled);
+                vm.tools = t.map(ToolsOf::new);
             }
             if let Some(st) = setup.as_deref().and_then(|id| s.project.setup(id)) {
                 vm.setup_name = Some(crate::text::data(&st.name));
@@ -1313,7 +1360,9 @@ impl RibbonVm {
                     GroupId::Templates,
                     vec![C::NewFromTemplate, C::SaveAsTemplate],
                 ));
-                g.push((GroupId::Selected, Self::selected_group()));
+                let mut selected = Self::selected_group();
+                selected.extend([C::AddTool, C::OneTool]);
+                g.push((GroupId::Selected, selected));
                 g
             }
             Stage::Simulate => {
@@ -1486,6 +1535,8 @@ impl RibbonVm {
             Command::FlatView => Some("ribbon-flat-view-tooltip"),
             Command::Grid => Some("ribbon-grid-tooltip"),
             Command::Snap => Some("ribbon-snap-tooltip"),
+            Command::AddTool => Some("ribbon-add-tool-tooltip"),
+            Command::OneTool => Some("ribbon-one-tool-tooltip"),
             _ => None,
         };
         if let Some(id) = more {
@@ -1546,7 +1597,14 @@ impl RibbonVm {
             {
                 Some("why-no-row")
             }
-            Command::ToggleEnabled if !toolpath => Some("why-no-toolpath"),
+            Command::ToggleEnabled | Command::AddTool | Command::OneTool if !toolpath => {
+                Some("why-no-toolpath")
+            }
+            Command::AddTool if self.tools == Some(ToolsOf::None) => Some("why-no-tool"),
+            Command::AddTool | Command::OneTool if self.tools == Some(ToolsOf::OnlyOne) => {
+                Some("why-type-of-one-tool")
+            }
+            Command::OneTool => Some("why-one-tool"),
             Command::MoveUp if self.place.is_some_and(|(i, _)| i == 0) => Some("why-first"),
             Command::MoveDown if self.place.is_some_and(|(i, n)| i + 1 >= n) => Some("why-last"),
             Command::MoveUp | Command::MoveDown if !self.busy => Some("why-move-based-on"),
@@ -1607,6 +1665,8 @@ impl RibbonVm {
                 | Command::MoveDown
                 | Command::Delete
                 | Command::ToggleEnabled
+                | Command::AddTool
+                | Command::OneTool
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
@@ -1731,6 +1791,8 @@ impl RibbonVm {
             Target::Toolpath => &[
                 C::CalculateSelected,
                 C::Simulate,
+                C::AddTool,
+                C::OneTool,
                 C::Duplicate,
                 C::NewFromTemplate,
                 C::SaveAsTemplate,
@@ -1817,6 +1879,7 @@ impl RibbonVm {
             ],
             Target::Toolpath => vec![
                 vec![C::CalculateSelected, C::Simulate],
+                vec![C::AddTool, C::OneTool],
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
                 vec![C::Rename, C::Duplicate, C::ToggleEnabled],
                 vec![C::MoveUp, C::MoveDown],
@@ -1889,7 +1952,9 @@ impl RibbonVm {
     /// **Machine axes** only for a rotary Setup, whose toolpaths have two
     /// drawings (#44), and **Place artwork** and
     /// **Select all artwork** and what changes the 2D view only for a Sheet;
-    /// every other command always, greyed out when it cannot run.
+    /// **Add tool** and **Use one tool** only for a toolpath of a type that
+    /// can have several; every other command always, greyed out when it cannot
+    /// run.
     ///
     /// A toolpath type only for the Setups that can hold it, as the
     /// galleries show them.
@@ -1902,6 +1967,8 @@ impl RibbonVm {
             | Command::Grid
             | Command::Snap => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
+            // Only some types can have several tools.
+            Command::AddTool | Command::OneTool => self.tools != Some(ToolsOf::OnlyOne),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
                 Category::ALL
                     .into_iter()
@@ -1970,6 +2037,10 @@ impl RibbonVm {
             Command::MoveDown => self.open && self.can_move_down,
             Command::Delete => self.open && self.can_delete,
             Command::ToggleEnabled => self.open && self.toolpath_on.is_some(),
+            Command::AddTool => {
+                self.open && matches!(self.tools, Some(ToolsOf::One | ToolsOf::List))
+            }
+            Command::OneTool => self.open && self.tools == Some(ToolsOf::List),
             Command::Duplicate => ready && self.is_row(),
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,

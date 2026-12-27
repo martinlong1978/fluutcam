@@ -37,6 +37,7 @@ mod templates;
 mod timeline;
 mod tool_import;
 mod tool_libs;
+mod tools;
 mod triad;
 mod updates;
 mod view_cube;
@@ -100,6 +101,9 @@ pub struct UiState {
     pub entries: BTreeMap<String, String>,
     /// Why the last entry was refused: `(field path, message)`.
     pub entry_error: Option<(String, String)>,
+    /// What a toolpath lost when it got a list of tools: its id, and the
+    /// names of the feeds.
+    pub tools_note: Option<(String, String)>,
     /// Date and time for the post header; tests pin it.
     pub clock: fn() -> (String, String),
     /// Simulation playhead.
@@ -213,6 +217,7 @@ impl Default for UiState {
             inspector_tab: 3,
             entries: BTreeMap::new(),
             entry_error: None,
+            tools_note: None,
             clock: crate::session::now_utc,
             playback: Playback::default(),
             show_stock: true,

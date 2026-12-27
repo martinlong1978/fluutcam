@@ -21,7 +21,7 @@ use crate::vm::setup::{GroupVm, INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
 
-fn diag(ui: &mut egui::Ui, d: &DiagVm) {
+pub(super) fn diag(ui: &mut egui::Ui, d: &DiagVm) {
     let (sev, col) = if d.error {
         ("severity-error", brand::RED)
     } else {
@@ -143,6 +143,8 @@ pub(super) const GRID_SPACING: [f32; 2] = [12.0, 4.0];
 /// The widest a combo box gets; a narrow panel makes them narrower.
 const COMBO_MAX: f32 = 180.0;
 const COMBO_MIN: f32 = 100.0;
+/// The widest the dropdown of the tools gets.
+const TOOL_PICKER: f32 = 360.0;
 
 fn text_width(ui: &egui::Ui, text: impl Into<egui::WidgetText>) -> f32 {
     text.into()
@@ -218,6 +220,8 @@ pub(super) fn inspector_commands(
         .iter()
         .copied()
         .filter(|c| *c != Command::ConfirmPicks || !vm.unproven.is_empty())
+        // And one tool again only for a list.
+        .filter(|c| *c != Command::OneTool || vm.enabled(*c))
         .collect();
     super::ribbon::command_row(ui, &vm, &commands, (jobs, state, dialogs));
 }
@@ -564,7 +568,7 @@ fn setup_pick_button(
     }
 }
 
-fn entry_message(ui: &mut egui::Ui, state: &UiState, path: &str) {
+pub(super) fn entry_message(ui: &mut egui::Ui, state: &UiState, path: &str) {
     if let Some((at, msg)) = &state.entry_error
         && at == path
     {
@@ -574,7 +578,7 @@ fn entry_message(ui: &mut egui::Ui, state: &UiState, path: &str) {
 
 /// A text entry that shows `value`, or the text being typed, and returns
 /// the text once, on Enter or when focus leaves, if it changed.
-fn entry(
+pub(super) fn entry(
     ui: &mut egui::Ui,
     state: &mut UiState,
     key: &str,
@@ -656,11 +660,16 @@ fn toolpath(
     let Some(tab) = t.tabs.get(state.inspector_tab) else {
         return;
     };
-    if tab.group == Group::ToolParams {
+    let tools = tab.group == Group::ToolParams;
+    if tools && t.tools.is_none() {
         tool_row(ui, jobs, &t.id, &t.tool);
         ui.separator();
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
+        if let Some(list) = t.tools.as_ref().filter(|_| tools) {
+            super::tools::show(ui, (jobs, state, dialogs), &t.id, list, p);
+            ui.separator();
+        }
         egui::Grid::new(("fields", &t.id, tab.group.key()))
             .num_columns(2)
             .spacing([12.0, 4.0])
@@ -675,34 +684,50 @@ fn toolpath(
 
 /// The tool dropdown, with why the tool does not suit under it.
 fn tool_row(ui: &mut egui::Ui, jobs: &mut Jobs, tp: &str, v: &ToolChoiceVm) {
-    let shown = v
-        .options
-        .iter()
-        .find(|(r, _)| *r == v.value)
-        .map_or(v.value.as_str(), |(_, l)| l.as_str());
-    let mut chosen = None;
-    ui.horizontal(|ui| {
-        let label = ui.label(tr("inspector-tool"));
-        help::mark(ui, ("tool", tp), &v.help);
-        egui::ComboBox::from_id_salt(("tool", tp))
-            .selected_text(shown)
-            .width(260.0)
-            .show_ui(ui, |ui| {
-                for (r, l) in &v.options {
-                    if ui.selectable_label(*r == v.value, l).clicked() && *r != v.value {
-                        chosen = Some(r.clone());
-                    }
-                }
-            })
-            .response
-            .labelled_by(label.id);
-    });
+    let chosen = ui
+        .horizontal(|ui| {
+            let label = ui.label(tr("inspector-tool"));
+            help::mark(ui, ("tool", tp), &v.help);
+            tool_picker(ui, ("tool", tp), v, label.id)
+        })
+        .inner;
     if let Some(r) = chosen {
         jobs.edit(Edit::Model(tool_edit(tp, &r)));
     }
     for d in &v.diagnostics {
         diag(ui, d);
     }
+}
+
+/// The dropdown of the tools, and the reference of the one chosen in it.
+pub(super) fn tool_picker(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    v: &ToolChoiceVm,
+    label: egui::Id,
+) -> Option<String> {
+    let shown = v
+        .options
+        .iter()
+        .find(|(r, _)| *r == v.value)
+        .map_or(v.value.as_str(), |(_, l)| l.as_str());
+    let mut chosen = None;
+    // A long name is cut short, and its tooltip has all of it.
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .width(ui.available_width().min(TOOL_PICKER))
+        .truncate()
+        .show_ui(ui, |ui| {
+            for (r, l) in &v.options {
+                if ui.selectable_label(*r == v.value, l).clicked() && *r != v.value {
+                    chosen = Some(r.clone());
+                }
+            }
+        })
+        .response
+        .labelled_by(label)
+        .on_hover_text(shown);
+    chosen
 }
 
 fn field(

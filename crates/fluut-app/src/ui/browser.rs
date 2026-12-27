@@ -247,7 +247,7 @@ pub(super) fn eye(ui: &mut egui::Ui, e: &Eye, p: &Palette) -> bool {
 
 /// Status icon: a different shape per state, so colour is not the only
 /// signal (S 08 §8.9). Painted, since the UI font has no such glyphs.
-fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
+pub(super) fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     resp.on_hover_text(text);

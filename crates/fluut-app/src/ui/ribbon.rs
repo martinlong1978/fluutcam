@@ -17,12 +17,14 @@ use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
 use crate::vm::setup::sheet;
+use crate::vm::tool_list::ToolAct;
 use crate::vm::{bodies, section, tree};
 use eframe::egui::containers::menu;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, FontId, Layout, RichText, Sense, Stroke, Vec2,
 };
 use fluut_core::fluut_sim::Step;
+use fluut_model::Group;
 use fluut_model::project::{DisplayUnit, SetupKind};
 
 /// Height of a small button; three of them stack beside a large one.
@@ -748,6 +750,18 @@ pub(super) fn run(
         Command::ToggleEnabled => {
             if let (Selection::Toolpath(id), Some(on)) = (&vm.selection, vm.toolpath_on) {
                 jobs.edit(Edit::Model(tree::enable_edit(id, !on)));
+            }
+        }
+        // The list is on the Tool tab.
+        Command::AddTool | Command::OneTool => {
+            if let Selection::Toolpath(id) = &vm.selection {
+                let act = if c == Command::AddTool {
+                    ToolAct::Add
+                } else {
+                    ToolAct::One
+                };
+                super::tools::act(jobs, state, id, act);
+                state.inspector_tab = Group::ToolParams.index();
             }
         }
         Command::ConfirmPicks => {
