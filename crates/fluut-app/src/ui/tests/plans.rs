@@ -259,7 +259,7 @@ fn a_typed_plunge_feed_that_a_list_cannot_have_is_named() {
 fn left_in(h: &mut Harness<'static, State>, id: &str) -> Vec<[f64; 3]> {
     let s = snapshot(h);
     let d = s.diagnostics(id).iter().find(|d| d.message.contains(LEFT));
-    d.expect("the message").places.clone()
+    d.expect("the message").places.to_vec()
 }
 
 const LEFT: &str = "is left in 4 places";

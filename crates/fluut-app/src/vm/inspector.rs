@@ -74,7 +74,7 @@ pub struct DiagVm {
     pub code: String,
     pub text: String,
     /// Where it is, to go to.
-    pub places: Vec<[f64; 3]>,
+    pub places: Box<[[f64; 3]]>,
 }
 
 impl DiagVm {

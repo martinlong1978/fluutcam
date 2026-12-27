@@ -418,7 +418,7 @@ pub fn encode(hash: &str, r: &ToolpathResult, diags: &[Diagnostic]) -> Option<Ve
                 message: d.message.clone(),
                 toolpath: d.toolpath.clone(),
                 field: d.field.clone(),
-                places: d.places.clone(),
+                places: d.places.to_vec(),
             })
             .collect(),
     };
@@ -486,7 +486,7 @@ pub fn decode(bytes: &[u8], hash: &str) -> Option<Entry> {
             message: d.message,
             toolpath: d.toolpath,
             field: d.field,
-            places: d.places,
+            places: d.places.into(),
         })
         .collect();
     Some((result, diags))

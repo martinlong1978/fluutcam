@@ -26,7 +26,7 @@ pub struct Diagnostic {
     pub field: Option<String>,
     /// Where it is, in the work frame of the Setup, mm: for the window to
     /// show. The message names only the first few.
-    pub places: Vec<[f64; 3]>,
+    pub places: Box<[[f64; 3]]>,
 }
 
 impl Diagnostic {
@@ -37,7 +37,7 @@ impl Diagnostic {
             message: message.into(),
             toolpath: None,
             field: None,
-            places: Vec::new(),
+            places: Box::default(),
         }
     }
 
@@ -59,7 +59,7 @@ impl Diagnostic {
     }
 
     pub fn with_places(mut self, places: Vec<[f64; 3]>) -> Diagnostic {
-        self.places = places;
+        self.places = places.into();
         self
     }
 
