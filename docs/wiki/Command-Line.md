@@ -50,6 +50,13 @@ warning [Setup "Top", toolpath "Cut out"] cam.linking.ramp_fallback: the chosen 
 
 The time is `m:ss`, or `h:mm:ss` from an hour. The word after the name is `calculated`, `up to date`, `failed` or `disabled`. Exit status 1 if any toolpath failed.
 
+**A pocket with several tools** ([Toolpath with several tools](Add-a-Toolpath#a-pocket-with-several-tools)) has a line for each tool, because each tool is a toolpath of its own in the program. The id has a number after `~`, and the name has the tool:
+
+```
+t1~1 "Pocket, 12 mm flat end mill": calculated; cut 1313.4 mm, rapid 133.0 mm, time 0:33
+t1~2 "Pocket, 6 mm flat": calculated; cut 785.1 mm, rapid 304.5 mm, time 0:25
+```
+
 **Kept toolpaths.** When the project has the folder `name.fluut-cache` that the window keeps ([Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)), `calc`, `sim` and `post` take the toolpaths in it that are still up to date (`up to date` in the list) and add the ones they calculate. A project without that folder gets none: the command line does not start one of its own. These three commands only read the project, so they also work while a window has it open.
 
 A missing project file prints `error model.project.load: cannot read nothing.fluut: ...` and exits with 1.

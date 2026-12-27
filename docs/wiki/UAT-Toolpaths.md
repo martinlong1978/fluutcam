@@ -1297,3 +1297,63 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Remove the line from the picks, or set **Side** to `on` for a toolpath of its own.
 - **Expected:** Step 1: the error `param.contour_2d.side.closure` says that `auto` needs closed curves. Step 2: it calculates.
 - [ ] Pass
+
+### UAT-TP-170 A pocket with two tools
+
+- **Preconditions:** A copy of `block` in a work folder, FluutCAM closed. In `block.fluut`, in the toolpath "Pocket" (`t1`): take out the line `tool`, and in its `passes` the lines `stepover` and `step_down`. Write there `tools = [{ tool = "fluut/starter#flat-12" }, { tool = "shop#flat-6" }]`.
+- **Steps:**
+  1. Run `fluut calc block.fluut`.
+  2. Change the second entry to `{ tool = "shop#flat-6", step_down = 2.0 }` and run it again.
+- **Expected:** Step 1: "Pocket" has two lines, `t1~1` with the 12 mm tool and `t1~2` with the 6 mm tool, each with lengths and a time. One warning `cam.pocket_2d.left` names the 6 mm tool: about 7.7 mm² in 4 places, the corners of the pocket. Each line can have the warning `cam.linking.ramp_fallback`, but none has `cam.pocket_2d.region.unreachable`. Step 2: the line of `t1~1` is the same as before, and `t1~2` is longer.
+- [ ] Pass
+
+### UAT-TP-171 The wall allowance and the pass along the wall
+
+- **Preconditions:** The project of UAT-TP-170, step 1.
+- **Steps:**
+  1. Write `wall_allowance = 0.5` below `tools`. Post it (`fluut post block.fluut --post fluut/linuxcnc -o p.ngc`), and look at the program in a viewer or in the simulation of a copy.
+  2. Add `wall_pass = "first"` and post.
+  3. Change it to `wall_pass = "none"` and run `fluut calc`.
+  4. Take `wall_allowance` out and run `fluut calc`.
+- **Expected:** Step 1: the 12 mm tool stays 0.5 mm further off the walls and the island than in UAT-TP-170. The 6 mm tool goes once along the whole wall on each level, last. Step 2: that pass is first on each level. Step 3: the warning `cam.pocket_2d.wall_left` says that 0.7 mm stays on the wall (the allowance and the 0.2 mm of `stock_to_leave`), and `cam.pocket_2d.left` counts it: about 127 mm² in 2 places. Step 4: both lines say `failed`, with the error `param.pocket_2d.wall_pass.offset`. Exit status 1.
+- [ ] Pass
+
+### UAT-TP-172 Mistakes in a list of tools
+
+- **Preconditions:** The project of UAT-TP-170, step 1.
+- **Steps:** Make each change alone, and run `fluut calc block.fluut`.
+  1. Put the 6 mm tool first.
+  2. Write `tools = []`.
+  3. Write the line `tool = "shop#flat-6"` back above `[setup.toolpath.tool_params]`, with the list still there.
+  4. Write `stepover = 2.0` below `tools`.
+  5. Write `size = 3` in the first entry.
+  6. Change the id `t1` to `t1~1`.
+- **Expected:** Step 1: it calculates, with the warning `param.tools.order`. Steps 2 to 4: the errors `param.tools.empty`, `param.tools.single` and `param.tools.value`; "Pocket" is one line that says `failed`. Steps 5 and 6: the project does not open, and the message names the key or the id.
+- [ ] Pass
+
+### UAT-TP-173 A start depth below material
+
+- **Preconditions:** A copy of `block`.
+- **Steps:**
+  1. Give "Pocket" the **Top** height `stock_top` with the offset -3. Calculate all.
+  2. Add a **2D pocket** on the same floor before it, with the **Bottom** `stock_top` and the offset -3. Calculate all.
+- **Expected:** Step 1: "Pocket" has the warning `cam.pocket_2d.start_not_cleared` with Z -3. "Pocket floor raster" does not have it: the 0.2 mm that "Pocket" leaves on the wall is a layer to finish. Step 2: no such warning.
+- [ ] Pass
+
+### UAT-TP-174 The shortest order of pockets
+
+- **Preconditions:** A drawing with five equal squares in a row, drawn in the order 1, 5, 2, 4, 3.
+- **Steps:**
+  1. Add a **2D pocket** on the drawing, calculate, and look at the order of the squares.
+  2. Set **Order of pockets** to `shortest`. Calculate.
+  3. Set **Order** (linking) to `by_area`. Calculate.
+- **Expected:** Step 1: the order of the drawing. Step 2: from one end of the row to the other, and back again on the next level. Step 3: each square is finished before the next one in the row.
+- [ ] Pass
+
+### UAT-TP-175 A list of tools from a script
+
+- **Preconditions:** A copy of `block`.
+- **Steps:**
+  1. Write the lines of [Scripting, Toolpath](Scripting#toolpath) that set `t.tool` and `t.passes.tools` in a script, with `let t = fluut.project.setups[0].toolpaths[0]; t.passes = #{};` before them and the tools `fluut/starter#flat-12` and `shop#flat-6`. Add `print(t.calculate());` at the end, and run it on the project.
+- **Expected:** The report has `parts` with two entries, `t1~1` and `t1~2`, and their cutting lengths add up to that of the report.
+- [ ] Pass

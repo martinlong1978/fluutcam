@@ -60,6 +60,36 @@ Changing the tool changes the cutting data the toolpath takes by default (feeds,
 
 A template holds the type and the settings of a toolpath, without the faces and edges you picked. **New from template** (Setup and Toolpaths stages, the right-click menus and the inspector) lists the templates; choose one and click **Add toolpath** to add a new toolpath to the Setup you were working in. It takes the default tool of its type: change it in the inspector. **Save as template** saves the selected toolpath the same way. See [Templates](Templates).
 
+## A pocket with several tools
+
+A **2D pocket** can use a list of tools: a large one clears most of the pocket, and smaller ones cut what is left in corners and narrow places. In the program each tool is a toolpath of its own, with one tool change.
+
+The window cannot edit the list yet. Write it in the project file, with FluutCAM closed, or with a [script](Scripting#toolpath). Take the line `tool = …` of the toolpath out, and also `stepover`, `step_down`, the spindle speed and the feeds: they are different for each tool.
+
+```toml
+  [[setup.toolpath]]
+  id   = "t1"
+  name = "Pocket"
+  type = "pocket_2d"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-494.10" }]
+
+    [setup.toolpath.passes]
+    tools = [{ tool = "shop#flat-12" }, { tool = "shop#flat-3", stepover = 1.0 }]
+    wall_allowance = 0.2
+```
+
+- The tools cut in the order of the list. Put the largest first. Another order works, with a warning.
+- The speeds, feeds, stepover and step down of each tool come from its cutting data. `spindle_rpm`, `feed`, `step_down` and `stepover` in an entry replace them for that tool. No other setting can be different for each tool: the plunge feed always comes from the cutting data.
+- **Wall allowance** (`wall_allowance`): what all tools but the last leave on the wall. The last tool clears up to the allowance too, and then goes along the whole wall on each level. The allowance can be up to half the last tool.
+- **Pass along the wall** (`wall_pass`): `first`, `last` or `none`. These two settings work with one tool too.
+- **Order of pockets** (`pocket_order`): the order in which you picked them, or `shortest` for a short way between them.
+- The warning `cam.pocket_2d.left` says how much no tool of the list reaches, in how many places, and where the largest are.
+- To start below the top of the stock, give **Top** (heights) an offset. The warning `cam.pocket_2d.start_not_cleared` says when there is still material above. A layer on the walls of up to a tenth of the tool, as roughing leaves it, does not count.
+
+The whole list is one toolpath: switching it off, moving, copying or deleting it does that for all its tools.
+
 ## Change a setting
 
 Select the toolpath. The browser also lets you rename, duplicate, reorder, disable and delete it: see the [Interface tour](Interface-Tour). The inspector has five tabs: **Tool**, **Geometry**, **Heights**, **Passes** and **Linking**.

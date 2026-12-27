@@ -439,3 +439,10 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 - **Expected:** Steps 1 to 3 switch the stock off and on, and the ribbon button, the menu and the check box of the Simulation tab always agree. Step 4: the Simulate stage opens with the stock shown. Step 5: the button is greyed out, and its tooltip says to simulate the Setup first.
 - [ ] Pass
 
+### UAT-SIM-47 A pocket with two tools
+
+- **Preconditions:** The two projects of UAT-PST-128.
+- **Steps:**
+  1. Run `fluut sim` on both.
+- **Expected:** The line of the Setup has the same number of toolpaths, the same time and the same rest in both. No gouge and no holder collision in "Pocket".
+- [ ] Pass

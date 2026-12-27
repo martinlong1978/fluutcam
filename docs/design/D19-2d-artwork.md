@@ -389,6 +389,24 @@ wall_pass = "last"                   # first | last | none
 - After the last tool: the area that is left in corners is calculated as a region. If it is larger than the tolerance, a warning gives its size and marks the places.
 - `pass_angle_deg` takes any angle already. `stock_to_leave` may be negative already. #144 is smaller than its text.
 
+#### As built (#144)
+
+The plans of 4.2 and the settings above, without the window. Where the text was not precise:
+
+- **Where.** `fluut-core/src/plan.rs`. `Divided::new` puts the parts in the place of the plan, and the session takes every toolpath that it calculates, simulates, times or posts from there. `parts` in it is the only place that knows how a type is divided: an inlay or a V-carve with flat areas adds its own list of toolpaths, each of any type.
+- **Tool or list.** A toolpath has `tool` or `passes.tools`. Both together are the error `param.tools.single`. A spindle speed, a feed, a step down or a stepover of the toolpath beside a list is the error `param.tools.value`: it would not be clear for which tool it is. Plunge and ramp feeds come from the presets only.
+- **Ids.** `~` is refused in every id of a project file and in every edit, so the id of a part cannot be that of a toolpath. The id of a deleted plan is not used again while the cache has results of its parts.
+- **Errors.** A plan with an error in its list is not divided. It stays one toolpath, its validation always has the error, and nothing is posted.
+- **Names.** A part is called "Pocket, 3 mm flat": the name of the plan and of the tool. It is in the comments of the program and in messages.
+- **Out of date.** The hash of a part has whether it is the last one, and for that one how near each tool of the plan comes to the wall: its messages depend on that.
+- **Messages.** What one tool of a plan does not do is no message when another one does it. `cam.pocket_2d.region.unreachable` is not given for parts, and `cam.pocket_2d.wall_left` only for the last one. `cam.pocket_2d.start_not_cleared` stays on every part: a later tool can reach a place that the first one did not open.
+- **Wall.** All parts but the last have the allowance as more stock on the wall, not on the floor. The last one clears up to the allowance and then cuts it with a pass along the whole wall on each level, also where rest machining finds nothing to clear. So no pass along the wall is deeper than one step down. `first` puts that pass before the others on each level. `none` leaves the allowance on the wall, or with the raster pattern and no allowance the ridges between the lines, with a warning. The allowance cannot be more than the radius of the tool, so the passes always meet. All of it works with one tool too. Without an allowance the two settings change only the order of the passes that were there before.
+- **Order of pockets.** `linking.order` was there (by level or by area). `passes.pocket_order` is new: `selection`, as before, or `shortest`, with the search that Drill uses.
+- **Start depth.** `cam.pocket_2d.start_not_cleared` compares the stock left over above the top height with the area that the tool cuts, for every `pocket_2d`. A layer on the walls of up to a tenth of the tool does not count: roughing leaves it for the pass that finishes the wall.
+- **What is left.** For each floor: the area that is wanted, less what each tool reaches (the area made smaller by radius and allowance, then larger by the radius). A place counts where material stands more than twice the tolerance off the tools. So a corner that is as round as the tool, and the facets of a curve that is drawn within the tolerance, never count. Material that is gone already, by the stock left over, does not count. Neither does what the machining boundary keeps the tools from. The tools are taken as flat. If the regions fail, `cam.pocket_2d.left_unknown` says that it is not known. Only the last part of a plan has this message, for all tools of the plan. See section 12 for the measurement.
+- **Same tool twice.** Allowed. There is no tool change between two parts with the same tool.
+- **Not built.** The list in the inspector, the rows of the browser, the clips of the timeline, and the marks of the places in the view.
+
 ### 4.4 `contour_2d`
 
 - **Side by itself:** for a shape with holes, outer curves are cut outside and holes inside. A new value `side = "auto"` uses the nesting of `drive.rs` (`nest`). It is the default on a Sheet. The view shows the side of each curve.
@@ -662,8 +680,13 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 | `art.check.short` | N | {n} pieces are shorter than 0.01 mm. |
 | `cam.rule.empty` | E | No curve fits the rule of {toolpath}. |
 | `param.tools.empty` | E | The list of tools is empty. |
+| `param.tools.single` | E | The toolpath has a tool and a list of tools. |
+| `param.tools.value` | E | {setting} is for one tool, and the toolpath has a list. |
 | `param.tools.order` | W | Tool {n} is larger than the one before it. |
 | `cam.pocket_2d.left` | W | {area} is left in {n} places: the smallest tool does not reach. |
+| `cam.pocket_2d.left_unknown` | W | It is not known whether the smallest tool reaches everywhere. |
+| `cam.pocket_2d.wall_left` | W | There is no pass along the wall: {allowance} stays on it. |
+| `cam.pocket_2d.start_not_cleared` | W | No earlier toolpath cleared the material above the start depth. |
 | `cam.contour_2d.part_loose` | W | The part comes free. It has no tabs and no skin. |
 | `param.contour_2d.tabs.skin` | E | Use tabs or a skin, not both. |
 | `cam.engrave.start_not_cleared` | W | Material above the start depth is not cleared by an earlier toolpath. |
@@ -790,4 +813,5 @@ Asked and answered on 2026-12-24.
 ## 12. Challenges
 
 - **CH-29: hash by toolpath for artwork** (3.7). The Setup hash is a simple rule that cannot miss anything. The new rule is finer and can. Status: done in #137 (3.11). The table test came first.
-- Not verified, to be checked by the issue: the exact treatment of round tips in `engrave` (#146); the time and memory of a large `curves` artwork in the project file and the undo list (#141); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); whether the stock left in corners is exact enough for the message `cam.pocket_2d.left` (#144); font licences (question 4).
+- Not verified, to be checked by the issue: the exact treatment of round tips in `engrave` (#146); the time and memory of a large `curves` artwork in the project file and the undo list (#141); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); font licences (question 4).
+- Answered in #144: the stock left over is **not** exact enough for the size in the message `cam.pocket_2d.left`. Along every wall it keeps slivers of up to the tolerance, and their area adds up: in pockets with 40 mm between the walls and a tolerance of 0.01 mm it gave 1.5 to 2.7 mm² too much, 7 % at large corners and up to 82 % at small ones. The region worked out from the curves was at most 0.6 % off the size by hand, r²·(cot(θ/2) − (π − θ)/2) for a corner θ and a tool radius r, for corners from 35 to 145 degrees. So the message uses the region, and the stock left over only to drop places that are cut already.

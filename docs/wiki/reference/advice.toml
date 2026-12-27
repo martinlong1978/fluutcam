@@ -778,3 +778,43 @@ text = "Nothing to do, if the drawing hides these curves on purpose. To cut them
 [[advice]]
 match = "art.stroke.only"
 text = "The tool follows the middle of the line. To cut around the line, change it to a shape in the drawing program (often called \"stroke to path\" or \"outline stroke\")."
+
+[[advice]]
+match = "param.tools.empty"
+text = "Put at least one tool in the list, or take the list out and choose one tool for the toolpath."
+
+[[advice]]
+match = "param.tools.single"
+text = "A toolpath cuts with one tool or with a list of them. Clear **Tool**, or take the list out."
+
+[[advice]]
+match = "param.tools.value"
+text = "Spindle speed, feeds, step down and stepover are different for each tool. Clear the setting that the message names. Where the cutting data of a tool does not fit, give the value in the entry of that tool."
+
+[[advice]]
+match = "param.tools.order"
+text = "Each tool cuts what the ones before it left, so a tool that is larger finds little to cut. Put the largest tool first, unless you want this order."
+
+[[advice]]
+match = "param.pocket_2d.wall_allowance.range"
+text = "The pass along the wall takes the allowance away. An allowance of more than half the tool is too much for one pass. Give a smaller one."
+
+[[advice]]
+match = "param.pocket_2d.wall_pass.offset"
+text = "With the offset pattern the outermost pass goes along the wall, so there is nothing to leave out. Use the raster pattern, or give a wall allowance that stays on the wall."
+
+[[advice]]
+match = "cam.pocket_2d.left"
+text = "A round tool leaves material in a corner that is sharper than the tool, and in places that are narrower. Add a smaller tool at the end of the list, or leave it. The message gives the size and the largest places. It is worked out from the curves, for a flat tool."
+
+[[advice]]
+match = "cam.pocket_2d.left_unknown"
+text = "The corners of this shape could not be measured. The toolpath itself is good. Simulate the Setup, and look at the corners and the narrow places."
+
+[[advice]]
+match = "cam.pocket_2d.wall_left"
+text = "You chose no pass along the wall. Cut the wall with another toolpath, or set **Pass along the wall** to `last`."
+
+[[advice]]
+match = "cam.pocket_2d.start_not_cleared"
+text = "The pocket starts below the top of the stock, and there is still material above it. The tool goes through that material at the plunge feed, and may cut more at once than the step down. Raise the top height, or clear the material with an earlier toolpath."

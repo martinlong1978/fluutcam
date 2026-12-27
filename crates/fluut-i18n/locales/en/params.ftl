@@ -17,3 +17,7 @@ param-last_pass_direction-label = Last pass direction
 param-skin-label = Skin left at the bottom
 param-skin_cut_off-label = Last pass cuts the skin
 param-start_points-label = Start points
+param-tools-label = Tools
+param-pocket_order-label = Order of pockets
+param-wall_allowance-label = Wall allowance
+param-wall_pass-label = Pass along the wall

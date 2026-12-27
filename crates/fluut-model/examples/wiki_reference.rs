@@ -294,7 +294,8 @@ fn texts() -> Texts {
 
 /// The help texts of `help.ftl` by setting: `help-passes-step_down` is
 /// `passes.step_down`, `help-drill-geometry-drive_faces` is
-/// `drill.geometry.drive_faces` (keys have no dashes).
+/// `drill.geometry.drive_faces` (keys have no dashes). A setting of the
+/// items of a list has no `[]` in its key.
 fn help_texts(ftl: &str) -> BTreeMap<String, String> {
     ftl.lines()
         .filter(|l| !l.starts_with('#'))
@@ -543,10 +544,11 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
             let label_id = f.label_id();
             let label = cat.get(&label_id).cloned().unwrap_or_else(|| words(f.key));
             let key = format!("{}.{}", g.key(), path);
+            let help_key = key.replace("[]", "");
             let help = tx
                 .help
-                .get(&format!("{}.{}", t.as_str(), key))
-                .or_else(|| tx.help.get(&key))
+                .get(&format!("{}.{help_key}", t.as_str()))
+                .or_else(|| tx.help.get(&help_key))
                 .cloned();
             let note = d.note(t, g, &path);
             let meaning = match (help, note) {
@@ -986,7 +988,7 @@ fn pages() -> BTreeMap<String, String> {
                 if matches!(f.kind, FieldKind::Table(_)) {
                     continue;
                 }
-                let key = format!("{}.{}", g.key(), path);
+                let key = format!("{}.{}", g.key(), path).replace("[]", "");
                 if !tx.help.contains_key(&key)
                     && !tx.help.contains_key(&format!("{}.{key}", t.as_str()))
                 {
