@@ -78,7 +78,9 @@ impl PickFilter {
     /// The filter of field `path` of a toolpath of type `kind`.
     pub fn of(kind: ToolpathTypeId, path: &str) -> PickFilter {
         match path {
-            "geometry.drive_curves" | "geometry.boundary.curves" => PickFilter::Curves,
+            "geometry.drive_curves" | "geometry.boundary.curves" | "geometry.border.curves" => {
+                PickFilter::Curves
+            }
             "geometry.drive_faces"
                 if matches!(kind, ToolpathTypeId::Drill | ToolpathTypeId::Bore) =>
             {

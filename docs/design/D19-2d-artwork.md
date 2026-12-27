@@ -201,7 +201,7 @@ kerning = true
 - `glyph` holds each outline once. The positions are stored as well (not shown), so that text is laid out the same without the font, and with a later version of the program.
 - Outlines that overlap are united, so an accent on a letter does not stop a toolpath.
 - `hash` is the hash of the font file. If the computer has another version of the font, the kept outlines stay. The inspector offers **Use the new version**.
-- Single-line fonts give open curves. They are marked in the list of fonts, and `pocket_2d` and `engrave` say that they need closed curves.
+- Single-line fonts give open curves. They are marked in the list of fonts, and `pocket_2d` says that it needs closed curves. `engrave` cuts them as lines (4.5).
 
 #### Decided in #140
 
@@ -448,6 +448,26 @@ Depth of the tip at a point with clearance ρ, half angle α and tip radius Rt i
 - **Open curves** are cut at a typed depth or width, one line. `engrave` takes closed curves only today; this uses the code of `trace`.
 - **Tip.** Flat tips are exact now. How a round tip is treated was not verified; #146 must check it and either make it exact or refuse the tool.
 - The largest depth is checked against the sheet, `cut_through` and the height of the cone before calculation (`param.engrave.max_depth.cone` exists for the last).
+
+#### As built (#146)
+
+- **Where.** `fluut-cam/src/strategy/vcarve.rs` works out the shapes, the walls, the floor and what is left of it; `strategy/engrave.rs` makes the passes. `Walls` holds the slope, the tip and the limit, and an edge that need not be at the surface: the inlay (4.6) can drive the plug by the same functions.
+- **Parts.** An `engrave` with `flat_tools` is divided in `fluut-core/src/plan.rs`: one `pocket_2d` for each clearing tool, then the `engrave` itself with `rest_from = "previous"`. A clearing part has the curves, the border and the heights of the V-carving, `max_depth` as its floor, and d·tan α as stock to leave on the wall. So its G-code is that of a pocket made by hand. It gets the settings that both types have in common (tolerance, arcs, linking, coolant). The feeds, the step down and the stepover of the V tool are not used for it.
+- **Walls above the floor.** The wall slopes outward from the floor up, and the side of an end mill is straight. So the distance d·tan α + r that is right at the floor is more than enough at every level above it.
+- **What the V tool clears.** Without a clearing tool: the whole floor. After clearing tools: what the stock left over still has on the floor, for the V tool also in corners and in places that no end mill fits in. `clear_flat = false` turns that off. Only then is there `cam.engrave.flat_area`, with places. It is allowed together with `flat_tools`.
+- **Ridges.** Between two straight passes a ridge is (stepover − 2·Rt) / (2·tan α) high; the 4.5 formula is that of a pointed tool. The inspector shows this number under the stepover. Where passes turn a corner, a ridge is up to (stepover − Rt) / tan α high. The default stepover, 1.7·Rt + 0.2 mm·tan α, keeps the straight ones below 0.1 mm. A stepover wider than the V at the full depth is an error, because strips would stay at their full height.
+- **One floor.** All tools go to `top − max_depth`. No tool has an allowance on the floor.
+- **Levels.** A pass that has its full depth on one level is not cut again on the next ones.
+- **Border.** The curves of a border must be closed and go round every shape; otherwise it is an error. A distance is an offset of the shapes, so borders of letters that are close to each other run together. Raised shapes need one surface, so shapes with different heights inside one border are an error.
+- **Lines.** With `lines = "open"`, the default, a closed curve is a shape and an open one a line. `lines = "all"` makes every curve a line: letters of a single-line font can be closed, like an O. The depth or the width must be typed. Without one of them an open curve is the error that it was before. A line with a gap of at most 2 % of its length gets the warning `cam.engrave.nearly_closed`: it is probably an outline that is not closed.
+- **Start depth.** The warning compares the stock left over above the start depth, slab by slab, with the area that the cone needs there: it is wider higher up. Each part says it for its own tool.
+- **Tip.** The depth is exact for a sharp and for a flat tip. A tool with a corner radius b is refused, with the flat tip that has the same walls in the message: 2·b·(1 − sin α)/cos α. The round tip lies inside the flat one of that size, so the walls are right and only the foot of a wall keeps a little material.
+- **Depth limits.** Known before the calculation: the sheet and `cut_through`, and the cone (errors), and the flutes (a warning). In the other Setups a path below the stock is the warning `cam.engrave.below_stock`.
+- **Out of date.** The clearing parts depend on every setting of the V-carving that changes its path, and on the shape of the V tool. That is more than needed: a new stepover of the V tool makes them out of date too.
+- **Corner sharpening** is on for new toolpaths. Without it the corners of a flat area are as round as the V tool is wide at that depth.
+- **Rest machining of `pocket_2d`.** Stock that is left on the wall by choice is no longer counted as something that a smaller tool has to cut.
+- **Editor.** The list is under the picker of the V tool, with the actions of 4.2. **Add tool** proposes an end mill first, then the next smaller one. The last tool can be taken out too: the V tool then works alone.
+- **Measured** on the G-code of 18 V-carvings (random shapes and letters, on a Sheet, 3-axis and indexed), with a tolerance of 0.01 mm: past the edge or the wall at most 0.0092 mm; below the floor 0.0000 mm; an end mill at least at its distance from the wall, less 0.0092 mm; the highest ridge 0.114 mm. For raised letters: 0.0002 mm past the wall.
 
 ### 4.6 V inlay
 
@@ -696,6 +716,10 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 | `cam.contour_2d.part_loose` | W | The part comes free. It has no tabs and no skin. |
 | `param.contour_2d.tabs.skin` | E | Use tabs or a skin, not both. |
 | `cam.engrave.start_not_cleared` | W | Material above the start depth is not cleared by an earlier toolpath. |
+| `cam.engrave.nearly_closed` | W | A curve is cut as a line, and it is nearly closed. Close the gap at {place}. |
+| `cam.engrave.border.outside` | E | The border does not go round every shape: about {places}. |
+| `param.engrave.tip_shape` | E | The tip of the tool is round. Use a flat tip of {d}. |
+| `param.engrave.max_depth.sheet` | E | The max depth goes {d} below the sheet. This Sheet allows {limit}. |
 | `inlay.half.missing` | W | The {half} of {name} is on no Sheet. |
 | `inlay.tool.cone` | E | {name} needs {d} of cone. The tool has {h}. |
 | `inlay.sheet.thin` | E | The {half} needs {d}. The sheet is {t}. |
@@ -819,5 +843,6 @@ Asked and answered on 2026-12-24.
 ## 12. Challenges
 
 - **CH-29: hash by toolpath for artwork** (3.7). The Setup hash is a simple rule that cannot miss anything. The new rule is finer and can. Status: done in #137 (3.11). The table test came first.
-- Not verified, to be checked by the issue: the exact treatment of round tips in `engrave` (#146); the time and memory of a large `curves` artwork in the project file and the undo list (#141); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); font licences (question 4).
+- Answered in #146: a round tip was **not** treated. The corner radius of a V tool was read from the library and then ignored, in the depth and in the hash. A tip with the radius b is wider than the pointed tool that was assumed by up to b·(1 − sin α)/cos α on each side, at every depth below the tip: 0.29 mm for b = 0.5 mm on a tool of 60 degrees. `engrave` and `chamfer_2d` now refuse such a tool (4.5).
+- Not verified, to be checked by the issue: the time and memory of a large `curves` artwork in the project file and the undo list (#141); font folders in the Flatpak sandbox and the crates that `fontdb` needs (#140); font licences (question 4).
 - Answered in #144: the stock left over is **not** exact enough for the size in the message `cam.pocket_2d.left`. Along every wall it keeps slivers of up to the tolerance, and their area adds up: in pockets with 40 mm between the walls and a tolerance of 0.01 mm it gave 1.5 to 2.7 mm² too much, 7 % at large corners and up to 82 % at small ones. The region worked out from the curves was at most 0.6 % off the size by hand, r²·(cot(θ/2) − (π − θ)/2) for a corner θ and a tool radius r, for corners from 35 to 145 degrees. So the message uses the region, and the stock left over only to drop places that are cut already.

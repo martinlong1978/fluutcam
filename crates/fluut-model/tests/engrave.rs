@@ -217,6 +217,10 @@ fn the_rules_of_the_flat_areas() {
     // The V tool leaves what is too narrow for the others.
     assert_eq!(of(&format!("{list}    clear_flat = false\n")), NONE);
     assert_eq!(of("    stepover = 0\n"), ["param.engrave.stepover.range"]);
+    // Passes so far apart leave strips between them that nothing cuts.
+    let wide = "    stepover = 5\n    max_depth = 2\n";
+    assert_eq!(of(wide), ["param.engrave.stepover.max"]);
+    assert_eq!(of(&format!("{wide}    clear_flat = false\n")), NONE);
     // An empty list is no list: the V tool clears.
     assert_eq!(of("    flat_tools = []\n"), NONE);
     let p = project("", "    flat_tools = []\n");

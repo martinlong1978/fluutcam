@@ -409,18 +409,26 @@ Follows curves at their own Z, or at depths set by the heights, with an optional
 ### 2.4 `engrave`
 
 V-carving: a V tool follows the medial axis of closed shapes; the depth follows the local width
-(D09 §2.6). Finishing type.
+(D09 §2.6). Flat areas, borders and lines: D19 §4.5. Finishing type.
 
 **Common fields used:** item keys; all of `tool_params`; `drive_curves` (closed chains; nested
-chains become holes, as `pocket_2d`); `clearance`, `retract`, `feed`, `top`;
+chains become holes, as `pocket_2d`; open chains are lines); `rest_from`, which says whether the
+V tool clears only what is left of the flat areas; `clearance`, `retract`, `feed`, `top`;
 `machining_tolerance`, `max_segment_length`, `output_arcs`; `retract`, `safety_distance`,
 `transitions`, `ramp`, `order`. **Not used:** `drive_faces`, `check_faces`, `excluded_faces`,
-`boundary`, `rest_from`, `heights.bottom` (depth is limited by `max_depth`), `pass_layout`,
+`boundary`, `heights.bottom` (depth is limited by `max_depth`), `pass_layout`,
 `stock_to_leave`, `stock_to_leave_axial`, `lead_in`, `lead_out` (branch ends start at depth 0).
 
 **Type defaults for common fields:** `heights.top = { ref = "stock_top" }`, `ramp.kind =
 "plunge"` (only allowed kind). `param.heights.order` checks clearance ≥ retract ≥ feed ≥ top
 only.
+
+#### Fields (`geometry`)
+
+| Key | Type | Range | Default | Expr | Depends on | Class |
+|---|---|---|---|---|---|---|
+| `border.curves` | Selection | closed curves round all the shapes | absent | — | — | G |
+| `border.distance` | Length | > 0 | absent | yes | — | R |
 
 #### Fields (`passes`)
 
@@ -428,15 +436,25 @@ only.
 |---|---|---|---|---|---|---|
 | `max_depth` | Length | (0, cone height] | cone height of the tool | yes | tool | R |
 | `step_down` | Length | > 0 | absent = one pass | yes | — | R |
-| `corner_sharpening` | Bool | | `false` † | — | — | R |
+| `corner_sharpening` | Bool | | `true` † | — | — | R |
+| `flat_tools` | list of tools, as `passes.tools` of `pocket_2d` | | absent | — | — | R |
+| `clear_flat` | Bool | | `true` | — | — | R |
+| `stepover` | Length | (0, 2·(Rt + `max_depth`·tan α)] | 1.7·Rt + 0.2 mm·tan α | yes | tool | R |
+| `lines` | `open`, `all` | | `open` | — | — | R |
+| `line_depth` | Length | (0, cone height] | absent | yes | tool | R |
+| `line_width` | Length | > 2·Rt | absent | yes | tool | R |
 
 - **Depth.** On each medial-axis branch with clearance radius ρ(t), depth(t) =
   min((ρ(t) − Rt) / tan α, `max_depth`), Rt = tip radius (D07 §1). The cone height is
   (R − Rt) / tan α.
 - **Flat areas.** Where the full depth would exceed `max_depth`, the tool runs along the region
-  boundary offset inward by Rt + `max_depth`·tan α, at `top − max_depth`. The area inside is
-  left flat for a separate clearing toolpath. Its boundary is kept on the result as derived
-  curves the user can pick as `drive_curves` of a `pocket_2d` (D09 §2.6).
+  boundary offset inward by Rt + `max_depth`·tan α, at `top − max_depth`. The tools of
+  `flat_tools` clear the area inside before it, and with `clear_flat` the V tool clears what they
+  left, with passes `stepover` apart (D19 §4.5).
+- **Border.** With a border the shapes are raised: the region is what lies between them and the
+  border. `curves` and `distance` exclude each other.
+- **Lines.** An open curve is cut at one depth along the curve, `line_depth` or
+  Rt + `line_depth`·tan α = `line_width` / 2. With `lines = "all"` closed curves are cut so too.
 - **Step-down.** With `step_down` set, levels are `layout(top, top − max_depth, step_down)`;
   at each level the path is the full path with depth clipped to that level.
 - **Corner sharpening** extends branches into convex corners until the depth reaches `top`, so
@@ -447,10 +465,27 @@ only.
 | Code | Sev | Rule |
 |---|---|---|
 | `param.engrave.tool_shape` | E | tool is not a V tool (D09 §7) |
+| `param.engrave.tip_shape` | E | the tool has a corner radius: the depths are for a sharp or a flat tip |
 | `param.engrave.max_depth.cone` | E | `max_depth` > cone height (the shank side would cut the walls) |
 | `param.engrave.max_depth.flute` | W | `max_depth` > flute length |
-| `cam.pocket_2d.region.open` | E | a drive chain is not closed |
-| `cam.engrave.flat_area` | W | flat areas are left (informs the user to add a clearing toolpath) |
+| `param.engrave.max_depth.sheet` | E | `max_depth` goes further below the sheet than `cut_through`; also `line_depth` and `line_width` |
+| `param.engrave.stepover.max` | E | the V tool clears, and `stepover` > what it cuts at `max_depth` |
+| `param.engrave.line.both` | E | `line_depth` and `line_width` are both set |
+| `param.engrave.line_depth.missing` | E | `lines` is `all`, with neither of them |
+| `param.engrave.line_width.tip` | E | the line is not wider than the tip |
+| `param.engrave.lines.unused` | W | `lines` is `all`, with a border or `flat_tools` |
+| `param.engrave.border.both` | E | the border has curves and a distance |
+| `param.engrave.border.empty` | E | the border has neither |
+| `cam.engrave.border.open` | E | a curve of the border is not closed |
+| `cam.engrave.border.outside` | E | the border does not go round every shape |
+| `cam.engrave.border.shapes` | E | there is a border and no closed curve to raise |
+| `cam.engrave.border.heights` | E | the shapes inside a border have different top heights |
+| `cam.pocket_2d.region.open` | E | a drive chain is not closed, and there is no depth or width for lines |
+| `cam.engrave.nearly_closed` | W | a line has a gap of at most 2 % of its length |
+| `cam.engrave.flat_area` | W | `clear_flat` is off, and flat areas are left |
+| `cam.engrave.stepover.small` | E | the V tool would need too many passes |
+| `cam.engrave.start_not_cleared` | W | there is material above the start depth where the tool goes |
+| `cam.engrave.below_stock` | W | the path goes below the bottom of the stock |
 
 #### Example
 
@@ -470,7 +505,8 @@ only.
     corner_sharpening = true
 ```
 
-**In-process stock:** updates (swept width at each level is the V width there); does not read.
+**In-process stock:** updates (swept width at each level is the V width there). Reads what is left
+above the start depth, and with `rest_from = "previous"` what is left of the flat areas.
 
 ### 2.5 `chamfer_2d`
 
@@ -1490,7 +1526,8 @@ Passes fields (`machining_tolerance` included: there is no geometry).
       corner. Without flat areas the axis reaches every convex corner, so corners are sharp
       anyway.
     - With `step_down`, levels stop at the deepest point of the path (at most `max_depth`).
-    - `Engrave::flat_areas` gives the flat region for the WireBody command of decision 9.
+    - `Engrave::flat_areas` gives the flat region for the WireBody command of decision 9. Since
+      #146 the toolpath clears it itself (D19 §4.5).
     - It also reports `cam.geometry.drive.empty`, `cam.geometry.chain_self_intersects` (as
       `pocket_2d`) and `cam.engrave.medial_axis` (E, no path: the axis trace failed, or the check of the path
       against the shape found a place cut more than about `machining_tolerance` past its

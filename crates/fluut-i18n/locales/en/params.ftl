@@ -18,9 +18,16 @@ param-skin-label = Skin left at the bottom
 param-skin_cut_off-label = Last pass cuts the skin
 param-start_points-label = Start points
 param-tools-label = Tools
+param-flat_tools-label = Tools for the flat areas
 param-pocket_order-label = Order of pockets
 param-wall_allowance-label = Wall allowance
 param-wall_pass-label = Pass along the wall
 # The name that one toolpath type gives a setting.
 param-pocket_2d-heights-top-label = Start depth
 param-pocket_2d-passes-tools-feed-label = Cut feed
+param-engrave-heights-top-label = Start depth
+param-engrave-passes-flat_tools-feed-label = Cut feed
+param-engrave-geometry-border-curves-label = Border curves
+param-engrave-geometry-border-distance-label = Border distance
+param-engrave-passes-lines-label = Curves cut as lines
+param-engrave-passes-clear_flat-label = V tool clears flat areas

@@ -5,15 +5,18 @@
 //!
 //! A toolpath has a tool of its own or a list. The step from the one to the
 //! other takes along what is typed for the tool, so that it never has both.
+//!
+//! A V-carving has its V tool and a list beside it, of the tools that clear
+//! its flat areas first (#146). There the list comes and goes alone.
 
 use crate::session::Snapshot;
 use crate::text::{field_label, tr};
 use crate::vm::inspector::number_value;
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::ParamMap;
-use fluut_model::project::{TOOL_LIST, Toolpath};
+use fluut_model::project::{FLAT_TOOLS, TOOL_LIST, Toolpath, tool_list_field};
 use fluut_model::tools::ToolStore;
-use fluut_model::{FieldMeta, PValue, Params};
+use fluut_model::{FieldMeta, PValue, Params, ToolpathTypeId};
 
 /// What a user does to the tools of a toolpath. A place counts from 0.
 #[derive(Clone, PartialEq, Debug)]
@@ -21,7 +24,7 @@ pub enum ToolAct {
     /// One more tool at the end. The one tool of a toolpath without a list
     /// becomes the first of it.
     Add,
-    /// Back to one tool, the first of the list.
+    /// Back to one tool: the first of the list, or the V tool of a V-carving.
     One,
     Use {
         at: usize,
@@ -37,7 +40,8 @@ pub enum ToolAct {
         at: usize,
         up: bool,
     },
-    /// Of two tools the one that stays is the tool of the toolpath.
+    /// Of two tools the one that stays is the tool of the toolpath. A
+    /// V-carving can lose all the tools of its list.
     Remove {
         at: usize,
     },
@@ -57,29 +61,33 @@ pub fn act_edit(
 ) -> Result<Option<ModelEdit>, String> {
     let gone = || tr("change-tools-moved");
     let (_, tp) = now.project.toolpath(id).ok_or_else(gone)?;
-    let Some(m) = Params::meta(tp.kind(), TOOL_LIST) else {
+    let Some((field, m)) = list_meta(tp.kind()) else {
         return Ok(None);
     };
+    let beside = field == FLAT_TOOLS;
     let list = tp.tool_list();
     let place = |at: usize| place(list.unwrap_or_default(), seen, at, act).ok_or_else(gone);
     let mut new: Vec<ParamMap> = list.unwrap_or_default().to_vec();
     let label = match act {
         ToolAct::Add => {
-            if list.is_none() {
+            if list.is_none() && !beside {
                 if tp.tool.is_empty() {
                     return Ok(None);
                 }
                 new.push(own_entry(tp, m)?);
             }
-            let last = new.last().map_or("", tool_of);
-            new.push(entry(m, &next_tool(&now.tools, last))?);
+            let tool = match new.last() {
+                Some(e) => next_tool(&now.tools, tool_of(e)),
+                None => fluut_core::ops::default_tool(ToolpathTypeId::Pocket2d).to_owned(),
+            };
+            new.push(entry(m, &tool)?);
             "Add tool to"
         }
         ToolAct::One => {
             if list.is_none() || new.is_empty() {
                 return Ok(None);
             }
-            new.truncate(1);
+            new.truncate(usize::from(!beside));
             "Use one tool in"
         }
         ToolAct::Use { at, reference } => {
@@ -105,7 +113,7 @@ pub fn act_edit(
         }
         ToolAct::Remove { at } => {
             // The only one stays: a toolpath has a tool.
-            if new.len() < 2 {
+            if new.len() < 2 && !beside {
                 return Ok(None);
             }
             new.remove(place(*at)?);
@@ -113,7 +121,10 @@ pub fn act_edit(
         }
     };
     let single = matches!(act, ToolAct::One | ToolAct::Remove { .. }) && new.len() == 1;
-    let edits = if single {
+    let edits = if beside {
+        let v = (!new.is_empty()).then_some(PValue::Tables(new));
+        vec![set(id, field, v.as_ref())]
+    } else if single {
         to_one(id, &new[0])
     } else if list == Some(&new[..]) {
         return Ok(None);
@@ -137,13 +148,19 @@ pub fn typed(s: &Snapshot, id: &str, at: usize, key: &str, text: &str) -> Result
     let gone = || tr("change-tools-moved");
     let (_, tp) = s.project.toolpath(id).ok_or_else(gone)?;
     let e = tp.tool_list().and_then(|l| l.get(at)).ok_or_else(gone)?;
-    let fields = Params::meta(tp.kind(), TOOL_LIST).map_or(&[][..], FieldMeta::item_fields);
+    let fields = list_meta(tp.kind()).map_or(&[][..], |(_, m)| m.item_fields());
     let m = fields.iter().find(|m| m.key == key).ok_or_else(gone)?;
     Ok(ToolAct::Value {
         at,
         key: m.key,
         value: number_value(s, m, tool_of(e), text)?,
     })
+}
+
+/// The field with the list of tools of a type that has one.
+pub fn list_meta(kind: ToolpathTypeId) -> Option<(&'static str, &'static FieldMeta)> {
+    let field = tool_list_field(kind)?;
+    Params::meta(kind, field).map(|m| (field, m))
 }
 
 /// The entry in `list` that stood at `at` in `seen`.
@@ -218,7 +235,8 @@ fn to_one(id: &str, e: &ParamMap) -> Vec<ModelEdit> {
     edits
 }
 
-/// Whether field `path` is for one tool, and so has no place beside a list.
+/// Whether field `path` is for one tool, and so has no place beside a list
+/// that stands in the place of the tool.
 pub fn is_of_one_tool(path: &str) -> bool {
     path.starts_with("tool_params.feed.") || VALUES.iter().any(|(_, own)| *own == path)
 }
@@ -234,6 +252,9 @@ fn of_one_tool(tp: &Toolpath) -> Vec<String> {
 /// The typed feeds that an entry of a list has no place for, by their names:
 /// with a list they come from the presets.
 pub fn lost_feeds(tp: &Toolpath) -> Vec<String> {
+    if tool_list_field(tp.kind()) != Some(TOOL_LIST) {
+        return Vec::new();
+    }
     (of_one_tool(tp).iter())
         .filter(|path| !VALUES.iter().any(|(_, own)| own == path))
         .filter_map(|path| Params::meta(tp.kind(), path))

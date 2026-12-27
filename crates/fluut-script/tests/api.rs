@@ -747,3 +747,34 @@ if t.state != "stale" { throw t.state; }
         "tools = [{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\", feed = 900";
     assert!(text.contains(want), "{text}");
 }
+
+/// A V-carving gets tools for its flat areas beside its V tool, a border and
+/// lines (#146).
+#[test]
+fn a_v_carving_gets_tools_for_its_flat_areas_and_a_border() {
+    let src = r#"
+let t = fluut.project.setups[0].toolpaths[0];
+t.passes.flat_tools = [#{ tool: "fluut/starter#flat-6", step_down: 2, stepover: "1mm" }];
+if t.tool != "shop#v-90" { throw t.tool; }
+if t.passes.flat_tools[0].stepover != 1.0 { throw "list " + t.passes.flat_tools; }
+t.geometry.border = #{ distance: 8 };
+let r = t.calculate();
+if r.state != "calculated" { throw "report " + r; }
+if r.parts.len != 2 || r.parts[1].toolpath != "t1~2" { throw "parts " + r.parts; }
+if t.state != "done" { throw t.state; }
+if (t.result_summary.min_z + 2.0).abs() > 0.001 { throw "floor " + t.result_summary; }
+t.geometry.border = ();
+t.passes.flat_tools = ();
+if t.state != "stale" { throw t.state; }
+t.passes.lines = "all";
+t.passes.line_width = 1;
+let r = t.calculate();
+if r.state != "calculated" { throw "lines " + r; }
+"#;
+    let (s, _, perm) = open("vcarve", "v_carving");
+    let c = Arc::new(Console::new());
+    let o = run(src, Some(s), opts(perm, Default::default()), c);
+    o.result.unwrap();
+    let text = write(&o.session.unwrap().project);
+    assert!(text.contains("= \"all\""), "{text}");
+}

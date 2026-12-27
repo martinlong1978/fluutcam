@@ -23,7 +23,7 @@ use crate::vm::tree::{parts, tool_name};
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
-use fluut_model::project::{DisplayUnit, SetupKind, Toolpath, part_of};
+use fluut_model::project::{DisplayUnit, SetupKind, TOOL_LIST, Toolpath, part_of, tool_list_field};
 use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
@@ -112,6 +112,8 @@ pub struct FieldVm {
     pub set: bool,
     /// "Default: …", shown when the field is unset.
     pub default_text: String,
+    /// What the value comes to, shown under it.
+    pub note: Option<String>,
     pub visible: bool,
     pub diagnostics: Vec<DiagVm>,
     /// What the setting does, for the (i) beside its name (#24); `None`
@@ -147,7 +149,7 @@ pub struct ToolpathVm {
     /// Type, Setup and tool.
     pub subtitle: String,
     pub tool: ToolChoiceVm,
-    /// The list it has instead of the one tool.
+    /// The list it has instead of the one tool, or beside it.
     pub tools: Option<ToolListVm>,
     pub tabs: Vec<TabVm>,
     /// Diagnostics that name no field.
@@ -440,13 +442,26 @@ impl Cx<'_> {
         let local = self.tp.params.get(&path);
         let help = field_help_id(kind.as_str(), &path);
         // One that is set where it must not be shows, to be mended.
-        let wrong = local.is_some() && self.tp.tool_list().is_some() && is_of_one_tool(&path);
+        let instead = tool_list_field(kind) == Some(TOOL_LIST) && self.tp.tool_list().is_some();
+        let wrong = local.is_some() && instead && is_of_one_tool(&path);
         let shown = visible(kind, &path, |p| self.effective(p)) || wrong;
         FieldVm {
             label: field_label_of(kind.as_str(), &path, m),
             visible: shown && !matches!(m.kind, FieldKind::Tables(_)),
+            note: (path == "passes.stepover").then(|| self.ridges()).flatten(),
             ..self.field_of(path, m, local, &help)
         }
+    }
+
+    /// How high the ridges are that the V tool of a V-carving leaves where it
+    /// clears a flat area itself (#146).
+    fn ridges(&self) -> Option<String> {
+        let tool = self.tool?;
+        let alpha = tool.v_angle()?;
+        let p = fluut_model::resolve::resolve(&self.tp.params, tool, self.material);
+        let height = p.engrave()?.ridge(alpha, tool.tip_radius());
+        let height = num_with_unit(height, FieldKind::Length, self.unit);
+        Some(tr_args("inspector-ridges", &[("height", &height)]))
     }
 
     /// A field with the value `local`, or its default; without messages.
@@ -484,6 +499,7 @@ impl Cx<'_> {
             } else {
                 self.default_text(m)
             },
+            note: None,
             visible: true,
             diagnostics: Vec::new(),
             path,
@@ -588,7 +604,7 @@ fn toolpath_vm(cx: &Cx, s: &Snapshot, setup: &str) -> ToolpathVm {
         .collect();
     let tool = (list.as_ref()).map_or_else(
         || tool_name(s, &cx.tp.tool),
-        |l| tools::tools_text(l.entries.len()),
+        |l| tools::tools_text(l.entries.len() + usize::from(l.beside)),
     );
     ToolpathVm {
         id: cx.tp.id.clone(),

@@ -37,6 +37,7 @@ help-heights-clearance = The height the tool rises to for the longest moves, abo
 help-heights-retract = The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so.
 help-heights-feed = The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height".
 help-heights-top = The top of the material this toolpath cuts. The first cut starts here.
+help-engrave-heights-top = Where the carving starts: the shapes have their size at this height. For a carving in the floor of a pocket, give the depth of that floor. An earlier toolpath must have cleared the material above; a warning says so if there is some left.
 help-pocket_2d-heights-top = Where the pocket starts. For a pocket inside another one, give the depth of the floor of that one. An earlier toolpath must have cleared the material above; a warning says so if there is some left.
 help-heights-bottom = The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them.
 
@@ -124,7 +125,23 @@ help-passes-shallow-direction = Cut direction on the shallow parts.
 
 # Passes group: engraving, tracing, bores, drilling
 help-passes-max_depth = The deepest the V tool may go. Left empty, the height of the tool's cone.
-help-passes-corner_sharpening = Add small moves into the corners so they come out sharp.
+help-engrave-passes-max_depth = How deep the carving goes, from the start depth. Where a shape is so wide that the V tool would go deeper, it gets a flat area at this depth. Left empty, the height of the tool's cone. On a Sheet it must be given.
+help-engrave-passes-step_down = How deep each level of the V tool cuts. The tools for the flat areas have their own.
+help-passes-corner_sharpening = Moves up into the sharp corners, so that they come out sharp. Off, each corner is as round as the tool is wide at that depth.
+help-passes-flat_tools = End mills that clear the flat areas before the V tool, in the order in which they cut: put the larger ones first. They stay clear of the sloping walls, and the V tool cuts the walls and what is left at their foot. Spindle speed, feed, step down and stepover come from the cutting data of each tool, unless a value is given for the tool in the list. Without a list the V tool clears the flat areas itself.
+help-passes-flat_tools-tool = The tool of this entry.
+help-passes-flat_tools-spindle_rpm = Spindle speed of this tool, in place of the one in its cutting data.
+help-passes-flat_tools-feed = Cut feed of this tool, in place of the one in its cutting data.
+help-passes-flat_tools-step_down = Step down of this tool, in place of the one in its cutting data.
+help-passes-flat_tools-stepover = Stepover of this tool, in place of the one in its cutting data.
+help-passes-clear_flat = The V tool clears what the tools before it left on the flat areas. Off, that stays, and a message shows where.
+help-engrave-passes-stepover = How far apart the passes are with which the V tool clears a flat area. It leaves a ridge between two passes, which is lower with a smaller stepover. Left empty, the ridges between straight passes are at most 0.1 mm high.
+help-passes-lines = Which curves are cut as one line along the curve, and not as a shape: only the open ones, or all of them. Text in a single-line font needs `all` where its letters are closed, like an O.
+help-passes-line_depth = How deep the lines are cut. Give this or the line width.
+help-passes-line_width = How wide the lines are at the surface. The tool goes as deep as that takes. Give this or the line depth.
+help-geometry-border = Raises the shapes: what lies between them and a border round them is cut, and the shapes stay.
+help-geometry-border-curves = Closed curves that go round all the shapes. Give these or a border distance.
+help-geometry-border-distance = How far the cut goes outward from the shapes. Give this or border curves.
 help-passes-depth_mode = `heights` cuts at the depth set in Heights. `curve` follows the depth of the curve itself.
 help-passes-curve_depth = With the depth following the curve, how deep to cut below it.
 help-passes-side_offset = Move the path sideways off the curve by this distance.

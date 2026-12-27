@@ -135,6 +135,42 @@ const RULES: &[(Option<ToolpathTypeId>, &str, Cond)] = {
             "passes.pass_angle_deg",
             Is("passes.pattern", "raster"),
         ),
+        // engrave (D19 §4.5): with every curve a line there are no shapes.
+        (
+            Some(Engrave),
+            "geometry.border.curves",
+            IsNot("passes.lines", "all"),
+        ),
+        (
+            Some(Engrave),
+            "geometry.border.distance",
+            IsNot("passes.lines", "all"),
+        ),
+        (
+            Some(Engrave),
+            "passes.max_depth",
+            IsNot("passes.lines", "all"),
+        ),
+        (
+            Some(Engrave),
+            "passes.corner_sharpening",
+            IsNot("passes.lines", "all"),
+        ),
+        (
+            Some(Engrave),
+            "passes.clear_flat",
+            IsNot("passes.lines", "all"),
+        ),
+        (
+            Some(Engrave),
+            "passes.stepover",
+            IsNot("passes.lines", "all"),
+        ),
+        (
+            Some(Engrave),
+            "passes.stepover",
+            Is("passes.clear_flat", "true"),
+        ),
     ]
 };
 

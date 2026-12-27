@@ -1530,3 +1530,20 @@ fn the_commands_for_tools_follow_the_selected_toolpath() {
     let r = vm_with(&j, Stage::Toolpaths, &t("t1"));
     assert_eq!(can(&r), ([true, true], [true, true]));
 }
+
+/// A V-carving gets tools for its flat areas with the same commands (#146).
+#[test]
+fn the_commands_for_tools_act_on_a_v_carving() {
+    let t = Selection::Toolpath("t1".into());
+    let mut j = opened("vcarve");
+    let can = |j: &Jobs| {
+        let r = vm_with(j, Stage::Toolpaths, &t);
+        [Command::AddTool, Command::OneTool].map(|c| (r.enabled(c), r.offered(c)))
+    };
+    assert_eq!(can(&j), [(true, true), (false, true)]);
+    let s = j.snapshot.clone().unwrap();
+    let add = crate::vm::tool_list::ToolAct::Add;
+    j.edit(crate::change::tools(&s, "t1", add).unwrap());
+    j.wait_snapshot().unwrap();
+    assert_eq!(can(&j), [(true, true), (true, true)]);
+}

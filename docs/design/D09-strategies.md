@@ -148,8 +148,8 @@ M = medial axis of region (exact for lines and arcs: CH-17)
 for each medial-axis branch with clearance radius ρ(t):
     depth(t) = min(ρ(t) / tan α, max_depth)          (α = tool half-angle)
     path point = medial point at Z = top − depth(t)
-where ρ(t)/tan α > max_depth: flat area → left for a separate flat-bottom clearing toolpath;
-    its boundary is emitted as a curve set the user can pick (S 04 §4.13.7)
+where ρ(t)/tan α > max_depth: flat area → cleared at max_depth by the end mills of `flat_tools`,
+    then by the V tool as far as something is left (D19 §4.5)
 corner sharpening (option): extend branches into convex corners until depth reaches top
 fit: segments along branches (depth varies linearly on line bisectors, parabolic on line/arc
      bisectors → fitted within tol)
@@ -160,7 +160,9 @@ Built (2026-11-01, [plan](../plan/2026-11-01-medial-axis-engrave.md)):
 - Depth is (ρ − Rt) / tan α, with Rt the tip radius (D15b §2.4). Ends of corner branches shallower than the tip are dropped.
 - Corner branches are cut back while the material they alone remove is thinner than the tolerance: ρ·(1 / cos(φ/2) − 1), where φ is the angle between the two feet. This drops the long branches of nearly flat corners in fitted curves.
 - The exact axis reaches every convex corner. So corner sharpening applies to flat areas: it adds the branches from a flat area's edge to a convex corner.
-- Step-down levels stop at the deepest point of the path.
+- Step-down levels stop at the deepest point of the path. A pass that is at its full depth on one
+  level is not cut again on the next ones.
+- Flat areas, borders, start depths and lines (2026-12-27, #146): D19 §4.5, "As built (#146)".
 - The depth follows from the clearance, so a wrong clearance would cut into the walls. After sampling, every piece of the path is checked against the boundary segments alone (`region::medial::overcut`). More than about `machining_tolerance` past the edge is the error `cam.engrave.medial_axis`, and no path.
 
 ### 2.7 `chamfer_2d`

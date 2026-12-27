@@ -281,15 +281,21 @@ fn border_errors(b: &Border, curves: &[Chain], chains: &[Chain], tol: f64) -> Op
         return None;
     }
     if let Some(c) = curves.iter().find(|c| !c.path.closed) {
-        let m = format!(
-            "the border is not closed: it stops at {}",
-            places(&[c.stop()])
+        let d = Diagnostic::error(
+            "cam.engrave.border.open",
+            format!(
+                "the border is not closed: it stops at {}",
+                places(&[c.stop()])
+            ),
         );
-        return Some(Diagnostic::error("cam.engrave.border.open", m).at(BORDER));
+        return Some(d.at(BORDER));
     }
     if curves.iter().any(Chain::self_intersects) {
-        let m = "the border intersects itself";
-        return Some(Diagnostic::error("cam.geometry.chain_self_intersects", m).at(BORDER));
+        let d = Diagnostic::error(
+            "cam.geometry.chain_self_intersects",
+            "the border intersects itself",
+        );
+        return Some(d.at(BORDER));
     }
     if let Some(d) = crossing(curves, tol) {
         return Some(d.at(BORDER));

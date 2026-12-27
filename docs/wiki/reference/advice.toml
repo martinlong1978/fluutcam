@@ -818,3 +818,87 @@ text = "You chose no pass along the wall. Cut the wall with another toolpath, or
 [[advice]]
 match = "cam.pocket_2d.start_not_cleared"
 text = "The pocket starts below the top of the stock, and there is still material above it. The tool goes through that material at the plunge feed, and may cut more at once than the step down. Raise the start depth (the top height), or clear the material with an earlier toolpath."
+
+[[advice]]
+match = "param.engrave.max_depth.*"
+text = "The V tool cannot go that deep: the message says whether its cone, its flutes or the Sheet is the limit. Give a smaller max depth or a larger V tool, or set `cut_through` on the Sheet if you want to cut into the table."
+
+[[advice]]
+match = "param.engrave.line_depth.*"
+text = "The V tool cannot cut the lines that deep: the message says whether its cone, its flutes or the Sheet is the limit. Give a smaller line depth, or use a larger V tool."
+
+[[advice]]
+match = "param.engrave.line_depth.missing"
+text = "**Curves cut as lines** is `all`, so there are no shapes to give the depth. Give **Line depth** or **Line width**."
+
+[[advice]]
+match = "param.engrave.line_width.*"
+text = "For a line this wide the V tool would have to go deeper than its cone, its flutes or the Sheet allows; the message says which. Give a smaller line width, or use a V tool with a wider angle."
+
+[[advice]]
+match = "param.engrave.line_width.tip"
+text = "The flat tip of the tool is as wide as the line, or wider. Give a wider line, or use a tool with a sharper tip."
+
+[[advice]]
+match = "param.engrave.line.both"
+text = "The angle of the V tool gives the width for a depth, and the depth for a width. Clear one of the two."
+
+[[advice]]
+match = "param.engrave.lines.unused"
+text = "With **Curves cut as lines** on `all` there is no shape to raise and no flat area to clear. Set it to `open`, or take the border and the tools for the flat areas out."
+
+[[advice]]
+match = "param.engrave.border.both"
+text = "The border is either curves or a distance round the shapes. Clear one of the two."
+
+[[advice]]
+match = "param.engrave.border.empty"
+text = "Pick the curves of the border, or give a distance. Without a border the shapes themselves are cut."
+
+[[advice]]
+match = "param.engrave.border.distance.range"
+text = "Give a distance above zero: so far round each shape the material is cut away."
+
+[[advice]]
+match = "param.engrave.stepover.*"
+text = "The stepover is how far apart the passes of the V tool are on a flat area. It must be above zero, and not more than the width that the V tool cuts at the max depth: strips would stay between the passes. Clear it to get ridges of at most 0.1 mm."
+
+[[advice]]
+match = "param.<type>.tip_shape"
+text = "FluutCAM calculates with a sharp or a flat tip. With a round one it would cut the walls of a V-carving too far, and a chamfer too wide. In the tool library, set the tip diameter that the message gives, and the corner radius to zero. The walls then come out right, and the bottom of a groove stays a little higher than calculated."
+
+[[advice]]
+match = "cam.engrave.flat_area"
+text = "**V tool clears flat areas** is off, and nothing else cuts these places. Turn it on, or add an end mill to **Tools for the flat areas**. The message has the places; click it in the window to go to them."
+
+[[advice]]
+match = "cam.engrave.start_not_cleared"
+text = "The carving starts below the top of the stock, and there is still material above it. The shapes get their size at the start depth and are wider above it, and the first cut is deeper than you may expect. Raise the start depth (the top height), or clear the material with an earlier toolpath."
+
+[[advice]]
+match = "cam.engrave.below_stock"
+text = "The carving goes deeper than the stock, into what is under it. Give a smaller max depth or line depth, or check the stock of the Setup."
+
+[[advice]]
+match = "cam.engrave.nearly_closed"
+text = "This curve is open, so it is cut as a line. Its ends are close together, so it is probably the edge of a shape with a small gap. If so, close the gap in the drawing. If it is a line, leave it as it is."
+
+[[advice]]
+match = "cam.engrave.stepover.small"
+text = "The V tool would need too many passes to clear the flat areas. Give a larger stepover, or add an end mill to **Tools for the flat areas**: it is also much faster."
+
+[[advice]]
+match = "cam.engrave.border.open"
+text = "A border is a closed curve. Close it in the drawing, pick another one, or give a border distance."
+
+[[advice]]
+match = "cam.engrave.border.outside"
+text = "The border must go round every shape that you picked. Pick a larger border, or fewer shapes."
+
+[[advice]]
+match = "cam.engrave.border.shapes"
+text = "A border raises closed shapes, and only open lines are picked. Pick the outlines of the shapes, or take the border out."
+
+[[advice]]
+match = "cam.engrave.border.heights"
+text = "The surface between the shapes and the border needs one height. Use `stock_top` for the start depth, or make a toolpath for each height."

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! The list of tools of a toolpath in the inspector (#144), in the place of
-//! the picker of its one tool: a picker, the state, the time and the values of
+//! the picker of its one tool, or under that of a V tool (#146): a picker, the state, the time and the values of
 //! each tool, and buttons to move it and to take it out.
 
 use super::browser::status_icon;
@@ -26,8 +26,11 @@ pub(super) fn act(jobs: &mut Jobs, state: &mut UiState, id: &str, act: ToolAct) 
     };
     // Text being typed is for the place of a tool, which may be another now.
     if !matches!(act, ToolAct::Value { .. }) {
-        let list = format!("{id}/{}", fluut_model::project::TOOL_LIST);
-        state.entries.retain(|k, _| !k.starts_with(&list));
+        let tp = s.project.toolpath(id).map(|(_, t)| t.kind());
+        if let Some(field) = tp.and_then(fluut_model::project::tool_list_field) {
+            let list = format!("{id}/{field}");
+            state.entries.retain(|k, _| !k.starts_with(&list));
+        }
         state.entry_error = None;
     }
     // What a list has no place for is named once, when it is made.

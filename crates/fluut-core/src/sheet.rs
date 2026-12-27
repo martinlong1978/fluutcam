@@ -289,37 +289,42 @@ pub fn carving_too_deep(s: &ResolvedSetup, t: &Toolpath, tool: &Tool) -> Vec<Dia
         "stock_bottom" => under,
         _ => return Vec::new(),
     } + h.offset.map_or(0.0, |o| o.v);
-    let line = if t.params.is_set("passes.line_width") {
-        ("param.engrave.line_width.sheet", "passes.line_width")
-    } else {
-        ("param.engrave.line_depth.sheet", "passes.line_depth")
-    };
+    let below = |d: f64| (top - d < floor - SLACK).then(|| under - top + d);
+    let allowed = s.cut_through.v;
+    let mut out = Vec::new();
     let deep = e.max_depth.filter(|_| t.params.is_set("passes.max_depth"));
     let deep = deep.filter(|_| e.lines == Lines::Open);
-    let fields = [
-        (
-            ("param.engrave.max_depth.sheet", "passes.max_depth"),
-            "the largest depth",
-            deep,
-        ),
-        (line, "the depth of the lines", e.line_depth),
-    ];
-    let too_deep = |((code, field), what, d): ((&str, &str), &str, Option<f64>)| {
-        let z = top - d?;
-        (z < floor - SLACK).then(|| {
-            Diagnostic::error(
-                code,
-                format!(
-                    "{what} goes {:.3} mm below the sheet. This Sheet allows {} mm (`cut_through`)",
-                    under - z,
-                    s.cut_through.v
-                ),
-            )
-            .at(field)
-            .on(&t.id)
-        })
-    };
-    fields.into_iter().filter_map(too_deep).collect()
+    if let Some(b) = deep.and_then(below) {
+        let d = Diagnostic::error(
+            "param.engrave.max_depth.sheet",
+            format!(
+                "the max depth goes {b:.3} mm below the sheet. This Sheet allows {allowed} mm \
+                 (`cut_through`)"
+            ),
+        );
+        out.push(d.at("passes.max_depth").on(&t.id));
+    }
+    let line = e.line_depth.and_then(below);
+    if let Some(b) = line.filter(|_| t.params.is_set("passes.line_width")) {
+        let d = Diagnostic::error(
+            "param.engrave.line_width.sheet",
+            format!(
+                "the depth for this line width goes {b:.3} mm below the sheet. This Sheet allows \
+                 {allowed} mm (`cut_through`)"
+            ),
+        );
+        out.push(d.at("passes.line_width").on(&t.id));
+    } else if let Some(b) = line {
+        let d = Diagnostic::error(
+            "param.engrave.line_depth.sheet",
+            format!(
+                "the line depth goes {b:.3} mm below the sheet. This Sheet allows {allowed} mm \
+                 (`cut_through`)"
+            ),
+        );
+        out.push(d.at("passes.line_depth").on(&t.id));
+    }
+    out
 }
 
 /// A warning for each edge of the Sheet `s` past which the tool cuts on the

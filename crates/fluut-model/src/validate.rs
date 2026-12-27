@@ -1087,7 +1087,7 @@ impl V<'_, '_> {
         };
         self.engrave_lines(&e);
         self.engrave_areas(&e);
-        let Some((_, rt)) = self.v_tool() else {
+        let Some((alpha, rt)) = self.v_tool() else {
             return;
         };
         // With lines alone the largest depth of shapes says nothing.
@@ -1097,7 +1097,28 @@ impl V<'_, '_> {
             && let Some(md) = e.max_depth
         {
             self.range("engrave", "passes.max_depth", md > 0.0, "above 0");
-            self.cone_depth("max_depth", "max depth", md);
+            self.cone_depth(
+                [
+                    "param.engrave.max_depth.cone",
+                    "param.engrave.max_depth.flute",
+                ],
+                "passes.max_depth",
+                format!("max depth {} is too much for the tool", short(md)),
+                md,
+            );
+            let wide = 2.0 * (rt + md * libm::tan(alpha));
+            if md > 0.0 && e.clear_flat && e.stepover > wide {
+                self.e(
+                    "param.engrave.stepover.max",
+                    "passes.stepover",
+                    format!(
+                        "stepover {} is more than the V tool cuts at max depth, {}: strips would \
+                         stay between the passes",
+                        short(e.stepover),
+                        short(wide)
+                    ),
+                );
+            }
         }
         let Some(d) = e.line_depth else {
             return;
@@ -1115,39 +1136,47 @@ impl V<'_, '_> {
                     ),
                 );
             } else {
-                self.cone_depth("line_width", "the depth for this width", d);
+                self.cone_depth(
+                    [
+                        "param.engrave.line_width.cone",
+                        "param.engrave.line_width.flute",
+                    ],
+                    "passes.line_width",
+                    format!(
+                        "the depth for this width, {}, is too much for the tool",
+                        short(d)
+                    ),
+                    d,
+                );
             }
         } else {
             self.range("engrave", "passes.line_depth", d > 0.0, "above 0");
-            self.cone_depth("line_depth", "line depth", d);
+            self.cone_depth(
+                [
+                    "param.engrave.line_depth.cone",
+                    "param.engrave.line_depth.flute",
+                ],
+                "passes.line_depth",
+                format!("line depth {} is too much for the tool", short(d)),
+                d,
+            );
         }
     }
 
     /// How deep the cone of a V tool can go: the depth `d` from the setting
-    /// `key`.
-    fn cone_depth(&mut self, key: &str, what: &str, d: f64) {
-        let field = format!("passes.{key}");
+    /// `field`, against the height of the cone and the length of the flutes.
+    fn cone_depth(&mut self, codes: [&str; 2], field: &str, what: String, d: f64) {
         if let Some(cone) = self.tool.cone_height()
             && d > cone + 1e-9
         {
-            self.e(
-                &format!("param.engrave.{key}.cone"),
-                &field,
-                format!(
-                    "{what} {} is more than the cone height {}: the shank would cut the walls",
-                    short(d),
-                    short(cone)
-                ),
-            );
+            let cone = short(cone);
+            let m = format!("{what}: its cone is {cone} high, and the shank would cut the walls");
+            self.e(codes[0], field, m);
         }
         if let Some(fl) = self.tool.flute_length
             && d > fl
         {
-            self.w(
-                &format!("param.engrave.{key}.flute"),
-                &field,
-                format!("{what} {} is more than the flute length {fl}", short(d)),
-            );
+            self.w(codes[1], field, format!("{what}: its flutes are {fl} long"));
         }
     }
 
