@@ -181,6 +181,49 @@ fn post_calculates_what_is_stale() {
     same_as_golden(&out, "boss-linuxcnc.ngc");
 }
 
+/// A pocket with a list of tools (#144): the window writes the program that
+/// the session gives without it, also after it has calculated.
+#[test]
+fn a_pocket_with_two_tools_posts_like_the_session() {
+    let file = on_grbl("block");
+    let text = std::fs::read_to_string(&file).unwrap().replace('\r', "");
+    let tool = "  tool = \"shop#flat-6\"\n";
+    let steps = "    stepover             = 2.4\n    step_down            = 4.0\n";
+    assert!(text.contains(tool) && text.contains(steps));
+    let list = "    tools = [{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\" }]\n";
+    let text = text.replacen(tool, "", 1).replacen(steps, list, 1);
+    std::fs::write(&file, text).unwrap();
+    let mut s = fluut_core::Session::open(&file, &[]).unwrap();
+    let options = fluut_core::PostOptions {
+        date: DATE.into(),
+        time: TIME.into(),
+        notes: String::new(),
+    };
+    let store = fluut_post::builtin::builtin_store();
+    let (want, _) = s.post("fluut/linuxcnc", &store, &options).unwrap();
+    s.close();
+    for calculate in [false, true] {
+        let mut j = Jobs::start(|| {});
+        j.open(file.clone());
+        j.wait();
+        if calculate {
+            j.calculate(CalcTargets::All);
+            assert!(matches!(j.wait(), Some(Outcome::Calculated { .. })));
+        }
+        let out = out_dir(&format!("list-{calculate}")).join("out.nc");
+        j.post(PostRequest {
+            post: Some("fluut/linuxcnc".into()),
+            output: Some(out.clone()),
+            date: DATE.into(),
+            time: TIME.into(),
+        });
+        assert!(matches!(j.wait(), Some(Outcome::Posted { .. })));
+        let got = std::fs::read_to_string(&out).unwrap();
+        assert!(got.contains("Pocket, 12 mm flat end mill"));
+        assert_eq!(got, want.files.concat());
+    }
+}
+
 type State = Option<FluutApp>;
 
 fn app<'a>(h: &'a mut Harness<'static, State>) -> &'a mut FluutApp {
