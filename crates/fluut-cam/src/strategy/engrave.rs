@@ -58,14 +58,14 @@ impl ToolpathType for Engrave {
 
     fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {
         let tp = input.toolpath;
+        let s = carving(input)?;
+        let w = walls(input)?;
         if tp.tool_list().is_some() {
             // The session divides these before it calculates anything.
             return Err(CamError::Unavailable(
                 "engrave with tools for its flat areas".into(),
             ));
         }
-        let s = carving(input)?;
-        let w = walls(input)?;
         let Some(e) = s.prep.params.engrave().cloned() else {
             return Err(CamError::Unavailable("not an engrave toolpath".into()));
         };

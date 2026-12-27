@@ -16,6 +16,7 @@ use fluut_core::{JobReport, JobState, PostOptions, Session, SimSettings, Targets
 use fluut_model::edit::Edit;
 use fluut_model::library::{DefKind, LayerKind};
 use fluut_model::template::{Source, save_text};
+use fluut_model::tools::ToolShape;
 use fluut_model::{Diagnostic, Severity};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -274,8 +275,13 @@ impl Carve {
                 [&format!("Sign, {d} mm flat"), t, pocket, rest(i)],
                 &h,
                 &format!(
-                    "stock_to_leave = {:?}\nstock_to_leave_axial = 0\n",
-                    self.deep * self.vee().0
+                    "stock_to_leave = {:?}\nstock_to_leave_axial = 0\n{}",
+                    self.deep * self.vee().0,
+                    if self.more.contains("arcs") {
+                        "output_arcs = false\n"
+                    } else {
+                        ""
+                    }
                 ),
             );
         }
@@ -627,7 +633,7 @@ fn a_v_carving_gives_the_program_of_the_toolpaths_made_by_hand() {
         room: f64::INFINITY,
         ..Measured::default()
     };
-    let (mut several, mut kinds) = (0, [0; 3]);
+    let (mut several, mut posted, mut kinds) = (0, 0, [0; 3]);
     for case in 0..cases {
         let mut rng = Rng::new(1460 + case);
         let kind = [In::Sheet, In::ThreeAxis, In::Indexed][case as usize % 3];
@@ -659,8 +665,19 @@ fn a_v_carving_gives_the_program_of_the_toolpaths_made_by_hand() {
         }
         done(&ra);
         for p in POSTS.into_iter().filter_map(|p| post_of(kind, p)) {
-            let x = post(&mut a, p).unwrap_or_else(|e| panic!("{what}\n{e:?}"));
-            let y = post(&mut b, p).unwrap_or_else(|e| panic!("{what}\n{e:?}"));
+            let (x, y) = match (post(&mut a, p), post(&mut b, p)) {
+                (Ok(x), Ok(y)) => (x, y),
+                // A control without tool changes: both ways.
+                (Err(x), Err(y)) if !p.contains("linuxcnc") => {
+                    let codes = |d: &[Diagnostic]| -> Vec<String> {
+                        d.iter().map(|d| d.code.clone()).collect()
+                    };
+                    assert_eq!(codes(&x), codes(&y), "{what}");
+                    continue;
+                }
+                (x, y) => panic!("{what}\n{p}\n{x:?}\n{y:?}"),
+            };
+            posted += 1;
             let same = x.lines().zip(y.lines()).find(|(x, y)| x != y);
             assert!(x == y, "{what}\n{p}\n{same:?}");
             if p.starts_with("fluut/linuxcnc") {
@@ -675,6 +692,7 @@ fn a_v_carving_gives_the_program_of_the_toolpaths_made_by_hand() {
     }
     println!("{m:.4?}");
     assert!(several as u64 > cases / 3, "{several}");
+    assert!(posted > 2 * cases, "{posted}");
     assert!(kinds.iter().all(|n| *n > 2), "{kinds:?}");
 }
 
@@ -734,14 +752,24 @@ fn the_v_tool_clears_what_is_too_narrow_for_the_others() {
     let r = s.calculate(&Targets::All);
     assert_eq!(codes(&r), [("t1~2", "cam.engrave.flat_area")]);
     assert!(!r[1].diagnostics[0].places.is_empty());
-    // What the end mill clears is no news.
+    // What the end mill clears is no news, but it is round in the corners.
     let wide = Art::of(vec![rect(10.0, 10.0, 60.0, 40.0)]);
     let mut c = c;
     c.more = "clear_flat = false\n".into();
     let mut s = project("wide", In::Sheet, &wide, &c.plan(In::Sheet));
     let r = s.calculate(&Targets::All);
     done(&r);
-    assert_eq!(codes(&r), []);
+    assert_eq!(codes(&r), [("t1~2", "cam.engrave.flat_area")]);
+    let at = &r[1].diagnostics[0].places;
+    assert_eq!(at.len(), 4, "{at:?}");
+    for p in at {
+        let far = [
+            (p[0] - 12.0).min(68.0 - p[0]),
+            (p[1] - 12.0).min(48.0 - p[1]),
+        ];
+        assert!(far.iter().all(|f| *f > -1e-9 && *f < 1.5), "{at:?}");
+        assert!((p[2] + 2.0).abs() < 1e-9);
+    }
 }
 
 /// What the simulation leaves is the same as after the toolpaths by hand, and
@@ -774,7 +802,12 @@ fn a_refused_v_tool_stops_the_other_tools_too() {
     for (name, from, to, want) in [
         ("tip", "shop#v90", "shop#round", "param.engrave.tip_shape"),
         ("gone", "shop#v90", "shop#gone", "param.tool.missing"),
-        ("flat-end", "shop#v90", "shop#f6", "param.tool.shape"),
+        (
+            "flat-end",
+            "shop#v90",
+            "shop#f6",
+            "param.engrave.tool_shape",
+        ),
         (
             "cone",
             "max_depth = 2.0",
@@ -785,7 +818,7 @@ fn a_refused_v_tool_stops_the_other_tools_too() {
             "zero",
             "max_depth = 2.0",
             "max_depth = 0",
-            "param.passes.max_depth.range",
+            "param.engrave.max_depth.range",
         ),
     ] {
         let p = Carve::new("v90", 2.0, &["f6"]).plan(In::Sheet);
@@ -861,19 +894,20 @@ fn a_start_depth_is_that_of_all_the_tools() {
         let z = lines.iter().flatten().map(|p| p[2]);
         assert_eq!(z.fold(f64::INFINITY, f64::min), -3.0);
     }
-    // A pocket round it before: nothing to say.
+    // A larger pocket before it, also in its corners: nothing to say.
     let up = toolpath(
         "pocket_2d",
         "t0",
         In::Sheet,
         ["Up", "f6", SHAPES, ""],
         "bottom = { ref = \"stock_top\", offset = -2 }\n",
-        "stock_to_leave = -1.3\nstock_to_leave_axial = 0\n",
+        "stock_to_leave = -1.8\nstock_to_leave_axial = 0\n",
     );
     let mut s = project("start-2", In::Sheet, &art, &(up + &c.plan(In::Sheet)));
     let r = s.calculate(&Targets::All);
     done(&r);
-    assert_eq!(codes(&r), []);
+    let larger = ("t0", "param.passes.stock_to_leave.negative");
+    assert_eq!(codes(&r), [larger]);
 }
 
 /// Edits, copies and templates keep the V tool and its list.
@@ -903,7 +937,8 @@ fn a_carving_with_its_tools_is_copied_and_saved_as_a_template() {
         .unwrap();
     for id in [copy, new] {
         let (_, tp) = s.project.toolpath(&id).unwrap();
-        assert_eq!(tp.tool, "shop#v90");
+        // A template leaves the choice of the V tool to who applies it.
+        assert_eq!(s.tools.get(&tp.tool).unwrap().shape, ToolShape::V);
         assert_eq!(tp.tool_list().map(<[_]>::len), Some(2));
     }
     // A message on a part names the tool of that part.
