@@ -58,6 +58,7 @@ fn run(g: &SetupGeometry, kind: &str, tl: &str, stl: f64, groups: &str, s: Stock
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     };
@@ -442,6 +443,7 @@ fn rotary_roughing_keeps_clear_of_a_radial_lip() {
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: Some(fluut_cam::RotaryInfo {
             stock_radius: 20.0,
             stock_x: (-18.0, 18.0),

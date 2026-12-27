@@ -118,6 +118,7 @@ fn main() {
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     };

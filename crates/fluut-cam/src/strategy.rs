@@ -27,6 +27,7 @@ mod scallop;
 mod spiral;
 mod steep_and_shallow;
 mod trace;
+pub(crate) mod vcarve;
 
 pub use bore::Bore;
 pub use chamfer_2d::Chamfer2d;
@@ -48,3 +49,4 @@ pub use scallop::Scallop;
 pub use spiral::Spiral;
 pub use steep_and_shallow::SteepAndShallow;
 pub use trace::Trace;
+pub use vcarve::{FlatOf, flat_depth};

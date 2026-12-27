@@ -120,6 +120,7 @@ fn message(g: &SetupGeometry, t: &Toolpath, code: &str) -> String {
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     };

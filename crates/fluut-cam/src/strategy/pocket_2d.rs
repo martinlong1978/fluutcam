@@ -7,6 +7,7 @@ use super::boundary::boundary_region;
 use super::contour::places;
 use super::contour_2d::selection_z;
 use super::depths::{Level, Pocket, in_order, pockets, shortest};
+use super::vcarve::{FlatOf, Walls, carving};
 use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, floor_regions};
 use crate::gouge::{self, Own};
@@ -153,9 +154,11 @@ impl ToolpathType for Pocket2d {
                 (st.windows(&from).iter().zip(lay))
                     .map(|(w, l)| {
                         let clear = &k.steps[l.step].1;
-                        if wa > 0.0 {
-                            // The allowance is for the pass along the wall.
-                            return rest_material(w, &clear.offset(-(stl + wa)), tol);
+                        // What is to stay on the wall is not left over, and
+                        // the allowance is for the pass along the wall.
+                        let stays = stl.max(0.0) + wa;
+                        if stays > 0.0 {
+                            return rest_material(w, &clear.offset(-stays), tol);
                         }
                         rest_material(w, clear, tol)
                     })
@@ -301,7 +304,61 @@ struct Shape {
     tol: f64,
 }
 
+/// The floor of the V-carving `f` as a pocket. Its regions are the shapes at
+/// the surface, and the toolpath keeps `stock_to_leave` off their edges: as
+/// far as the foot of the sloped wall is inside. The wall is nearer to the
+/// edge at every height above the floor, so an end mill never touches it.
+fn floor_of(input: &StrategyInput, f: FlatOf) -> Result<Shape, CamError> {
+    let own = |d: Vec<Diagnostic>| {
+        let on = |mut d: Diagnostic| {
+            d.toolpath = Some(input.toolpath.id.clone());
+            d
+        };
+        CamError::Invalid(d.into_iter().map(on).collect())
+    };
+    let c = carving(&StrategyInput {
+        toolpath: f.toolpath,
+        tool: f.tool,
+        ..*input
+    });
+    let c = c.map_err(|e| match e {
+        CamError::Invalid(d) => own(d),
+        e => e,
+    })?;
+    let Some(w) = Walls::of(f.toolpath, f.tool) else {
+        return Err(CamError::Unavailable("engrave needs a V tool".into()));
+    };
+    let mut prep = prepare(input, c.selection).map_err(|e| match e {
+        CamError::Invalid(d) => own(d),
+        e => e,
+    })?;
+    if prep.params.passes.stock_to_leave < w.foot() - 1e-9 {
+        return Err(CamError::Unavailable(
+            "clearing a flat area up to the edge of its shape".into(),
+        ));
+    }
+    // The toolpath of the V tool has the settings, and gives these.
+    prep.warnings.clear();
+    let mut pockets = Vec::new();
+    for (top, r) in c.shapes {
+        if !w.floor(&r).is_empty() {
+            pockets.push(Pocket {
+                steps: vec![(top - w.limit, r)],
+            });
+        }
+    }
+    Ok(Shape {
+        prep,
+        pockets,
+        boundary: None,
+        tol: c.tol,
+    })
+}
+
 fn shape(input: &StrategyInput) -> Result<Shape, CamError> {
+    if let Some(f) = input.flat_of {
+        return floor_of(input, f);
+    }
     let tp = input.toolpath;
     let fail = |d: Vec<Diagnostic>| CamError::Invalid(tag(d, tp));
     let r0 = resolve(&tp.params, input.tool, input.material);
@@ -577,7 +634,7 @@ fn left_in(
 }
 
 /// A point in the area `a`: in the middle of the widest piece half way up.
-fn inside(a: &Region2) -> Point2 {
+pub(super) fn inside(a: &Region2) -> Point2 {
     let (lo, hi) = a.bbox();
     let mid = lo + (hi - lo) * 0.5;
     let on = a.clip_line(mid, Vec2::new(1.0, 0.0));
@@ -664,13 +721,18 @@ pub(crate) fn area_passes(
     }
 }
 
+/// Whether [`offset_rings`] stopped before it had covered the region.
+pub(super) fn rings_end(rings: &[Vec<crate::region::Loop2>]) -> bool {
+    rings.len() >= MAX_RINGS
+}
+
 /// Offset rings of the tool-centre region `a`, outermost first: rings at
 /// −k·s until the region is empty (D09 §2.2). Where a part of the region
 /// runs out less than a stepover inside ring k (a thin band, or the
 /// middle), the loops of the ring at −(k + ½)·s that pass through that part
 /// are added after ring k, so no point is more than s/2 from a pass
 /// (D08 §11 stepover test).
-fn offset_rings(
+pub(super) fn offset_rings(
     a: &Region2,
     s: f64,
     tol: f64,

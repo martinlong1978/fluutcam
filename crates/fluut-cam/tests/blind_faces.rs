@@ -96,6 +96,7 @@ fn mill(g: &SetupGeometry, t: &Toolpath) -> Result<Generated, Vec<Diagnostic>> {
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     })
@@ -281,6 +282,7 @@ fn turn_part(g: &SetupGeometry, t: &Toolpath) -> Result<Generated, Vec<Diagnosti
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: Some(RotaryInfo {
             stock_radius: 17.0,
             stock_x: (-1.0, 61.0),

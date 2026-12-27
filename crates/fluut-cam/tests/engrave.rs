@@ -15,6 +15,9 @@ const W: &str = "[geometry]\ndrive_curves = [{ body = \"b-w\" }]\n";
 
 const TOP: f64 = 20.0;
 
+/// The way round a flat area alone: no corners, and nothing on it.
+const BARE: &str = "corner_sharpening = false\nclear_flat = false\n";
+
 fn stock() -> Stock {
     Stock::new([-20.0, -20.0, 0.0], [60.0, 60.0, TOP])
 }
@@ -68,6 +71,7 @@ fn run_tool(
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     };
@@ -161,7 +165,11 @@ fn wide_shapes_leave_a_flat_area() {
     // 30 × 30 with max_depth 4: ρmax = 0.1 + 4 = 4.1, so the ring is the
     // square shrunk by 4.1, cut at depth 4.
     let g = rect(0.0, 0.0, 30.0, 30.0);
-    let t = tp("engrave", "v90", &format!("{W}[passes]\nmax_depth = 4\n"));
+    let t = tp(
+        "engrave",
+        "v90",
+        &format!("{W}[passes]\nmax_depth = 4\n{BARE}"),
+    );
     let r = run(&g, &t, stock());
     assert_eq!(codes(&r), ["cam.engrave.flat_area"]);
     let shape = Region2::rect(0.0, 0.0, 30.0, 30.0);
@@ -193,6 +201,7 @@ fn wide_shapes_leave_a_flat_area() {
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     };
@@ -214,7 +223,11 @@ fn corner_sharpening_reaches_into_flat_area_corners() {
     };
     let off = run(
         &g,
-        &tp("engrave", "v90", &format!("{W}[passes]\nmax_depth = 4\n")),
+        &tp(
+            "engrave",
+            "v90",
+            &format!("{W}[passes]\nmax_depth = 4\n{BARE}"),
+        ),
         stock(),
     );
     let on = run(
@@ -222,7 +235,7 @@ fn corner_sharpening_reaches_into_flat_area_corners() {
         &tp(
             "engrave",
             "v90",
-            &format!("{W}[passes]\nmax_depth = 4\ncorner_sharpening = true\n"),
+            &format!("{W}[passes]\nmax_depth = 4\nclear_flat = false\n"),
         ),
         stock(),
     );
@@ -317,7 +330,11 @@ fn codes_pass_and_fail() {
     assert!(run_err(&line, &t, stock()).contains(&"cam.pocket_2d.region.open".into()));
     // cam.engrave.flat_area: the 10 × 10 square at the full cone depth
     // has none (ρ 5 < 6); at max_depth 2 it has.
-    let t = tp("engrave", "v90", &format!("{W}[passes]\nmax_depth = 2\n"));
+    let t = tp(
+        "engrave",
+        "v90",
+        &format!("{W}[passes]\nmax_depth = 2\n{BARE}"),
+    );
     assert_eq!(codes(&run(&square, &t, stock())), ["cam.engrave.flat_area"]);
 }
 

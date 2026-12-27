@@ -712,6 +712,22 @@ impl Session {
         }
     }
 
+    /// The depths of the V-carving `t`, or of the one whose flat areas it
+    /// clears, that are below what the Sheet `r` allows.
+    pub fn carving_too_deep(
+        &self,
+        r: &ResolvedSetup,
+        divided: &Divided,
+        t: &fluut_model::project::Toolpath,
+    ) -> Vec<Diagnostic> {
+        let v = divided.picks_of(t);
+        let Some(tool) = self.tools.get(v.tool_ref()) else {
+            return Vec::new();
+        };
+        let found = crate::sheet::carving_too_deep(r, v, tool);
+        found.into_iter().map(|d| d.on(&t.id)).collect()
+    }
+
     /// What is not sure about the model of Setup `r`, to be said at the Setup
     /// too: the import may be long ago. Now that is a size in a file without a
     /// unit (#191), and picks that may mean something else since the file
@@ -2110,7 +2126,8 @@ impl Session {
                 };
                 // Artwork that is not there, or picks of another kind of
                 // Setup: said here by name.
-                let wrong = crate::artwork::wrong_picks(project, &self.store, rs, t);
+                let mut wrong = crate::artwork::wrong_picks(project, &self.store, rs, t);
+                wrong.extend(self.carving_too_deep(rs, &divided, t));
                 if !wrong.is_empty() {
                     reports.push(report(JobState::Failed, wrong, None));
                     continue;
@@ -2120,7 +2137,8 @@ impl Session {
                 // result has.
                 let on_sheet = match rs.kind {
                     SetupKind::Sheet => {
-                        let taken = crate::artwork::picked(&self.artwork_on(rs), t);
+                        let taken =
+                            crate::artwork::picked(&self.artwork_on(rs), divided.picks_of(t));
                         match SetupGeometry::transformed(&taken.geometry.bodies, &fr.to_work) {
                             Ok(g) => Some(g),
                             Err(e) => {
@@ -2149,6 +2167,7 @@ impl Session {
                     machine: machine.limits(),
                     post,
                     in_process,
+                    flat_of: divided.part(&t.id).and_then(|p| p.flat_of(&self.tools)),
                     rotary: fr.rotary_info().map(|i| RotaryInfo {
                         machine_axis: rotary_axis(&machine),
                         ..i

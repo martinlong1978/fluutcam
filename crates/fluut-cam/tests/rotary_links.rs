@@ -154,6 +154,7 @@ impl<'a> Job<'a> {
             machine: None,
             post: None,
             in_process: self.stock.map(|s| s.0),
+            flat_of: None,
             rotary: Some(RotaryInfo {
                 stock_radius: r,
                 stock_x: self.stock_x(),

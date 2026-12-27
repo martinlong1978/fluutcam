@@ -183,13 +183,13 @@ impl Graph {
                 let mut text = format!("{setup_hash}\n{}", toolpath_r_text(t, tool, m));
                 // What the calculation of a part says of the whole plan.
                 if let Some(part) = d.part(&t.id) {
-                    text.push_str(&part.text());
+                    text.push_str(&part.text(tools, m));
                     text.push('\n');
                 }
                 let mut deps = vec![setup.clone()];
                 // All that the calculation gets of the artwork.
                 if let Some(on) = &lying {
-                    let taken = crate::artwork::picked(on, t).text;
+                    let taken = crate::artwork::picked(on, d.picks_of(t)).text;
                     text.push_str(&format!("artwork:\n{taken}"));
                 }
                 if uses_stock(t, tool) {
