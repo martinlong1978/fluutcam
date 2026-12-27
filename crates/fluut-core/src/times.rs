@@ -81,7 +81,8 @@ impl TimeMemo {
 impl Session {
     /// Estimated machining time of a toolpath's current result, s (D11 §6),
     /// with its feeds and the project's machine, worked out from nothing.
-    /// For more than one toolpath use [`Session::time_estimates`].
+    /// For more than one toolpath use [`Session::time_estimates`]. Of a plan
+    /// it is the sum of its parts.
     pub fn time_estimate(&self, toolpath: &str) -> Option<f64> {
         let wanted = BTreeSet::from([toolpath]);
         self.times_of(&self.graph(), &wanted, &mut TimeMemo::default())
@@ -124,12 +125,16 @@ impl Session {
                 .hash(&NodeId::Result(id.to_owned()))
                 .and_then(|h| self.result_for(h))
         };
-        for (s, rs) in self.project.setups.iter().zip(resolve_all(&self.project)) {
+        let divided = self.divided();
+        let project = divided.project();
+        for (s, rs) in project.setups.iter().zip(resolve_all(project)) {
             let Ok(rs) = rs else {
                 continue;
             };
             for (at, t) in s.toolpaths.iter().enumerate() {
-                if !wanted.contains(t.id.as_str()) {
+                let of = divided.part(&t.id).map(|p| p.plan.as_str());
+                let of = of.filter(|p| wanted.contains(p));
+                if of.is_none() && !wanted.contains(t.id.as_str()) {
                     continue;
                 }
                 let (Some(result), Some(tool)) = (current(&t.id), self.tools.get(t.tool_ref()))
@@ -149,6 +154,17 @@ impl Session {
                     seconds += unwind_time(end, start, &k);
                 }
                 times.insert(t.id.clone(), seconds);
+            }
+        }
+        // A plan takes as long as its parts, and is known when they all are.
+        for id in wanted {
+            let parts = divided.parts_of(id);
+            if parts.iter().any(|t| t.id == **id) {
+                continue;
+            }
+            let each = parts.iter().map(|t| times.get(&t.id).copied());
+            if let Some(sum) = each.sum::<Option<f64>>().filter(|_| !parts.is_empty()) {
+                times.insert((*id).to_owned(), sum);
             }
         }
         times

@@ -39,6 +39,66 @@ flute_length = 20
   plunge = 600
   stepover = 1.2
   step_down = 2.0
+
+[[tool]]
+id = "big"
+name = "6 mm flat"
+number = 2
+shape = "flat"
+diameter = 6.0
+flute_length = 20
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 15000
+  feed = 3000
+  plunge = 700
+  stepover = 2.4
+  step_down = 3.0
+
+[[tool]]
+id = "small"
+name = "2 mm flat"
+number = 3
+shape = "flat"
+diameter = 2.0
+flute_length = 20
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 20000
+  feed = 900
+  plunge = 400
+  stepover = 0.8
+  step_down = 1.5
+
+[[tool]]
+id = "mid"
+name = "4 mm flat"
+number = 4
+shape = "flat"
+diameter = 4.0
+flute_length = 20
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 15000
+  feed = 2500
+  plunge = 650
+  stepover = 1.6
+  step_down = 2.5
+
+[[tool]]
+id = "tiny"
+name = "1.5 mm flat"
+number = 5
+shape = "flat"
+diameter = 1.5
+flute_length = 20
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 20000
+  feed = 600
+  plunge = 300
+  stepover = 0.5
+  step_down = 1.0
 "#;
 
 /// The curves of `one.dxf`: layer, then the lines of the entity.
@@ -81,8 +141,9 @@ const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" heigh
 /// The toolpaths, each alone on a Sheet of its own, because each one also
 /// depends on what those before it on the same Setup left of the stock.
 /// `t8` is on a 3-axis Setup and cuts the drawing itself. That Setup has the
-/// bodies of all files, so every new version of a file changes it.
-const PATHS: [(&str, &str, &str); 8] = [
+/// bodies of all files, so every new version of a file changes it. `t9` has a
+/// list of tools.
+const PATHS: [(&str, &str, &str); 9] = [
     ("t1", "trace", "drive_curves = [{ artwork = \"a1\" }]"),
     (
         "t2",
@@ -100,7 +161,27 @@ const PATHS: [(&str, &str, &str); 8] = [
          boundary = { curves = [{ artwork = \"a4\" }] }",
     ),
     ("t8", "trace", "drive_curves = [{ body = \"b-g1.1\" }]"),
+    ("t9", "pocket_2d", "drive_curves = [{ artwork = \"a2\" }]"),
 ];
+
+/// What is calculated: the toolpaths, and the parts of the one with a list.
+const NODES: [&str; 11] = [
+    "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9~1", "t9~2", "t9~3",
+];
+
+const LIST: [&str; 3] = ["shop#big", "shop#flat", "shop#small"];
+
+/// The file text of a list, of `tool` or `tool, stepover = 1`.
+fn list_text(tools: &[&str]) -> String {
+    let entry = |t: &&str| {
+        let (tool, more) = t.split_at(t.find(',').unwrap_or(t.len()));
+        format!("{{ tool = \"{tool}\"{more} }}")
+    };
+    format!(
+        "[{}]",
+        tools.iter().map(entry).collect::<Vec<_>>().join(", ")
+    )
+}
 
 fn text(hidden: &str) -> String {
     let mut s = String::from(
@@ -141,14 +222,24 @@ fn text(hidden: &str) -> String {
                 .unwrap();
             }
         }
+        let list = *t == "t9";
+        let tool = if list { "" } else { "tool = \"shop#flat\"" };
         write!(
             s,
             "\n  [[setup.toolpath]]\n  id = \"{t}\"\n  name = \"{t}\"\n  type = \"{ty}\"\n  \
-             tool = \"shop#flat\"\n    [setup.toolpath.geometry]\n    {}\n    \
+             {tool}\n    [setup.toolpath.geometry]\n    {}\n    \
              [setup.toolpath.heights]\n    bottom = {{ ref = \"stock_top\", offset = -2 }}\n",
             geometry.replace("HIDDEN", hidden)
         )
         .unwrap();
+        if list {
+            write!(
+                s,
+                "    [setup.toolpath.passes]\n    tools = {}\n    wall_allowance = 0.2\n",
+                list_text(&LIST)
+            )
+            .unwrap();
+        }
     }
     s
 }
@@ -199,12 +290,11 @@ fn project(name: &str) -> (Session, PathBuf) {
 
 fn hashes(s: &Session) -> Vec<String> {
     let g = s.graph();
-    let hash = |(t, ..): &(&str, _, _)| {
-        g.hash(&NodeId::Result((*t).into()))
-            .unwrap_or("none")
-            .to_owned()
+    let hash = |t: &&str| {
+        let h = g.hash(&NodeId::Result((*t).into()));
+        h.unwrap_or("none").to_owned()
     };
-    PATHS.iter().map(hash).collect()
+    NODES.iter().map(hash).collect()
 }
 
 type Work = BTreeMap<String, (Option<Arc<ToolpathResult>>, Vec<Diagnostic>)>;
@@ -233,7 +323,7 @@ fn assert_true(s: &mut Session, d: &Path, what: &str) {
     let f = cold.join("p.fluut");
     std::fs::write(&f, fluut_model::project::write(&s.project)).unwrap();
     let mut fresh = Session::open(&f, &[]).unwrap();
-    let current: BTreeMap<String, Arc<ToolpathResult>> = (s.project.setups.iter())
+    let current: BTreeMap<String, Arc<ToolpathResult>> = (s.divided().project().setups.iter())
         .flat_map(|x| x.toolpaths.iter())
         .filter_map(|t| Some((t.id.clone(), s.result(&t.id)?)))
         .collect();
@@ -294,6 +384,24 @@ fn param(s: &mut Session, key: &str, v: &str) {
     }
 }
 
+/// Sets `key` of the toolpath with the list.
+fn pocket(s: &mut Session, key: &str, v: &str) {
+    s.apply(Edit::set_toolpath_field("t9", key, Some(v)))
+        .unwrap();
+}
+
+fn list<const N: usize>(s: &mut Session, tools: [&str; N]) {
+    pocket(s, "passes.tools", &list_text(&tools));
+}
+
+/// Changes the tool library.
+fn library(s: &mut Session, d: &Path, from: &str, to: &str) {
+    assert!(TOOLS.contains(from), "{from}");
+    let t = TOOLS.replacen(from, to, 1);
+    std::fs::write(d.join("tools/shop.toml"), t).unwrap();
+    s.reload_tool_libraries();
+}
+
 fn file(s: &mut Session, d: &Path, id: &str, text: &str) {
     let f = if id == "g1" { "one.dxf" } else { "two.svg" };
     write(d, f, text);
@@ -314,32 +422,44 @@ fn svg(from: &str, to: &str) -> String {
 
 type Change = fn(&mut Session, &Path);
 
-/// Every input: what changes, the toolpaths `t1` to `t8` that it changes, and
-/// how it is done. `x` is out of date, `.` stays current.
+/// Every input: what changes, which of [`NODES`] it changes, and how it is
+/// done. `x` is out of date, `.` stays current.
 const TABLE: &[(&str, &str, Change)] = &[
     // The place of artwork.
-    ("a1 at", "xx......", |s, _| place(s, "a1", "at", "[1, 0]")),
-    ("a1 anchor", "xx......", |s, _| {
+    ("a1 at", "xx...... ...", |s, _| {
+        place(s, "a1", "at", "[1, 0]")
+    }),
+    ("a1 anchor", "xx...... ...", |s, _| {
         place(s, "a1", "anchor", "\"left\"")
     }),
-    ("a1 turn", "xx......", |s, _| place(s, "a1", "turn", "10")),
-    ("a1 scale", "xx......", |s, _| {
+    ("a1 turn", "xx...... ...", |s, _| {
+        place(s, "a1", "turn", "10")
+    }),
+    ("a1 scale", "xx...... ...", |s, _| {
         place(s, "a1", "scale", "[0.5, 0.5]")
     }),
-    ("a1 mirror", "xx......", |s, _| {
+    ("a1 mirror", "xx...... ...", |s, _| {
         place(s, "a1", "mirror", "true")
     }),
-    ("a1 hidden", "........", |s, _| {
+    ("a1 hidden", "........ ...", |s, _| {
         place(s, "a1", "hidden", "true")
     }),
-    ("a1 locked", "........", |s, _| {
+    ("a1 locked", "........ ...", |s, _| {
         place(s, "a1", "locked", "true")
     }),
-    ("a2 at", "..x.....", |s, _| place(s, "a2", "at", "[0, 1]")),
-    ("a3 at", "...xx.x.", |s, _| place(s, "a3", "at", "[1, 1]")),
-    ("a4 at", "......x.", |s, _| place(s, "a4", "at", "[2, 0]")),
-    ("a5 at", "........", |s, _| place(s, "a5", "at", "[2, 0]")),
-    ("drawing order", "........", |s, _| {
+    ("a2 at", "..x..... xxx", |s, _| {
+        place(s, "a2", "at", "[0, 1]")
+    }),
+    ("a3 at", "...xx.x. ...", |s, _| {
+        place(s, "a3", "at", "[1, 1]")
+    }),
+    ("a4 at", "......x. ...", |s, _| {
+        place(s, "a4", "at", "[2, 0]")
+    }),
+    ("a5 at", "........ ...", |s, _| {
+        place(s, "a5", "at", "[2, 0]")
+    }),
+    ("drawing order", "........ ...", |s, _| {
         for setup in sheets(s) {
             s.apply(Edit::Artwork(ArtworkEdit::MovePlace {
                 setup,
@@ -350,7 +470,7 @@ const TABLE: &[(&str, &str, Change)] = &[
         }
     }),
     // Not there any more.
-    ("a1 off the Sheet", "xx......", |s, _| {
+    ("a1 off the Sheet", "xx...... ...", |s, _| {
         for setup in sheets(s) {
             s.apply(Edit::Artwork(ArtworkEdit::Unplace {
                 setup,
@@ -359,35 +479,35 @@ const TABLE: &[(&str, &str, Change)] = &[
             .unwrap();
         }
     }),
-    ("a3 removed", "...xx.x.", |s, _| {
+    ("a3 removed", "...xx.x. ...", |s, _| {
         s.apply(Edit::Artwork(ArtworkEdit::Remove("a3".into())))
             .unwrap();
     }),
-    ("a5 removed", "........", |s, _| {
+    ("a5 removed", "........ ...", |s, _| {
         s.apply(Edit::Artwork(ArtworkEdit::Remove("a5".into())))
             .unwrap();
     }),
     // What an artwork is.
-    ("a1 name", "........", |s, _| {
+    ("a1 name", "........ ...", |s, _| {
         set(s, "a1", "name", "\"New\"")
     }),
     // The holes are in the frame, so the box and the picked line stay.
-    ("a1 layers, one less", "x.......", |s, _| {
+    ("a1 layers, one less", "x....... ...", |s, _| {
         set(s, "a1", "layers", "[\"Frame\"]")
     }),
-    ("a1 layers, not the picked one", "xx......", |s, _| {
+    ("a1 layers, not the picked one", "xx...... ...", |s, _| {
         set(s, "a1", "layers", "[\"Holes\"]")
     }),
-    ("a1 layers, all by name", "........", |s, _| {
+    ("a1 layers, all by name", "........ ...", |s, _| {
         set(s, "a1", "layers", "[\"Frame\", \"Holes\"]")
     }),
-    ("a1 source", "xx......", |s, _| {
+    ("a1 source", "xx...... ...", |s, _| {
         set(s, "a1", "source", "\"g2\"")
     }),
-    ("a2 layers", "..x.....", |s, _| {
+    ("a2 layers", "..x..... xxx", |s, _| {
         set(s, "a2", "layers", "[\"Frame\", \"Holes\"]")
     }),
-    ("more artwork", "........", |s, _| {
+    ("more artwork", "........ ...", |s, _| {
         s.apply(Edit::Artwork(ArtworkEdit::Add {
             at: Some(0),
             text: "[[artwork]]\nid = \"a6\"\nkind = \"file\"\nsource = \"g1\"\n".into(),
@@ -404,84 +524,84 @@ const TABLE: &[(&str, &str, Change)] = &[
         }
     }),
     // The files.
-    ("the picked line moves", "xx....xx", |s, d| {
+    ("the picked line moves", "xx....xx ...", |s, d| {
         file(s, d, "g1", &with(0, line("Frame", [0, -5], [60, 0])))
     }),
-    ("another line moves, in the box", "x.....xx", |s, d| {
+    ("another line moves, in the box", "x.....xx ...", |s, d| {
         file(s, d, "g1", &with(2, line("Frame", [60, 40], [0, 39])))
     }),
-    ("a hole gets larger", "x.x....x", |s, d| {
+    ("a hole gets larger", "x.x....x xxx", |s, d| {
         file(s, d, "g1", &with(4, circle("Holes", 15, 20, 6)))
     }),
-    ("a hole more", "x.x....x", |s, d| {
+    ("a hole more", "x.x....x xxx", |s, d| {
         let mut c = curves();
         c.push(circle("Holes", 30, 20, 2));
         file(s, d, "g1", &dxf(&c));
     }),
-    ("a curve that cannot be read", "x.x....x", |s, d| {
+    ("a curve that cannot be read", "x.x....x xxx", |s, d| {
         let mut c = curves();
         c.push("0\nCIRCLE\n8\nHoles\n10\n30\n20\n20\n40\nx\n".into());
         file(s, d, "g1", &dxf(&c));
     }),
-    ("a layer more, in the box", "x......x", |s, d| {
+    ("a layer more, in the box", "x......x ...", |s, d| {
         let mut c = curves();
         c.push(line("Notes", [10, 10], [12, 10]));
         file(s, d, "g1", &dxf(&c));
     }),
-    ("only the text of the file", ".......x", |s, d| {
+    ("only the text of the file", ".......x ...", |s, d| {
         file(s, d, "g1", &format!("999\nA note\n{}", dxf(&curves())))
     }),
-    ("a colour", ".......x", |s, d| {
+    ("a colour", ".......x ...", |s, d| {
         file(s, d, "g2", &svg("#ff0000", "#00ff00"))
     }),
-    ("the name of a shape", ".......x", |s, d| {
+    ("the name of a shape", ".......x ...", |s, d| {
         file(s, d, "g2", &svg("plate", "panel"))
     }),
-    ("the shown curve grows", "...xx.xx", |s, d| {
+    ("the shown curve grows", "...xx.xx ...", |s, d| {
         file(s, d, "g2", &svg("width=\"30\"", "width=\"31\""))
     }),
     // It is all that the drawing shows, so its middle, and with it the whole
     // of it, is still at the same place of the sheet. The hidden one is not.
-    ("the shown curve moves", "....x..x", |s, d| {
+    ("the shown curve moves", "....x..x ...", |s, d| {
         file(s, d, "g2", &svg("x=\"15\"", "x=\"14\""))
     }),
-    ("the hidden curve moves", "....x..x", |s, d| {
+    ("the hidden curve moves", "....x..x ...", |s, d| {
         file(s, d, "g2", &svg("cx=\"30\"", "cx=\"31\""))
     }),
-    ("the hidden curve is shown", "...xx.xx", |s, d| {
+    ("the hidden curve is shown", "...xx.xx ...", |s, d| {
         file(s, d, "g2", &svg("display=\"none\" ", ""))
     }),
     // The Sheet.
-    ("width", "xxxxxxx.", |s, _| {
+    ("width", "xxxxxxx. xxx", |s, _| {
         sheet(s, "sheet", "{ width = 101, length = 80, thickness = 6 }")
     }),
-    ("length", "xxxxxxx.", |s, _| {
+    ("length", "xxxxxxx. xxx", |s, _| {
         sheet(s, "sheet", "{ width = 100, length = 81, thickness = 6 }")
     }),
-    ("thickness", "xxxxxxx.", |s, _| {
+    ("thickness", "xxxxxxx. xxx", |s, _| {
         sheet(s, "sheet", "{ width = 100, length = 80, thickness = 5 }")
     }),
-    ("work zero, place", "xxxxxxx.", |s, _| {
+    ("work zero, place", "xxxxxxx. xxx", |s, _| {
         sheet(
             s,
             "zero",
             "{ method = \"sheet\", at = \"front_left\", z = \"top\" }",
         )
     }),
-    ("work zero, height", "xxxxxxx.", |s, _| {
+    ("work zero, height", "xxxxxxx. xxx", |s, _| {
         sheet(
             s,
             "zero",
             "{ method = \"sheet\", at = \"centre\", z = \"table\" }",
         )
     }),
-    ("cut_through", "xxxxxxx.", |s, _| {
+    ("cut_through", "xxxxxxx. xxx", |s, _| {
         sheet(s, "cut_through", "0.5")
     }),
-    ("clearance", "xxxxxxx.", |s, _| {
+    ("clearance", "xxxxxxx. xxx", |s, _| {
         sheet(s, "clearance", "{ kind = \"plane\", offset = 25 }")
     }),
-    ("fixtures", "xxxxxxx.", |s, _| {
+    ("fixtures", "xxxxxxx. xxx", |s, _| {
         sheet(
             s,
             "fixtures",
@@ -489,10 +609,10 @@ const TABLE: &[(&str, &str, Change)] = &[
         )
     }),
     // The toolpath and its tool.
-    ("depth", "xxxxxxxx", |s, _| {
+    ("depth", "xxxxxxxx xxx", |s, _| {
         param(s, "heights.bottom", "{ ref = \"stock_top\", offset = -3 }")
     }),
-    ("the picks", "x.......", |s, _| {
+    ("the picks", "x....... ...", |s, _| {
         let p = "[{ artwork = \"a5\" }]";
         s.apply(Edit::set_toolpath_field(
             "t1",
@@ -501,10 +621,85 @@ const TABLE: &[(&str, &str, Change)] = &[
         ))
         .unwrap();
     }),
-    ("the tool", "xxxxxxxx", |s, d| {
+    ("the tool", "xxxxxxxx .xx", |s, d| {
         let t = TOOLS.replace("diameter = 3.0", "diameter = 2.5");
         std::fs::write(d.join("tools/shop.toml"), t).unwrap();
         s.reload_tool_libraries();
+    }),
+    // A list of tools (#144): its parts are calculated, each with its own.
+    ("a tool only in the list", "........ xxx", |s, d| {
+        library(s, d, "diameter = 6.0", "diameter = 5.5")
+    }),
+    ("the last tool of the list", "........ ..x", |s, d| {
+        library(s, d, "diameter = 2.0", "diameter = 1.9")
+    }),
+    ("its stepover in the library", "........ ..x", |s, d| {
+        library(s, d, "stepover = 0.8", "stepover = 0.7")
+    }),
+    ("its step-down in the library", "........ ..x", |s, d| {
+        library(s, d, "step_down = 1.5", "step_down = 1.4")
+    }),
+    ("its feed in the library", "........ ...", |s, d| {
+        library(s, d, "feed = 900", "feed = 800")
+    }),
+    ("the first entry, tool", "........ xxx", |s, _| {
+        list(s, ["shop#mid", "shop#flat", "shop#small"])
+    }),
+    ("the second entry, tool", "........ .xx", |s, _| {
+        list(s, ["shop#big", "shop#mid", "shop#small"])
+    }),
+    ("the last entry, tool", "........ ..x", |s, _| {
+        list(s, ["shop#big", "shop#flat", "shop#tiny"])
+    }),
+    ("two entries change places", "........ .xx", |s, _| {
+        list(s, ["shop#big", "shop#small", "shop#flat"])
+    }),
+    ("an entry less", "........ .xx", |s, _| {
+        list(s, ["shop#big", "shop#flat"])
+    }),
+    // The last tool goes along the wall and says what is left.
+    ("an entry more", "........ ..x", |s, _| {
+        list(s, ["shop#big", "shop#flat", "shop#small", "shop#tiny"])
+    }),
+    ("the first entry, stepover", "........ xxx", |s, _| {
+        list(s, ["shop#big, stepover = 2.1", "shop#flat", "shop#small"])
+    }),
+    ("the second entry, stepover", "........ .xx", |s, _| {
+        list(s, ["shop#big", "shop#flat, stepover = 1.1", "shop#small"])
+    }),
+    ("the last entry, stepover", "........ ..x", |s, _| {
+        list(s, ["shop#big", "shop#flat", "shop#small, stepover = 0.6"])
+    }),
+    ("the second entry, step_down", "........ .xx", |s, _| {
+        list(s, ["shop#big", "shop#flat, step_down = 1", "shop#small"])
+    }),
+    ("the entries, feed and speed", "........ ...", |s, _| {
+        list(
+            s,
+            [
+                "shop#big, feed = 77",
+                "shop#flat, spindle_rpm = 7777",
+                "shop#small",
+            ],
+        )
+    }),
+    ("wall_allowance", "........ xxx", |s, _| {
+        pocket(s, "passes.wall_allowance", "0.3")
+    }),
+    ("wall_pass", "........ ..x", |s, _| {
+        pocket(s, "passes.wall_pass", "\"first\"")
+    }),
+    ("pocket_order", "........ xxx", |s, _| {
+        pocket(s, "passes.pocket_order", "\"shortest\"")
+    }),
+    ("stock_to_leave", "........ xxx", |s, _| {
+        pocket(s, "passes.stock_to_leave", "0.1")
+    }),
+    ("the plan's name", "........ ...", |s, _| {
+        pocket(s, "name", "\"New\"")
+    }),
+    ("coolant", "........ ...", |s, _| {
+        pocket(s, "tool_params.coolant", "\"mist\"")
     }),
 ];
 
@@ -516,11 +711,11 @@ fn compare(name: &str, wrong: impl Fn(char, bool) -> bool) {
         let before = hashes(&s);
         change(&mut s, &d);
         let after = hashes(&s);
-        for (i, w) in wanted.chars().enumerate() {
+        for (i, w) in wanted.chars().filter(|c| *c != ' ').enumerate() {
             let changed = before[i] != after[i];
             if wrong(w, changed) {
                 let is = if changed { "out of date" } else { "current" };
-                writeln!(out, "{what}: {} is {is}", PATHS[i].0).unwrap();
+                writeln!(out, "{what}: {} is {is}", NODES[i]).unwrap();
             }
         }
         s.close();
@@ -531,6 +726,45 @@ fn compare(name: &str, wrong: impl Fn(char, bool) -> bool) {
 #[test]
 fn every_change_makes_the_toolpaths_that_it_touches_out_of_date() {
     compare("touched", |wanted, changed| wanted == 'x' && !changed);
+}
+
+#[test]
+fn feeds_and_speeds_of_a_list_go_into_the_program_of_their_part() {
+    let post = |s: &Session| {
+        let g = s.graph();
+        ["t9~1", "t9~2", "t9~3"].map(|t| g.hash(&NodeId::Post(t.into())).map(str::to_owned))
+    };
+    let changes: [(&str, Change); 5] = [
+        ("x..", |s, _| {
+            list(s, ["shop#big, feed = 77", "shop#flat", "shop#small"])
+        }),
+        (".x.", |s, _| {
+            list(
+                s,
+                ["shop#big", "shop#flat, spindle_rpm = 7777", "shop#small"],
+            )
+        }),
+        ("..x", |s, d| library(s, d, "feed = 900", "feed = 800")),
+        ("..x", |s, d| library(s, d, "number = 3", "number = 9")),
+        ("xxx", |s, _| pocket(s, "tool_params.coolant", "\"mist\"")),
+    ];
+    for (i, (wanted, change)) in changes.into_iter().enumerate() {
+        let (mut s, d) = project("post");
+        let sim = |s: &Session| {
+            let g = s.graph();
+            g.hash(&NodeId::Simulation("s9".into())).map(str::to_owned)
+        };
+        let (before, sim0) = (post(&s), sim(&s));
+        assert!(before.iter().all(Option::is_some));
+        change(&mut s, &d);
+        let after = post(&s);
+        let is: String = (0..3)
+            .map(|k| if before[k] == after[k] { '.' } else { 'x' })
+            .collect();
+        assert_eq!(is, wanted, "change {i}");
+        assert_ne!(sim(&s), sim0, "change {i}: the simulation");
+        s.close();
+    }
 }
 
 #[test]

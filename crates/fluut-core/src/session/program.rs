@@ -159,7 +159,8 @@ impl Session {
     /// The Setups that move the tool, in the order of the program, each with
     /// the state of its simulation.
     pub fn simulation_checks(&self, settings: &SimSettings) -> Vec<SetupCheck> {
-        let setups = self.project.setups.iter();
+        let divided = self.divided();
+        let setups = divided.project().setups.iter();
         setups
             .filter(|s| s.toolpaths.iter().any(|t| moves(&t)))
             .map(|s| {
@@ -188,8 +189,9 @@ impl Session {
 
     /// What stops a program of the Setups that `chosen` accepts.
     pub(super) fn program_notes(&self, chosen: &dyn Fn(&str) -> bool) -> Vec<ProgramNote> {
-        let setups: Vec<&Setup> = self
-            .project
+        let divided = self.divided();
+        let setups: Vec<&Setup> = divided
+            .project()
             .setups
             .iter()
             .map(|s| &**s)
@@ -334,7 +336,8 @@ impl Session {
     /// The Setups of a program whose work zero the operator sets again at a
     /// stop.
     pub(super) fn zeros_set_again(&self, chosen: &dyn Fn(&str) -> bool) -> BTreeSet<String> {
-        let setups = self.project.setups.iter().map(|s| &**s);
+        let divided = self.divided();
+        let setups = divided.project().setups.iter().map(|s| &**s);
         let setups: Vec<&Setup> = setups.filter(|s| chosen(&s.id)).collect();
         self.new_zeros(&setups).1
     }

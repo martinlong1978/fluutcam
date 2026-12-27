@@ -436,24 +436,30 @@ impl Session {
         }
         let graph = self.graph();
         let result = |id: &str| self.result_for(graph.hash(&NodeId::Result(id.to_owned()))?);
-        let stages = self.project.setups.iter().zip(&resolved).map(|(s, r)| {
-            let r = r.as_ref().ok()?;
-            let f = self
-                .setup_bodies(r)
-                .and_then(|b| SetupFrame::new(r, b))
-                .ok()?;
-            let on = || s.toolpaths.iter().filter(|t| t.is_enabled());
-            let is_move = |t: &&Toolpath| t.kind() != ToolpathTypeId::ManualNc;
-            let first = on().position(|t| is_move(&t));
-            let last = on().enumerate().filter(|(_, t)| is_move(t)).last();
-            let last = last.map(|(i, _)| i);
-            let stop = |from: Option<usize>, to: Option<usize>| {
-                on().enumerate().any(|(i, t)| {
-                    is_stop(t) && from.is_none_or(|f| i > f) && to.is_none_or(|l| i < l)
-                })
-            };
-            let moves =
-                on().enumerate()
+        let divided = self.divided();
+        let stages = divided
+            .project()
+            .setups
+            .iter()
+            .zip(&resolved)
+            .map(|(s, r)| {
+                let r = r.as_ref().ok()?;
+                let f = self
+                    .setup_bodies(r)
+                    .and_then(|b| SetupFrame::new(r, b))
+                    .ok()?;
+                let on = || s.toolpaths.iter().filter(|t| t.is_enabled());
+                let is_move = |t: &&Toolpath| t.kind() != ToolpathTypeId::ManualNc;
+                let first = on().position(|t| is_move(&t));
+                let last = on().enumerate().filter(|(_, t)| is_move(t)).last();
+                let last = last.map(|(i, _)| i);
+                let stop = |from: Option<usize>, to: Option<usize>| {
+                    on().enumerate().any(|(i, t)| {
+                        is_stop(t) && from.is_none_or(|f| i > f) && to.is_none_or(|l| i < l)
+                    })
+                };
+                let moves = on()
+                    .enumerate()
                     .filter(|(_, t)| is_move(t))
                     .map(|(i, t)| {
                         let tool = self.tools.get(t.tool_ref());
@@ -477,19 +483,19 @@ impl Session {
                         }
                     })
                     .collect();
-            // The Setups its stock comes from.
-            let mut carries = Vec::new();
-            let mut at = carried_from(r);
-            while let Some(i) = at.and_then(|id| self.project.setup_index(id)) {
-                if carries.contains(&i) {
-                    break;
+                // The Setups its stock comes from.
+                let mut carries = Vec::new();
+                let mut at = carried_from(r);
+                while let Some(i) = at.and_then(|id| self.project.setup_index(id)) {
+                    if carries.contains(&i) {
+                        break;
+                    }
+                    carries.push(i);
+                    at = resolved[i].as_ref().ok().and_then(carried_from);
                 }
-                carries.push(i);
-                at = resolved[i].as_ref().ok().and_then(carried_from);
-            }
-            let stops = (stop(None, first), stop(last, None), stop(None, None));
-            Some(Stage::new(s, r, &f, moves, stops, carries))
-        });
+                let stops = (stop(None, first), stop(last, None), stop(None, None));
+                Some(Stage::new(s, r, &f, moves, stops, carries))
+            });
         Some(Table {
             stages: stages.collect(),
             nearest: self

@@ -454,11 +454,12 @@ impl Session {
         out: &mut Vec<Found>,
     ) -> (Vec<SetupPlaces>, Option<String>) {
         let axis = m.turning_axis();
-        let used: Vec<(usize, _)> = self
-            .project
+        let divided = self.divided();
+        let project = divided.project();
+        let used: Vec<(usize, _)> = project
             .setups
             .iter()
-            .zip(resolve_all(&self.project))
+            .zip(resolve_all(project))
             .enumerate()
             .filter_map(|(si, (s, r))| Some((si, (s, r.ok()?))))
             .filter(|(_, (s, _))| chosen(&s.id))

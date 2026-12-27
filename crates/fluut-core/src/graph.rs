@@ -4,6 +4,7 @@
 //! by a hash of its inputs. A node whose hash is not in the cache is stale.
 
 use crate::ALGORITHM_VERSION;
+use crate::plan::Divided;
 use crate::store::ModelStore;
 use fluut_model::hash::{setup_text, sha256_hex, toolpath_p_text, toolpath_r_text};
 use fluut_model::params::ToolpathTypeId;
@@ -73,10 +74,12 @@ fn setup_sources<'a>(s: &ResolvedSetup, p: &'a Project, store: &ModelStore) -> V
 }
 
 impl Graph {
-    /// The graph of `p`. `machine` is the text of the project's machine as
+    /// The graph of the project `d`, whose plans are divided: each part has
+    /// its own result. `machine` is the text of the project's machine as
     /// resolved now (its limits and axes change results); it goes into
     /// every Setup's hash.
-    pub fn build(p: &Project, store: &ModelStore, tools: &ToolStore, machine: &str) -> Graph {
+    pub fn build(d: &Divided, store: &ModelStore, tools: &ToolStore, machine: &str) -> Graph {
+        let p = d.project();
         let mut nodes = BTreeMap::new();
         for g in &p.geometry {
             // The same file read in another unit is another model.
@@ -178,6 +181,11 @@ impl Graph {
                 let tool = tools.get(t.tool_ref());
                 let m = material.as_deref();
                 let mut text = format!("{setup_hash}\n{}", toolpath_r_text(t, tool, m));
+                // What the calculation of a part says of the whole plan.
+                if let Some(part) = d.part(&t.id) {
+                    let (left, last) = (part.says_left, part.is_last());
+                    text.push_str(&format!("part = {left} {last}\n"));
+                }
                 let mut deps = vec![setup.clone()];
                 // All that the calculation gets of the artwork.
                 if let Some(on) = &lying {
