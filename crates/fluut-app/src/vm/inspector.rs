@@ -73,6 +73,8 @@ pub struct DiagVm {
     pub error: bool,
     pub code: String,
     pub text: String,
+    /// Where it is, to go to.
+    pub places: Vec<[f64; 3]>,
 }
 
 impl DiagVm {
@@ -81,6 +83,7 @@ impl DiagVm {
             error: d.severity == Severity::Error,
             code: d.code.clone(),
             text: diagnostic(d),
+            places: d.places.clone(),
         }
     }
 

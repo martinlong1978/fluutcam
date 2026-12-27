@@ -14,7 +14,7 @@ pub enum Severity {
     Warning,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Diagnostic {
     /// `param.…` for parameter rules, `cam.…` for calculation findings.
     pub code: String,
@@ -24,6 +24,9 @@ pub struct Diagnostic {
     pub toolpath: Option<String>,
     /// Field path (`passes.step_down`), when it belongs to one.
     pub field: Option<String>,
+    /// Where it is, in the work frame of the Setup, mm: for the window to
+    /// show. The message names only the first few.
+    pub places: Vec<[f64; 3]>,
 }
 
 impl Diagnostic {
@@ -34,6 +37,7 @@ impl Diagnostic {
             message: message.into(),
             toolpath: None,
             field: None,
+            places: Vec::new(),
         }
     }
 
@@ -51,6 +55,11 @@ impl Diagnostic {
 
     pub fn on(mut self, toolpath: &str) -> Diagnostic {
         self.toolpath = Some(toolpath.to_owned());
+        self
+    }
+
+    pub fn with_places(mut self, places: Vec<[f64; 3]>) -> Diagnostic {
+        self.places = places;
         self
     }
 

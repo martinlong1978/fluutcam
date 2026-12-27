@@ -77,6 +77,9 @@ pub struct ViewportState {
     outlined: Option<(usize, [u32; 4], Vec<bool>)>,
     /// What of the simulation the last frame showed.
     pub(crate) sim: SimShown,
+    /// Where the last frame marked the places of the messages of the selected
+    /// toolpath, and whether each is the one looked at.
+    pub(crate) place_marks: Vec<(Pos2, bool)>,
 }
 
 /// What of the simulation the viewport shows (#214).
@@ -128,6 +131,7 @@ impl ViewportState {
             drawn: None,
             tinted: None,
             hover_at: None,
+            place_marks: Vec::new(),
             handle_drag: None,
             handle_marks: Vec::new(),
             arrange: Arrange::default(),
@@ -678,6 +682,7 @@ pub fn show(
         if let Some(snap) = jobs.snapshot.clone() {
             let setup = viewed_setup(&snap, state).unwrap_or_default();
             let on_sheet = keep_view(vs, state, &snap, &setup, rect.size());
+            super::places::go(vs, state);
             move_camera(ui, &resp, vs, state, on_sheet);
             let scene = scene_of(&snap, &setup);
             let flat = vs.camera.flat.then_some(Flat {
@@ -692,6 +697,7 @@ pub fn show(
                 (&snap, scene, &setup),
                 flat.as_ref(),
             );
+            super::places::draw(&painter, vs, state, &snap, rect);
             if let Some(on) = &on {
                 arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
             }
@@ -712,6 +718,7 @@ pub fn show(
     upload(vs, rs, &snap, (&setup, state.path_frame), stock);
     let size = rect.size();
     let on_sheet = keep_view(vs, state, &snap, &setup, size);
+    super::places::go(vs, state);
     move_camera(ui, &resp, vs, state, on_sheet);
     let measuring = state.pick.is_none() && state.display.measure.is_some();
     let section_picking =
@@ -1052,8 +1059,9 @@ pub fn show(
         f.over(&painter, p, sheet, &shapes);
     }
     // Overlay: the work-zero triad at the origin of W, with its labels.
+    let camera = vs.camera;
     let px = |v: glam::Vec3| {
-        vs.camera
+        camera
             .project(v, glam::Vec2::new(size.x, size.y))
             .map(|q| rect.min + Vec2::new(q.x, q.y))
     };
@@ -1077,6 +1085,7 @@ pub fn show(
     if let Some(q) = vs.sim.finding.and_then(|p| px(glam::Vec3::from(p))) {
         painter.circle_stroke(q, 9.0, Stroke::new(2.5, c(brand::RED)));
     }
+    super::places::draw(&painter, vs, state, &snap, rect);
     // Measure's points and its dimension line (#61).
     if let (Some(m), Some(sc)) = (&tool_measure, scene) {
         measure_overlay(&painter, &px, m, sc, snap.project.units);

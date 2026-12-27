@@ -558,7 +558,7 @@ fn left_in(
     }
     let least = reach.iter().map(|t| t.radius).fold(f64::INFINITY, f64::min);
     let how = if n == 1 { "place" } else { "places" };
-    Ok(Some(Diagnostic::warning(
+    let d = Diagnostic::warning(
         "cam.pocket_2d.left",
         format!(
             "{:.2} mm² is left in {n} {how}: the smallest tool, {} mm, does not reach {}",
@@ -566,7 +566,9 @@ fn left_in(
             2.0 * least,
             places(&seen)
         ),
-    )))
+    );
+    let at = seen.iter().map(|p| [p.x(), p.y(), p.z()]).collect();
+    Ok(Some(d.with_places(at)))
 }
 
 /// A point in the area `a`: in the middle of the widest piece half way up.

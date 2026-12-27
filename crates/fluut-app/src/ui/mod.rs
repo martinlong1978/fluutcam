@@ -26,6 +26,7 @@ mod machines;
 mod model_tools;
 mod palette;
 mod place;
+mod places;
 mod post_import;
 mod post_warnings;
 mod posting;
@@ -116,6 +117,10 @@ pub struct UiState {
     pub step: Step,
     /// The finding looked at, in the work frame.
     pub focus: Option<[f32; 3]>,
+    /// The place of a message that the user went to, in the work frame, and
+    /// the one that the view is to turn to in the next frame.
+    pub place: Option<[f64; 3]>,
+    pub go_to: Option<[f64; 3]>,
     /// The browser row being renamed.
     pub renaming: Option<browser::Renaming>,
     /// The selection field being picked on the model.
@@ -224,6 +229,8 @@ impl Default for UiState {
             stock_colour: StockColour::Plain,
             step: Step::Move,
             focus: None,
+            place: None,
+            go_to: None,
             renaming: None,
             pick: None,
             new_project: None,
@@ -931,20 +938,21 @@ impl TabViewer for Tabs<'_> {
 }
 
 /// Load warnings and the diagnostics of every toolpath.
-fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
+fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState) {
     let Some(s) = &jobs.snapshot else {
         ui.label(tr("messages-empty"));
         return;
     };
-    let mut rows: Vec<(String, &fluut_model::Diagnostic)> =
-        s.warnings.iter().map(|d| (String::new(), d)).collect();
+    let mut rows: Vec<(&str, String, &fluut_model::Diagnostic)> = (s.warnings.iter())
+        .map(|d| ("", String::new(), d))
+        .collect();
     for st in &s.project.setups {
         for t in &st.toolpaths {
             // A message on one tool of several has the name of that part.
             let of =
                 |d: &fluut_model::Diagnostic| d.toolpath.as_deref().and_then(|id| s.toolpath(id));
             let name = |d| data(&of(d).unwrap_or(t).name);
-            rows.extend(s.diagnostics(&t.id).iter().map(|d| (name(d), d)));
+            rows.extend((s.diagnostics(&t.id).iter()).map(|d| (&*t.id, name(d), d)));
         }
     }
     if rows.is_empty() {
@@ -953,7 +961,7 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
     }
     let p = Palette::get(state.dark);
     egui::ScrollArea::vertical().show(ui, |ui| {
-        for (who, d) in rows {
+        for (id, who, d) in rows {
             ui.horizontal_wrapped(|ui| {
                 let (sev, col) = if d.is_error() {
                     ("severity-error", brand::RED)
@@ -964,7 +972,12 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
                 if !who.is_empty() {
                     ui.label(egui::RichText::new(who).color(c(p.weak_text)));
                 }
-                ui.label(diagnostic(d)).on_hover_text(&d.code);
+                let r = if d.places.is_empty() {
+                    ui.label(diagnostic(d))
+                } else {
+                    places::link(ui, state, id, diagnostic(d).into(), &d.places)
+                };
+                r.on_hover_text(&d.code);
             });
         }
     });

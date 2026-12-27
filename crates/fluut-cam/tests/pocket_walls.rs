@@ -11,6 +11,7 @@ use fluut_cam::geometry::SetupGeometry;
 use fluut_cam::stock::LayeredStock;
 use fluut_cam::strategy::{Reach, pocket_left};
 use fluut_geom::Point2;
+use fluut_model::Diagnostic;
 use support::cam::*;
 
 const DEEP: &str = "[heights]\nbottom = { ref = \"stock_top\", offset = -8 }\n";
@@ -314,6 +315,12 @@ fn material_above_the_start_depth_is_said() {
 
 /// What tools of these radii leave of `g`, with the message.
 fn left(g: &SetupGeometry, radii: &[f64], more: &str) -> Vec<(String, String)> {
+    (left_at(g, radii, more).into_iter())
+        .map(|d| (d.code, d.message))
+        .collect()
+}
+
+fn left_at(g: &SetupGeometry, radii: &[f64], more: &str) -> Vec<Diagnostic> {
     let t = with("f3", &format!("step_down = 8\n{more}"));
     let reach: Vec<Reach> = (radii.iter())
         .map(|r| Reach {
@@ -324,9 +331,6 @@ fn left(g: &SetupGeometry, radii: &[f64], more: &str) -> Vec<(String, String)> {
     let tool = tool("f3");
     let input = input_of(g, &t, &tool, stock(), None);
     pocket_left(&input, &reach)
-        .into_iter()
-        .map(|d| (d.code, d.message))
-        .collect()
 }
 
 fn area_of(m: &str) -> f64 {
@@ -343,6 +347,14 @@ fn square_corners_are_left_with_their_size() {
     // Four times r²(1 − π/4).
     let want = 4.0 * 1.5 * 1.5 * (1.0 - std::f64::consts::FRAC_PI_4);
     assert!((area_of(&v[0].1) - want).abs() < 0.02, "{} {want}", v[0].1);
+    // All the places, for the window: each in a corner, on the floor.
+    let places = left_at(&g, &[6.0, 1.5], "").remove(0).places;
+    assert_eq!(places.len(), 4);
+    for c in [[0.0, 0.0], [60.0, 0.0], [0.0, 40.0], [60.0, 40.0]] {
+        let near = |p: &&[f64; 3]| (p[0] - c[0]).abs() < 1.0 && (p[1] - c[1]).abs() < 1.0;
+        assert_eq!(places.iter().filter(near).count(), 1, "{c:?} {places:?}");
+    }
+    assert!(places.iter().all(|p| p[2] == -8.0), "{places:?}");
 }
 
 fn polygon(c: [f64; 2], r: f64, n: usize) -> Vec<[f64; 2]> {

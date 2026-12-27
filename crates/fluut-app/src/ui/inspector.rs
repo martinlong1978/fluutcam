@@ -21,21 +21,20 @@ use crate::vm::setup::{GroupVm, INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
 
-pub(super) fn diag(ui: &mut egui::Ui, d: &DiagVm) {
+/// The text of a message, coloured by how bad it is.
+fn diag_text(d: &DiagVm) -> egui::RichText {
     let (sev, col) = if d.error {
         ("severity-error", brand::RED)
     } else {
         ("severity-warning", brand::AMBER)
     };
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(format!("{}: {}", tr(sev), d.text))
-                .color(c(col))
-                .small(),
-        )
-        .wrap(),
-    )
-    .on_hover_text(&d.code);
+    let text = format!("{}: {}", tr(sev), d.text);
+    egui::RichText::new(text).color(c(col)).small()
+}
+
+pub(super) fn diag(ui: &mut egui::Ui, d: &DiagVm) {
+    ui.add(egui::Label::new(diag_text(d)).wrap())
+        .on_hover_text(&d.code);
 }
 
 pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {
@@ -638,7 +637,11 @@ fn toolpath(
     inspector_commands(ui, (jobs, state, dialogs));
     super::linked::broken_banner(ui, jobs, state, &t.id);
     for d in &t.general {
-        diag(ui, d);
+        if d.places.is_empty() {
+            diag(ui, d);
+        } else {
+            super::places::link(ui, state, &t.id, diag_text(d), &d.places).on_hover_text(&d.code);
+        }
     }
     ui.separator();
     ui.horizontal_wrapped(|ui| {

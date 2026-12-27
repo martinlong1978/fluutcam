@@ -115,7 +115,9 @@ fn sample() -> ToolpathResult {
 
 fn diags() -> Vec<Diagnostic> {
     vec![
-        Diagnostic::warning("cam.parallel.empty", "nothing").on("t1"),
+        Diagnostic::warning("cam.parallel.empty", "nothing")
+            .on("t1")
+            .with_places(vec![[1.5, -2.0, 0.1], [0.0, 0.0, -3.0]]),
         Diagnostic::error("x.y", "z").at("passes.stepover"),
     ]
 }

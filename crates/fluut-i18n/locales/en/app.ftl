@@ -855,6 +855,7 @@ job-simulated = Simulated: { $count } findings
 
 # Messages tab
 messages-empty = No messages.
+messages-places-help = Click to go to the place in the view, and again for the next one.
 severity-error = Error
 severity-warning = Warning
 

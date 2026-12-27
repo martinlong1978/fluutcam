@@ -254,3 +254,111 @@ fn a_typed_plunge_feed_that_a_list_cannot_have_is_named() {
     press(&mut h, "Add tool");
     assert!(h.query_by_label_contains(note).is_none());
 }
+
+/// The places left in the corners by the toolpath `id`, as its message says.
+fn left_in(h: &mut Harness<'static, State>, id: &str) -> Vec<[f64; 3]> {
+    let s = snapshot(h);
+    let d = s.diagnostics(id).iter().find(|d| d.message.contains(LEFT));
+    d.expect("the message").places.clone()
+}
+
+const LEFT: &str = "is left in 4 places";
+
+/// Clicks the message in the tab with the messages, or in the inspector.
+fn click_message(h: &mut Harness<'static, State>, inspector: bool) {
+    let mut all: Vec<_> = h.query_all_by_label_contains(LEFT).collect();
+    all.sort_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+    let i = if inspector { all.len() - 1 } else { 0 };
+    all[i].click();
+    drop(all);
+    h.run_steps(3);
+}
+
+fn marks(h: &mut Harness<'static, State>) -> Vec<(egui::Pos2, bool)> {
+    app(h).view.place_marks.clone()
+}
+
+/// The view shows `p` in its middle, marked as the one looked at, and marks
+/// the three others.
+fn looks_at(h: &mut Harness<'static, State>, p: [f64; 3]) {
+    let at = app(h).view.camera.target;
+    let want = glam::Vec3::from(p.map(|v| v as f32));
+    assert!((at - want).length() < 1e-3, "{at} {p:?}");
+    let marks = marks(h);
+    assert_eq!(marks.len(), 4);
+    let view = h.get_by_label("3-D viewport").rect();
+    let chosen: Vec<_> = marks.iter().filter(|m| m.1).collect();
+    assert_eq!(chosen.len(), 1);
+    assert!(
+        chosen[0].0.distance(view.center()) < 1.0,
+        "{chosen:?} {view:?}"
+    );
+}
+
+/// The places that no tool reaches are marked in the view while the toolpath
+/// is selected. A click on the message goes to the first of them, and the
+/// next click to the next.
+#[test]
+fn a_click_on_the_message_goes_to_what_is_left_in_the_corners() {
+    let mut h = calculated(TWO);
+    let places = left_in(&mut h, "t1");
+    assert_eq!(places.len(), 4);
+    app(&mut h).ui.select(Selection::None);
+    h.run_steps(3);
+    assert!(marks(&mut h).is_empty());
+    for i in [0, 1, 2, 3, 0] {
+        click_message(&mut h, false);
+        looks_at(&mut h, places[i]);
+        assert_eq!(app(&mut h).ui.selection, Selection::Toolpath("t1".into()));
+    }
+    // One tool of it: the places are still those of the toolpath.
+    row(&h, SECOND).click();
+    h.run_steps(3);
+    assert_eq!(marks(&mut h).len(), 4);
+    // In the inspector too.
+    app(&mut h).ui.select_toolpath("t1");
+    h.run_steps(3);
+    click_message(&mut h, true);
+    looks_at(&mut h, places[1]);
+    // Without the result nobody knows any more.
+    app(&mut h).ui.inspector_tab = 0;
+    h.run_steps(3);
+    press(&mut h, "Remove tool 1");
+    assert!(marks(&mut h).is_empty());
+}
+
+/// The same in the 2D view of a Sheet.
+#[test]
+fn the_places_left_are_marked_in_the_2d_view() {
+    let file = super::lock::copy_of("sheet", "corners_left");
+    let mut text = std::fs::read_to_string(&file).unwrap().replace('\r', "");
+    for (from, to) in [
+        (
+            "\"contour_2d\"\n  tool = \"shop#flat-6\"\n",
+            "\"pocket_2d\"\n",
+        ),
+        (
+            "ref = \"stock_bottom\", offset = -0.2",
+            "ref = \"stock_top\", offset = -2",
+        ),
+        (
+            "tabs = { mode = \"count\", count = 4, width = 6, height = 2 }",
+            "tools = [{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\" }]",
+        ),
+    ] {
+        assert!(text.contains(from), "{from}");
+        text = text.replacen(from, to, 1);
+    }
+    std::fs::write(&file, text).unwrap();
+    let mut h = harness();
+    h.step();
+    open(&mut h, file);
+    app(&mut h).jobs.calculate(CalcTargets::All);
+    settle(&mut h);
+    let places = left_in(&mut h, "t3");
+    for p in &places[..2] {
+        click_message(&mut h, false);
+        assert!(app(&mut h).view.camera.flat);
+        looks_at(&mut h, *p);
+    }
+}
