@@ -182,6 +182,15 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
     made.into_iter().enumerate().map(part).collect()
 }
 
+/// Whether a message with this code, which one part gives, is about the plan
+/// and not about the tool of that part.
+pub fn is_of_plan(code: &str) -> bool {
+    matches!(
+        code,
+        "cam.pocket_2d.left" | "cam.pocket_2d.left_unknown" | "cam.pocket_2d.wall_left"
+    )
+}
+
 /// What the pocket `t` leaves on its walls, mm.
 fn leave(t: &Toolpath) -> f64 {
     let num = |path: &str| t.params.get(path).and_then(PValue::num).unwrap_or(0.0);
