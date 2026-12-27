@@ -21,3 +21,5 @@ param-tools-label = Tools
 param-pocket_order-label = Order of pockets
 param-wall_allowance-label = Wall allowance
 param-wall_pass-label = Pass along the wall
+# The name that one toolpath type gives a setting.
+param-pocket_2d-heights-top-label = Start depth

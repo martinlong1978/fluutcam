@@ -13,7 +13,9 @@ use super::visible::visible;
 use super::{Selection, fmt_num};
 use crate::jobs::Edit;
 use crate::session::Snapshot;
-use crate::text::{data, diagnostic, field_help_id, field_label, help_text, tr, tr_args};
+use crate::text::{
+    data, diagnostic, field_help_id, field_label, field_label_of, help_text, tr, tr_args,
+};
 use crate::vm::artwork::{ArtworkVm, ArtworksVm};
 use crate::vm::tool_libs::ToolLibRow;
 use crate::vm::tool_list::is_of_one_tool;
@@ -438,6 +440,7 @@ impl Cx<'_> {
         let wrong = local.is_some() && self.tp.tool_list().is_some() && is_of_one_tool(&path);
         let shown = visible(kind, &path, |p| self.effective(p)) || wrong;
         FieldVm {
+            label: field_label_of(kind.as_str(), &path, m),
             visible: shown && !matches!(m.kind, FieldKind::Tables(_)),
             ..self.field_of(path, m, local, &help)
         }

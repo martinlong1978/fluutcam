@@ -582,3 +582,19 @@ fn a_value_of_a_tool_is_typed_like_any_other() {
     let why = typed(&s, "t1", 1, "feed", "fast").unwrap_err();
     assert!(why.starts_with("Not a value: fast"), "{why}");
 }
+
+/// The top of a pocket is where it starts, and is called so (D19 §4.3).
+#[test]
+fn a_pocket_has_a_start_depth() {
+    let j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let top = |id: &str| {
+        let vm = tp_vm(&s, id);
+        let f = field(&vm, "heights.top");
+        (f.label.clone(), f.help.clone().unwrap())
+    };
+    let (label, help) = top("t1");
+    assert_eq!(label, "Start depth");
+    assert!(help.contains("earlier toolpath"), "{help}");
+    assert_eq!(top("t3").0, "Top");
+}

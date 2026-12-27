@@ -806,7 +806,7 @@ fn a_pocket_from_new_project_to_gcode_matches_a_hand_written_project() {
     newer(&mut h, r);
     states.push(snapshot(&mut h).project.clone());
     let r = snapshot(&mut h).revision;
-    choose(&mut h, "Top", "Model top");
+    choose(&mut h, "Start depth", "Model top");
     newer(&mut h, r);
     states.push(snapshot(&mut h).project.clone());
     // Calculate and Post.

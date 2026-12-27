@@ -82,8 +82,7 @@ pub(super) fn show(
     ui.separator();
     let selection = Selection::Toolpath(id.to_owned());
     let vm = super::ribbon::vm_for(jobs, state, &selection);
-    let commands = [Command::AddTool, Command::OneTool];
-    super::ribbon::command_row(ui, &vm, &commands, (jobs, state, dialogs));
+    super::ribbon::command_row(ui, &vm, &[Command::AddTool], (jobs, state, dialogs));
     if let Some(a) = done {
         act(jobs, state, id, a);
     }

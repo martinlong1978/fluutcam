@@ -37,6 +37,7 @@ help-heights-clearance = The height the tool rises to for the longest moves, abo
 help-heights-retract = The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so.
 help-heights-feed = The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height".
 help-heights-top = The top of the material this toolpath cuts. The first cut starts here.
+help-pocket_2d-heights-top = Where the pocket starts. For a pocket inside another one, give the depth of the floor of that one. An earlier toolpath must have cleared the material above; a warning says so if there is some left.
 help-heights-bottom = The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them.
 
 # Linking group
@@ -95,7 +96,7 @@ help-passes-tip_offset = How far the tip of the V tool stays clear of the corner
 # Passes group: pockets, facing, optimised load
 help-passes-pattern = How the tool covers the area: `offset` follows the outline inward or outward, `raster` runs straight passes, `parallel` and `scallop` are the 3-D patterns.
 help-passes-offset_order = For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`).
-help-passes-tools = Several tools for one pocket, in the order in which they cut. The first one takes the pocket, and each next one cuts what is left. Feeds and speeds come from the cutting data of each tool, and `spindle_rpm`, `feed`, `step_down` and `stepover` of an entry replace them for that tool. A toolpath has either one tool or this list.
+help-passes-tools = Several tools for one pocket, in the order in which they cut. The first one takes the pocket, and each next one cuts what is left, so put the larger ones first. Spindle speed, feed, step down and stepover come from the cutting data of each tool, unless a value is given for the tool in the list. A toolpath has either one tool or this list.
 help-passes-tools-tool = The tool of this entry.
 help-passes-tools-spindle_rpm = Spindle speed of this tool, in place of the one in its cutting data.
 help-passes-tools-feed = Cut feed of this tool, in place of the one in its cutting data.

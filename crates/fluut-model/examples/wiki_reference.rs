@@ -541,9 +541,11 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
             "| Setting | File key | Value | Default | What it does |\n|---|---|---|---|---|\n",
         );
         for (path, f) in flatten(&fields) {
-            let label_id = f.label_id();
-            let label = cat.get(&label_id).cloned().unwrap_or_else(|| words(f.key));
             let key = format!("{}.{}", g.key(), path);
+            // A type can have its own name for a setting.
+            let own = format!("param-{}-{}-label", t.as_str(), key.replace('.', "-"));
+            let label = cat.get(&own).or_else(|| cat.get(&f.label_id()));
+            let label = label.cloned().unwrap_or_else(|| words(f.key));
             let help_key = key.replace("[]", "");
             let help = tx
                 .help
@@ -577,7 +579,7 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
 
 fn index_page(cat: &BTreeMap<String, String>) -> String {
     let mut s = format!("{MARK}\n\n# Toolpath types\n\n");
-    s.push_str("A toolpath is one cutting job with one tool: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
+    s.push_str("A toolpath is one cutting job, with one tool or, for a pocket, with several: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
     s.push_str("To add one to a Setup, see [Add a toolpath](Add-a-Toolpath). 3-D types do not need curves picked; 2-D types cut along curves or faces you select, which the app cannot pick yet (see [Known limits](Known-Limits)).\n\n");
     s.push_str("Every type keeps the tool's holder and shank off the model, and warns where they would meet the stock, while it calculates, when the tool has an overall length and a holder, a flute length, or a shank wider than the cutter (see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n\n");
     for c in [
