@@ -10,7 +10,6 @@ use crate::brand::{self, Palette, c};
 use crate::dialogs::{DialogKind, Dialogs};
 use crate::jobs::{JobKind, Jobs, LinkRead, Outcome};
 use crate::text::{data, tr, tr_args};
-use crate::vm::Selection;
 use crate::vm::link::{LinkPlan, ReportVm, broken_rows, panels, plan};
 use crate::vm::pick::{PickMode, remove_edit};
 use eframe::egui;
@@ -217,7 +216,7 @@ pub fn report(ctx: &egui::Context, state: &mut UiState) {
             }
         });
     if let Some(id) = show {
-        state.selection = Selection::Toolpath(id);
+        state.select_toolpath(&id);
     }
     if close {
         state.update_report = None;

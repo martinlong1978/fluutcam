@@ -120,6 +120,8 @@ fn ids_are_pinned_and_unique() {
         (Command::MoveDown, "selection.move_down"),
         (Command::Duplicate, "selection.duplicate"),
         (Command::ToggleEnabled, "toolpath.toggle_enabled"),
+        (Command::AddTool, "toolpath.add_tool"),
+        (Command::OneTool, "toolpath.one_tool"),
         (Command::Delete, "selection.delete"),
         (Command::EditMachine, "setup.edit_machine"),
         (Command::UpdateLinked, "model.update_linked"),
@@ -1488,4 +1490,43 @@ fn a_job_does_not_stop_the_commands_for_artwork() {
     let why = r.why_not(Command::PlaceArtwork).unwrap();
     assert_eq!(why, crate::text::tr("why-busy"));
     j.wait();
+}
+
+/// Which toolpaths can have one more tool, and which one tool again (#144).
+#[test]
+fn the_commands_for_tools_follow_the_selected_toolpath() {
+    let can = |r: &RibbonVm| {
+        let c = [Command::AddTool, Command::OneTool];
+        (c.map(|c| r.enabled(c)), c.map(|c| r.offered(c)))
+    };
+    let t = |id: &str| Selection::Toolpath(id.into());
+    let why = |r: &RibbonVm, c| r.why_not(c).unwrap();
+    let mut j = opened("block");
+    let r = vm_with(&j, Stage::Toolpaths, &t("t1"));
+    assert_eq!(can(&r), ([true, false], [true, true]));
+    assert_eq!(why(&r, Command::OneTool), "The toolpath has one tool.");
+    // A type that works with one tool: not on its menu, and not in the
+    // inspector. The ribbon says why.
+    let r = vm_with(&j, Stage::Toolpaths, &t("t3"));
+    assert_eq!(can(&r), ([false, false], [false, false]));
+    let one = "This type of toolpath works with one tool.";
+    assert_eq!(why(&r, Command::AddTool), one);
+    assert!(!(r.context_commands(Target::Toolpath, true)).contains(&Command::AddTool));
+    let r = vm_with(&j, Stage::Toolpaths, &Selection::Setup("s1".into()));
+    assert_eq!(why(&r, Command::AddTool), "Select a toolpath first.");
+    // It is an edit: a job does not stop it.
+    j.calculate(CalcTargets::All);
+    assert!(vm_with(&j, Stage::Post, &t("t1")).enabled(Command::AddTool));
+    j.wait();
+    // Without a tool there is none to put first.
+    let e = fluut_model::edit::Edit::set_toolpath_field("t1", "tool", None);
+    j.edit(crate::jobs::Edit::Model(e));
+    j.wait_snapshot();
+    let r = vm_with(&j, Stage::Toolpaths, &t("t1"));
+    let first = "Choose a tool for the toolpath first.";
+    assert_eq!(why(&r, Command::AddTool), first);
+
+    let j = crate::session::tests::plans::planned(crate::session::tests::plans::TWO);
+    let r = vm_with(&j, Stage::Toolpaths, &t("t1"));
+    assert_eq!(can(&r), ([true, true], [true, true]));
 }

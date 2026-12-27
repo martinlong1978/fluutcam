@@ -10,6 +10,7 @@ use crate::frame::SetupFrame;
 use crate::graph::{Graph, NodeId};
 use crate::lock::{LockError, ProjectLock};
 use crate::names::Outcome as PickOutcome;
+use crate::plan::Divided;
 use crate::prints::{Finder, print_of, turned_round};
 use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodies, references};
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
@@ -25,7 +26,9 @@ use fluut_model::journal::{Journal, Record, Waiting, file_hash, journal_path, re
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, ZProbe};
 use fluut_model::picks::{PickKey, PickMove, PickPrint, picks};
-use fluut_model::project::{BodyEntry, Link, Project, SetupKind, StockSpec, Toolpath, read};
+use fluut_model::project::{
+    BodyEntry, Link, Project, SetupKind, StockSpec, Toolpath, plan_id, read,
+};
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::{BUILTIN_TOOLS, ToolLibrary, ToolStore};
@@ -536,7 +539,7 @@ impl Session {
             return Vec::new();
         }
         let graph = self.graph();
-        let project = self.project.clone();
+        let project = self.divided().project().clone();
         let resolved = resolve_all(&project);
         let saved = std::mem::take(&mut self.index);
         let mut reports = Vec::new();
@@ -654,9 +657,18 @@ impl Session {
         }
     }
 
-    /// The ids of the project's toolpaths.
+    /// The project with each toolpath with several tools divided into its
+    /// parts (D19 §4.2). All that is calculated, simulated or posted takes
+    /// its toolpaths from here, and none from [`Session::project`].
+    pub fn divided(&self) -> Divided<'_> {
+        Divided::new(&self.project, &self.tools)
+    }
+
+    /// The ids of the toolpaths that have a result: of a plan, its parts.
     fn toolpath_ids(&self) -> BTreeSet<String> {
-        let all = self.project.setups.iter().flat_map(|s| s.toolpaths.iter());
+        let divided = self.divided();
+        let all = divided.project().setups.iter();
+        let all = all.flat_map(|s| s.toolpaths.iter());
         all.map(|t| t.id.clone()).collect()
     }
 
@@ -664,7 +676,8 @@ impl Session {
     /// of toolpaths deleted in this session, whose results undo brings back.
     pub(crate) fn taken_ids(&self) -> BTreeSet<String> {
         let project = self.project.ids().map(str::to_owned);
-        project.chain(self.index.keys().cloned()).collect()
+        let index = self.index.keys().map(|id| plan_id(id).to_owned());
+        project.chain(index).collect()
     }
 
     /// Replaces the machine speed and feed checks in `diags`, a cached
@@ -1460,10 +1473,11 @@ impl Session {
         let machine = self
             .project_machine()
             .map_or_else(|_| "unknown".to_owned(), |m| format!("{:?}", m.fields));
-        Graph::build(&self.project, &self.store, &self.tools, &machine)
+        Graph::build(&self.divided(), &self.store, &self.tools, &machine)
     }
 
-    /// The cached result of a toolpath, if its inputs have not changed.
+    /// The cached result of a toolpath, if its inputs have not changed. A
+    /// plan has none of its own: its parts have ([`Session::divided`]).
     pub fn result(&self, toolpath: &str) -> Option<Arc<ToolpathResult>> {
         let h = self.graph();
         self.result_for(h.hash(&NodeId::Result(toolpath.to_owned()))?)
@@ -1482,8 +1496,17 @@ impl Session {
         self.cache.get(hash).map_or(&[], |c| &c.diagnostics)
     }
 
+    /// Whether the toolpath has no current result; of a plan, one of its
+    /// parts.
     pub fn is_stale(&self, toolpath: &str) -> bool {
-        self.result(toolpath).is_none()
+        let divided = self.divided();
+        let parts = divided.parts_of(toolpath);
+        let graph = self.graph();
+        parts.is_empty()
+            || parts.iter().any(|t| {
+                let hash = graph.hash(&NodeId::Result(t.id.clone()));
+                hash.is_none_or(|h| !self.cache.contains_key(h))
+            })
     }
 
     fn sim_key(&self, setup: &str, settings: &SimSettings) -> Option<String> {
@@ -1492,7 +1515,8 @@ impl Session {
         let machine = self.project_machine().ok()?;
         // Where A stands before this Setup is only known from the results of
         // the Setups before it, and those may come later.
-        let setups = &self.project.setups;
+        let divided = self.divided();
+        let setups = &divided.project().setups;
         let fixtures = setups.iter().any(|s| s.fixtures.is_some());
         let missing: Vec<&str> = setups
             .iter()
@@ -1535,7 +1559,8 @@ impl Session {
         }
         let err = |code: &str, m: String| vec![Diagnostic::error(code, m)];
         let s = self
-            .project
+            .divided()
+            .project()
             .setup(setup)
             .ok_or_else(|| {
                 err(
@@ -1749,11 +1774,13 @@ impl Session {
         stock: &fluut_sim::Stock,
         res: f64,
     ) -> Option<SimNote> {
-        let si = self.project.setups.iter().position(|s| s.id == setup)?;
+        let divided = self.divided();
+        let project = divided.project();
+        let si = project.setup_index(setup)?;
         let h = self.turn_heights().0.get(si).copied().flatten()?;
-        let resolved = resolve_all(&self.project);
+        let resolved = resolve_all(project);
         // The last toolpath of the nearest earlier Setup that has one.
-        let (r, t) = self.project.setups[..si]
+        let (r, t) = project.setups[..si]
             .iter()
             .zip(&resolved)
             .rev()
@@ -1932,9 +1959,11 @@ impl Session {
     ) -> Vec<JobReport> {
         let graph = self.graph();
         let mut reports = Vec::new();
-        let project = self.project.clone();
-        let resolved = resolve_all(&project);
-        let plan = stock_plan(&project, &resolved, targets, &self.tools);
+        let mine = self.project.clone();
+        let divided = Divided::new(&mine, &self.tools);
+        let project = divided.project();
+        let resolved = resolve_all(project);
+        let plan = stock_plan(&divided, &resolved, targets, &self.tools);
         // The final in-process stock of each Setup a later one carries.
         let mut finals: BTreeMap<String, LayeredStock> = BTreeMap::new();
         for (si, (s, rs)) in project.setups.iter().zip(&resolved).enumerate() {
@@ -1955,7 +1984,7 @@ impl Session {
                     self.setup_bodies(r).and_then(|b| SetupFrame::new(r, b))
                 });
                 if let Ok(f) = fr {
-                    stock = Some(carried_stock(r, &resolved, &project, &finals, f));
+                    stock = Some(carried_stock(r, &resolved, project, &finals, f));
                 }
             }
             for (ti, t) in s.toolpaths.iter().enumerate() {
@@ -1980,15 +2009,16 @@ impl Session {
                 }
                 // A named pick lost by an update: refused, by name (spec 03
                 // §3.5 item 4). The last result stays for viewing.
-                let broken = self.broken_picks(&t.id);
+                let broken = self.broken_picks(plan_id(&t.id));
                 if !broken.is_empty() {
-                    let d = broken.iter().map(|b| b.diagnostic(&t.name)).collect();
+                    let d = broken.iter().map(|b| b.diagnostic(&t.name).on(&t.id));
+                    let d = d.collect();
                     reports.push(report(JobState::Broken, d, None));
                     continue;
                 }
                 // A pick that may be something else since the model file
                 // changed (#178), here or in the Setup.
-                let unproven = self.unproven_picks(&t.id);
+                let unproven = self.unproven_picks(plan_id(&t.id));
                 if !unproven.is_empty() {
                     let d = unproven.iter().map(|u| u.diagnostic(Some(&t.id)));
                     reports.push(report(JobState::Broken, d.collect(), None));
@@ -2080,7 +2110,7 @@ impl Session {
                 };
                 // Artwork that is not there, or picks of another kind of
                 // Setup: said here by name.
-                let wrong = crate::artwork::wrong_picks(&project, &self.store, rs, t);
+                let wrong = crate::artwork::wrong_picks(project, &self.store, rs, t);
                 if !wrong.is_empty() {
                     reports.push(report(JobState::Failed, wrong, None));
                     continue;
@@ -2130,7 +2160,10 @@ impl Session {
                     // Last, on the path as it will be kept.
                     .and_then(|g| within_sheet(g, t, tool, rs));
                 match g {
-                    Ok(g) => {
+                    Ok(mut g) => {
+                        if let Some(part) = divided.part(&t.id) {
+                            part.told(&input, &mut g.diagnostics);
+                        }
                         self.calculated += 1;
                         if feeds_stock && let Some(st) = stock.as_mut() {
                             update_stock(st, &g.result, t, tool, rs);
@@ -2165,6 +2198,12 @@ impl Session {
                 finals.insert(s.id.clone(), st);
             }
         }
+        for d in divided.notes() {
+            let mut on = reports.iter_mut().filter(|r| r.state != JobState::Skipped);
+            if let Some(rep) = on.find(|r| Some(&r.toolpath) == d.toolpath.as_ref()) {
+                rep.diagnostics.push(d.clone());
+            }
+        }
         self.add_length_warnings(&mut reports);
         self.add_size_warnings(&mut reports);
         self.add_model_warnings(&mut reports);
@@ -2184,7 +2223,8 @@ impl Session {
     /// calculates the toolpaths one at a time (#174); [`Session::calculate`]
     /// gives them itself.
     pub fn whole_program_warnings(&self) -> Vec<Diagnostic> {
-        let all = self.project.setups.iter().flat_map(|s| &s.toolpaths);
+        let divided = self.divided();
+        let all = divided.project().setups.iter().flat_map(|s| &s.toolpaths);
         let mut reports: Vec<JobReport> = all
             .map(|t| JobReport {
                 job: 0,
@@ -2273,8 +2313,10 @@ impl Session {
     /// check needs: the Z travel check before an A turn (the tool in the
     /// spindle), and the holder, which starts at the overall length.
     fn add_length_warnings(&self, reports: &mut [JobReport]) {
+        let divided = self.divided();
         let used = || {
-            self.project
+            divided
+                .project()
                 .setups
                 .iter()
                 .flat_map(|s| s.toolpaths.iter())
@@ -2401,7 +2443,8 @@ impl Session {
         let targets = match setups {
             None => Targets::All,
             Some(_) => Targets::Toolpaths(
-                self.project
+                self.divided()
+                    .project()
                     .setups
                     .iter()
                     .filter(|s| chosen(&s.id))
@@ -2410,9 +2453,10 @@ impl Session {
             ),
         };
         let mut reports = self.calculate_with(&targets, Some(caps), &fluut_cam::Quiet);
+        let project = self.divided().project().clone();
         // `manual_nc` needs the post's `manual_nc` block (D15b §7).
         if !has("manual_nc") {
-            let chosen_tps = self.project.setups.iter().filter(|s| chosen(&s.id));
+            let chosen_tps = project.setups.iter().filter(|s| chosen(&s.id));
             for t in chosen_tps.flat_map(|s| s.toolpaths.iter()) {
                 if t.is_enabled()
                     && t.kind() == fluut_model::params::ToolpathTypeId::ManualNc
@@ -2429,7 +2473,6 @@ impl Session {
             }
         }
         // Post-dependent rules also for toolpaths taken from the cache.
-        let project = self.project.clone();
         for (s, rs) in project.setups.iter().zip(resolve_all(&project)) {
             if !chosen(&s.id) {
                 continue;
@@ -2625,7 +2668,7 @@ impl Session {
                 if let (Some(t), Some(tref)) = (tool, self.spindle_tool_ref(si))
                     && t.gauge_length().is_none()
                 {
-                    unmeasured.push((r.id.clone(), tref.to_owned()));
+                    unmeasured.push((r.id.clone(), tref));
                 }
                 if let Some(d) = travel_error(&r.id, h, tool, top, axis, travel::machine_name(&m)) {
                     errors.push((r.id.clone(), d));
@@ -2639,7 +2682,7 @@ impl Session {
     /// reach: the largest cutter radius among its enabled toolpaths. A
     /// fixture within that range of the stock can be met by the tool.
     fn tool_reach(&self, si: usize) -> f64 {
-        self.project.setups[si]
+        self.divided().project().setups[si]
             .toolpaths
             .iter()
             .filter(|t| t.is_enabled() && t.kind() != fluut_model::params::ToolpathTypeId::ManualNc)
@@ -2652,19 +2695,21 @@ impl Session {
     /// tool of the last enabled toolpath of the nearest earlier Setup that
     /// has one. The turn comes before the Setup's first tool change.
     fn spindle_tool(&self, si: usize) -> Option<&fluut_model::tools::Tool> {
-        self.spindle_tool_ref(si).and_then(|r| self.tools.get(r))
+        self.spindle_tool_ref(si).and_then(|r| self.tools.get(&r))
     }
 
     /// The tool reference of [`Session::spindle_tool`].
-    fn spindle_tool_ref(&self, si: usize) -> Option<&str> {
-        self.project.setups[..si].iter().rev().find_map(|s| {
+    fn spindle_tool_ref(&self, si: usize) -> Option<String> {
+        let divided = self.divided();
+        let setups = &divided.project().setups[..si];
+        setups.iter().rev().find_map(|s| {
             s.toolpaths
                 .iter()
                 .rev()
                 .find(|t| {
                     t.is_enabled() && t.kind() != fluut_model::params::ToolpathTypeId::ManualNc
                 })
-                .map(|t| t.tool_ref())
+                .map(|t| t.tool.clone())
         })
     }
 
@@ -2678,8 +2723,10 @@ impl Session {
         approaches: &[Option<fluut_post::Approach>],
     ) -> PostJob {
         let mut setups = Vec::new();
-        let setups_r = resolve_all(&self.project);
-        for (si, (s, rs)) in self.project.setups.iter().zip(&setups_r).enumerate() {
+        let divided = self.divided();
+        let project = divided.project();
+        let setups_r = resolve_all(project);
+        for (si, (s, rs)) in project.setups.iter().zip(&setups_r).enumerate() {
             let Ok(rs) = rs else { continue };
             let mut toolpaths = Vec::new();
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
@@ -2907,11 +2954,16 @@ struct SetupPlan {
 /// 03 §3.9.6). From the last Setup back, so chains of children reach their
 /// first ancestor.
 fn stock_plan(
-    p: &Project,
+    divided: &Divided,
     resolved: &[Result<ResolvedSetup, Diagnostic>],
     targets: &Targets,
     tools: &fluut_model::tools::ToolStore,
 ) -> Vec<SetupPlan> {
+    let p = divided.project();
+    // Who names a plan means all its parts.
+    let wants = |ids: &Vec<String>, id: &String| {
+        ids.contains(id) || divided.part(id).is_some_and(|x| ids.contains(&x.plan))
+    };
     let mut plan: Vec<SetupPlan> = p
         .setups
         .iter()
@@ -2921,7 +2973,7 @@ fn stock_plan(
                 .iter()
                 .map(|t| match targets {
                     Targets::All => true,
-                    Targets::Toolpaths(ids) => ids.contains(&t.id),
+                    Targets::Toolpaths(ids) => wants(ids, &t.id),
                 })
                 .collect(),
             feed_until: None,

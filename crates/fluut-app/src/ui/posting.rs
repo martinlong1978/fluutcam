@@ -158,7 +158,11 @@ pub fn prompt(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs
                         jobs.simulate(id);
                     }
                 }
-                state.selection = to;
+                match to {
+                    // It can be on one tool of a toolpath with several.
+                    Selection::Toolpath(id) => state.select_toolpath(&id),
+                    to => state.select(to),
+                }
                 return;
             }
             None => {}

@@ -20,6 +20,8 @@ use crate::vm::Selection;
 use crate::vm::artwork::edit::{Act, act_edit};
 use crate::vm::handles::{self, HandleKind};
 use crate::vm::tool_libs::{self, AddError};
+use crate::vm::tool_list::{self, ToolAct};
+use fluut_model::params::ParamMap;
 use fluut_model::project::{DisplayUnit, Fixture};
 use fluut_model::{PValue, Sel};
 use std::borrow::Cow;
@@ -84,6 +86,13 @@ pub enum Change {
         sheet: String,
         ids: Vec<String>,
         act: Act,
+    },
+    /// Something done to the tools of a toolpath (#144).
+    Tools {
+        toolpath: String,
+        act: ToolAct,
+        /// The list the window showed: a place in it names one of its tools.
+        seen: Vec<ParamMap>,
     },
     AddLibrary(PathBuf),
     /// By its reference, as the project lists it.
@@ -162,6 +171,11 @@ impl Change {
                 Some(Edit::Model(e.ok_or_else(|| tr("change-list-moved"))?))
             }
             Change::Artwork { sheet, ids, act } => act_edit(now, sheet, ids, act)?.map(Edit::Model),
+            Change::Tools {
+                toolpath,
+                act,
+                seen,
+            } => tool_list::act_edit(now, toolpath, act, seen)?.map(Edit::Model),
             Change::AddLibrary(file) => match tool_libs::add_edit(&now.project, dir(now), file) {
                 Ok(e) => Some(Edit::Model(e)),
                 Err(AddError::Listed) => Some(Edit::ReloadToolLibraries),
@@ -346,6 +360,21 @@ pub fn angle(s: &Snapshot, setup: &str, deg: f64) -> Option<Edit> {
     Some(Edit::Change(Change::Angle {
         setup: setup.to_owned(),
         deg,
+    }))
+}
+
+/// Something done to the tools of a toolpath; `None` when there is nothing to
+/// do.
+pub fn tools(s: &Snapshot, toolpath: &str, act: ToolAct) -> Option<Edit> {
+    let seen = s.project.toolpath(toolpath)?.1.tool_list();
+    let seen = seen.unwrap_or_default().to_vec();
+    tool_list::act_edit(s, toolpath, &act, &seen)
+        .ok()
+        .flatten()?;
+    Some(Edit::Change(Change::Tools {
+        toolpath: toolpath.to_owned(),
+        act,
+        seen,
     }))
 }
 

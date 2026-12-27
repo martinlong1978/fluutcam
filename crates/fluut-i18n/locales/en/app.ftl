@@ -48,6 +48,10 @@ ribbon-move-up = Move up
 ribbon-move-down = Move down
 ribbon-duplicate = Duplicate
 ribbon-disable = Disable
+ribbon-add-tool = Add tool
+ribbon-add-tool-tooltip = Cuts the pocket with several tools, one after the other: the first takes the pocket, and each next one cuts what is left. Put the larger ones first.
+ribbon-one-tool = Use one tool
+ribbon-one-tool-tooltip = Keeps the first tool of the list with its values, and takes the others out.
 ribbon-enable = Enable
 ribbon-delete = Delete
 ribbon-edit-machine = Edit machine…
@@ -168,6 +172,7 @@ palette-object-tool = Tool in { $library }
 palette-number = number { $n }
 palette-setup-of = { $name } (Setup number { $n })
 change-list-moved = The list changed before the move was made, so nothing was moved.
+change-tools-moved = The list of tools changed before this was done, so nothing was changed.
 change-artwork-gone = This artwork is not on the Sheet any more, so nothing was changed.
 change-artwork-askew = The artwork has been turned in the meantime, so its width and height cannot change apart. Try it again.
 change-fixture-gone = The fixture changed or went before this was done, so nothing was changed.
@@ -589,6 +594,15 @@ tool-shape-bull = Bull nose
 tool-shape-v = V-bit
 tool-shape-taper = Taper
 tool-shape-drill = Drill
+# The tools of a toolpath that has several
+tools-entry = Tool { $number }
+tools-value = { $name } of tool { $number }
+tools-up = Move tool { $number } up
+tools-down = Move tool { $number } down
+tools-remove = Remove tool { $number }
+# After a toolpath got a list of tools: feeds that were typed for its one tool
+tools-lost-feeds = These were typed for the one tool and are not used now, because in a list of tools they come from the cutting data of each tool: { $names }.
+tools-count = { $count } tools
 inspector-type = Type
 inspector-default = Default: { $value }
 inspector-default-none = Default: not set
@@ -841,6 +855,7 @@ job-simulated = Simulated: { $count } findings
 
 # Messages tab
 messages-empty = No messages.
+messages-places-help = Click to go to the place in the view, and again for the next one.
 severity-error = Error
 severity-warning = Warning
 
@@ -987,6 +1002,9 @@ why-nothing-to-redo = There is nothing to redo.
 why-no-simulation = Simulate the Setup first.
 why-no-row = Select a Setup or toolpath first.
 why-no-toolpath = Select a toolpath first.
+why-no-tool = Choose a tool for the toolpath first.
+why-type-of-one-tool = This type of toolpath works with one tool.
+why-one-tool = The toolpath has one tool.
 why-first = It is the first in its list.
 why-last = It is the last in its list.
 why-move-based-on = A Setup stays after the Setup it is based on, and before the Setups based on it.

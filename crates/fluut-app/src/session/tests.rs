@@ -1496,3 +1496,5 @@ fn a_tool_number_used_twice_shows_before_posting() {
     assert_eq!(found(j.snapshot.as_ref().unwrap()), [1, 1]);
     assert_eq!(found(&tool(&mut j, "shop#flat-12")), [0, 0]);
 }
+
+pub(crate) mod plans;

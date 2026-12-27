@@ -992,6 +992,53 @@ fn calc_reports_each_toolpath() {
     );
 }
 
+/// A toolpath with several tools has a line for each, and a message names
+/// the tool (D19 §4.2).
+#[test]
+fn calc_shows_each_tool_of_a_list() {
+    let d = tmp("tool-list");
+    let from = here("projects/block");
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    for f in ["block.step", "tools/shop.toml"] {
+        std::fs::copy(from.join(f), d.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(from.join("block.fluut")).unwrap();
+    let text = text.replacen("  tool = \"shop#flat-6\"\n", "", 1).replacen(
+        "    stepover             = 2.4\n    step_down            = 4.0\n",
+        "    tools = [{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\" }]\n",
+        1,
+    );
+    let p = d.join("block.fluut");
+    std::fs::write(&p, text).unwrap();
+    let o = fluut(&["calc", p.to_str().unwrap()]);
+    let out = String::from_utf8_lossy(&o.stdout);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(o.status.success(), "{err}");
+    for (id, tool) in [("t1~1", "12 mm flat"), ("t1~2", "6 mm flat")] {
+        let line = out
+            .lines()
+            .find(|l| l.starts_with(&format!("{id} \"Pocket, ")));
+        let line = line.unwrap_or_else(|| panic!("{out}"));
+        assert!(line.contains(tool), "{line}");
+        assert!(line.contains(": calculated; cut ") && line.contains(", time "));
+    }
+    let left = err.lines().find(|l| l.contains("cam.pocket_2d.left"));
+    let left = left.unwrap_or_else(|| panic!("{err}"));
+    assert!(left.contains("toolpath \"Pocket, 6 mm flat"), "{left}");
+    let o = fluut(&[
+        "post",
+        p.to_str().unwrap(),
+        "-o",
+        d.join("p.nc").to_str().unwrap(),
+    ]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let g = std::fs::read_to_string(d.join("p.nc")).unwrap();
+    assert!(
+        g.contains("Pocket, 12 mm flat") && g.contains("Pocket, 6 mm flat"),
+        "{g}"
+    );
+}
+
 #[test]
 fn calc_prints_times_and_sim_verifies() {
     let o = fluut(&["calc", here("projects/boss/boss.fluut").to_str().unwrap()]);

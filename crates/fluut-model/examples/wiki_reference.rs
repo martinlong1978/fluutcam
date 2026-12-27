@@ -294,7 +294,8 @@ fn texts() -> Texts {
 
 /// The help texts of `help.ftl` by setting: `help-passes-step_down` is
 /// `passes.step_down`, `help-drill-geometry-drive_faces` is
-/// `drill.geometry.drive_faces` (keys have no dashes).
+/// `drill.geometry.drive_faces` (keys have no dashes). A setting of the
+/// items of a list has no `[]` in its key.
 fn help_texts(ftl: &str) -> BTreeMap<String, String> {
     ftl.lines()
         .filter(|l| !l.starts_with('#'))
@@ -374,6 +375,7 @@ fn unit(kind: FieldKind) -> String {
         FieldKind::Point => "point `[x, y, z]` in mm".into(),
         FieldKind::Points => "list of points in mm".into(),
         FieldKind::Table(_) => "group of settings (below)".into(),
+        FieldKind::Tables(_) => "list; each item has the settings below".into(),
     }
 }
 
@@ -402,6 +404,9 @@ fn flatten(group_fields: &[&'static FieldMeta]) -> Vec<(String, &'static FieldMe
         out.push((f.key.to_owned(), *f));
         for s in f.sub_fields() {
             out.push((format!("{}.{}", f.key, s.key), s));
+        }
+        for s in f.item_fields() {
+            out.push((format!("{}[].{}", f.key, s.key), s));
         }
     }
     out
@@ -536,13 +541,17 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
             "| Setting | File key | Value | Default | What it does |\n|---|---|---|---|---|\n",
         );
         for (path, f) in flatten(&fields) {
-            let label_id = f.label_id();
-            let label = cat.get(&label_id).cloned().unwrap_or_else(|| words(f.key));
             let key = format!("{}.{}", g.key(), path);
+            // A type can have its own name for a setting.
+            let id = key.replace("[]", "").replace('.', "-");
+            let own = format!("param-{}-{id}-label", t.as_str());
+            let label = cat.get(&own).or_else(|| cat.get(&f.label_id()));
+            let label = label.cloned().unwrap_or_else(|| words(f.key));
+            let help_key = key.replace("[]", "");
             let help = tx
                 .help
-                .get(&format!("{}.{}", t.as_str(), key))
-                .or_else(|| tx.help.get(&key))
+                .get(&format!("{}.{help_key}", t.as_str()))
+                .or_else(|| tx.help.get(&help_key))
                 .cloned();
             let note = d.note(t, g, &path);
             let meaning = match (help, note) {
@@ -571,7 +580,7 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
 
 fn index_page(cat: &BTreeMap<String, String>) -> String {
     let mut s = format!("{MARK}\n\n# Toolpath types\n\n");
-    s.push_str("A toolpath is one cutting job with one tool: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
+    s.push_str("A toolpath is one cutting job, with one tool or, for a pocket, with several: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
     s.push_str("To add one to a Setup, see [Add a toolpath](Add-a-Toolpath). 3-D types do not need curves picked; 2-D types cut along curves or faces you select, which the app cannot pick yet (see [Known limits](Known-Limits)).\n\n");
     s.push_str("Every type keeps the tool's holder and shank off the model, and warns where they would meet the stock, while it calculates, when the tool has an overall length and a holder, a flute length, or a shank wider than the cutter (see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n\n");
     for c in [
@@ -982,7 +991,7 @@ fn pages() -> BTreeMap<String, String> {
                 if matches!(f.kind, FieldKind::Table(_)) {
                     continue;
                 }
-                let key = format!("{}.{}", g.key(), path);
+                let key = format!("{}.{}", g.key(), path).replace("[]", "");
                 if !tx.help.contains_key(&key)
                     && !tx.help.contains_key(&format!("{}.{key}", t.as_str()))
                 {

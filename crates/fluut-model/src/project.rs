@@ -26,7 +26,7 @@ pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,
 };
 
-use crate::params::{Num, Params, ToolpathTypeId};
+use crate::params::{Num, PValue, ParamMap, Params, ToolpathTypeId};
 use crate::picks::{PickKey, PickPrint};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -914,4 +914,32 @@ impl Toolpath {
     pub fn tool_ref(&self) -> &str {
         &self.tool
     }
+
+    /// The tools of a toolpath with a list of them, which is a plan
+    /// (D19 §4.2): it is divided into a toolpath for each before anything
+    /// is calculated. `None` for a toolpath with one tool.
+    pub fn tool_list(&self) -> Option<&[ParamMap]> {
+        match self.params.get(TOOL_LIST) {
+            Some(PValue::Tables(l)) => Some(l),
+            _ => None,
+        }
+    }
+}
+
+/// The field with the list of tools.
+pub const TOOL_LIST: &str = "passes.tools";
+
+/// What stands between the id of a plan and the number of a part of it,
+/// `t5~2`. No id in a file may have it.
+pub const PART: char = '~';
+
+/// The plan and the number, from 1, of the part `id`: `t5` and 2 for `t5~2`.
+pub fn part_of(id: &str) -> Option<(&str, usize)> {
+    let (plan, n) = id.split_once(PART)?;
+    Some((plan, n.parse().ok()?))
+}
+
+/// The id of the toolpath in the project that `id` is, or is a part of.
+pub fn plan_id(id: &str) -> &str {
+    id.split_once(PART).map_or(id, |(plan, _)| plan)
 }

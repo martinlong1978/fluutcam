@@ -82,6 +82,13 @@ pub fn field_label(m: &FieldMeta) -> String {
     catalog().get_or(&m.label_id(), &words(m.key))
 }
 
+/// [`field_label`], or the name a type of its own gives the setting: message
+/// `param-<kind>-<group>-<key>-label`. The top of a pocket is its start depth.
+pub fn field_label_of(kind: &str, path: &str, m: &FieldMeta) -> String {
+    let own = format!("param-{kind}-{}-label", path.replace('.', "-"));
+    catalog().get_or(&own, &field_label(m))
+}
+
 /// Text of a diagnostic: its Fluent message when the catalog has one,
 /// otherwise the message `fluut-model` wrote (English, with values).
 pub fn diagnostic(d: &Diagnostic) -> String {
@@ -258,6 +265,6 @@ mod tests {
             assert!(window.contains(&literal), "{code}: {text:?} not found");
             n += 1;
         }
-        assert_eq!(n, 20);
+        assert_eq!(n, 23);
     }
 }

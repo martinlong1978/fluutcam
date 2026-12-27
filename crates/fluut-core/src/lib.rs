@@ -18,6 +18,7 @@ mod linked;
 pub mod lock;
 pub mod names;
 pub mod ops;
+pub mod plan;
 pub mod prints;
 pub mod reimport;
 pub mod session;
@@ -36,6 +37,7 @@ pub use fluut_sim;
 pub use frame::SetupFrame;
 pub use graph::{Graph, NodeId};
 pub use linked::BrokenPick;
+pub use plan::Divided;
 pub use session::{
     JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session, SetupCheck, SimState,
     Targets, builtin_library, leftover_files, machine_risks, post_files,

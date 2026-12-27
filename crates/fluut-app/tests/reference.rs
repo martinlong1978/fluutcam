@@ -64,7 +64,13 @@ fn through_jobs(project: &str, post: &str, golden: &str) {
 /// A copy of the reference project on a Grbl router: the generic router
 /// with one file with pauses, which Grbl can write (#80, #95).
 fn on_grbl(project: &str) -> PathBuf {
-    let d = out_dir(&format!("grbl-{project}"));
+    on_grbl_in(&format!("grbl-{project}"), project)
+}
+
+/// [`on_grbl`] in the folder `dir`, for a test that changes the project: the
+/// tests run at the same time.
+fn on_grbl_in(dir: &str, project: &str) -> PathBuf {
+    let d = out_dir(dir);
     let from = cli(&format!("projects/{project}"));
     std::fs::create_dir_all(d.join("tools")).unwrap();
     std::fs::create_dir_all(d.join("machines")).unwrap();
@@ -179,6 +185,49 @@ fn post_calculates_what_is_stale() {
     });
     assert!(matches!(j.wait(), Some(Outcome::Posted { .. })));
     same_as_golden(&out, "boss-linuxcnc.ngc");
+}
+
+/// A pocket with a list of tools (#144): the window writes the program that
+/// the session gives without it, also after it has calculated.
+#[test]
+fn a_pocket_with_two_tools_posts_like_the_session() {
+    let file = on_grbl_in("block-two-tools", "block");
+    let text = std::fs::read_to_string(&file).unwrap().replace('\r', "");
+    let tool = "  tool = \"shop#flat-6\"\n";
+    let steps = "    stepover             = 2.4\n    step_down            = 4.0\n";
+    assert!(text.contains(tool) && text.contains(steps));
+    let list = "    tools = [{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\" }]\n";
+    let text = text.replacen(tool, "", 1).replacen(steps, list, 1);
+    std::fs::write(&file, text).unwrap();
+    let mut s = fluut_core::Session::open(&file, &[]).unwrap();
+    let options = fluut_core::PostOptions {
+        date: DATE.into(),
+        time: TIME.into(),
+        notes: String::new(),
+    };
+    let store = fluut_post::builtin::builtin_store();
+    let (want, _) = s.post("fluut/linuxcnc", &store, &options).unwrap();
+    s.close();
+    for calculate in [false, true] {
+        let mut j = Jobs::start(|| {});
+        j.open(file.clone());
+        j.wait();
+        if calculate {
+            j.calculate(CalcTargets::All);
+            assert!(matches!(j.wait(), Some(Outcome::Calculated { .. })));
+        }
+        let out = out_dir(&format!("list-{calculate}")).join("out.nc");
+        j.post(PostRequest {
+            post: Some("fluut/linuxcnc".into()),
+            output: Some(out.clone()),
+            date: DATE.into(),
+            time: TIME.into(),
+        });
+        assert!(matches!(j.wait(), Some(Outcome::Posted { .. })));
+        let got = std::fs::read_to_string(&out).unwrap();
+        assert!(got.contains("Pocket, 12 mm flat end mill"));
+        assert_eq!(got, want.files.concat());
+    }
 }
 
 type State = Option<FluutApp>;

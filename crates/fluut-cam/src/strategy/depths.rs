@@ -8,6 +8,7 @@
 use crate::chain::Chain;
 use crate::copies::{Use, distinct};
 use crate::drive::{areas, nest};
+use crate::holes::shortest_order;
 use crate::layout::levels;
 use crate::region::Region2;
 use crate::toolpath::StrategyInput;
@@ -228,6 +229,58 @@ pub(crate) fn in_order(
     if order == Order::ByLevel {
         // Stable: pockets and areas keep their order on a level.
         out.sort_by(|a, b| lays[b[0]][b[1]].z.total_cmp(&lays[a[0]][a[1]].z));
+    }
+    out
+}
+
+/// The areas of [`in_order`] put so that the way between them is short, from
+/// `from` on: with `by_level` those of each height, and with `by_area` what is
+/// cut from top to bottom at one place, pocket after pocket. `middle` is
+/// where an area is; one without passes has none.
+pub(crate) fn shortest(
+    order: Vec<[usize; 3]>,
+    lays: &[Vec<Level>],
+    how: Order,
+    from: Point2,
+    middle: impl Fn([usize; 3]) -> Option<Point2>,
+) -> Vec<[usize; 3]> {
+    let z = |[k, l, _]: [usize; 3]| lays[k][l].z;
+    // What stays together: the areas of one level of a pocket, or one area at
+    // each level.
+    let mut units: Vec<Vec<[usize; 3]>> = Vec::new();
+    for at in order.into_iter().filter(|at| middle(*at).is_some()) {
+        let column = |u: &Vec<[usize; 3]>| {
+            u.last().is_some_and(|b| {
+                how == Order::ByArea && b[0] == at[0] && b[2] == at[2] && b[1] + 1 == at[1]
+            })
+        };
+        match units.last_mut() {
+            Some(u) if column(u) => u.push(at),
+            _ => units.push(vec![at]),
+        }
+    }
+    // Units that may change places: at one height, or anywhere when each has
+    // all its levels.
+    let whole = |u: &Vec<[usize; 3]>| {
+        let last = u.last().map_or(0, |a| a[1]);
+        u[0][1] == 0 && last + 1 == lays[u[0][0]].len()
+    };
+    let free = |a: &Vec<[usize; 3]>, b: &Vec<[usize; 3]>| match how {
+        Order::ByLevel => z(a[0]) == z(b[0]),
+        Order::ByArea => (whole(a) && whole(b)) || (a[0][0] == b[0][0] && a[0][1] == b[0][1]),
+    };
+    let mut out = Vec::new();
+    let mut here = from;
+    let mut rest = units.as_slice();
+    while let Some(a) = rest.first() {
+        let n = rest.iter().take_while(|b| free(a, b)).count();
+        let (now, later) = rest.split_at(n);
+        rest = later;
+        let at: Vec<Point2> = now.iter().filter_map(|u| middle(u[0])).collect();
+        for i in shortest_order(&at, here) {
+            here = at[i];
+            out.extend(now[i].iter().copied());
+        }
     }
     out
 }

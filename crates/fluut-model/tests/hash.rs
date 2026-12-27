@@ -33,6 +33,7 @@ fn sample(kind: FieldKind) -> PValue {
         FieldKind::Point => PValue::Point([Num::int(1), Num::int(2), Num::int(3)]),
         FieldKind::Points => PValue::Points(vec![[Num::int(1), Num::int(2), Num::int(3)]]),
         FieldKind::Table(_) => unreachable!("leaf fields only"),
+        FieldKind::Tables(_) => PValue::Tables(vec![Default::default()]),
     }
 }
 

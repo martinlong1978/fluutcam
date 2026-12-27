@@ -662,3 +662,20 @@ template, and to save an ordered set of toolpaths as a Setup template. Templates
 in the definition library (02 §2.0), layered like other definitions (05 §5.2): a template MAY
 `extends` another template. **[DECIDED — OQ-18]** Toolpath and Setup templates are in v1.
 
+### 3.10.7 Several tools in one toolpath
+
+A `pocket_2d` toolpath MAY have an ordered list of tools (`passes.tools`) in place of its one
+tool. Such a toolpath is a **plan** (D19 §4.2): before the calculation it is divided into
+toolpaths with one tool each, its parts.
+
+- The parts MUST NOT be saved. Their ids are the id of the plan, `~` and a number (`t5~1`). No
+  id in a project file may have a `~`.
+- Each part after the first has `rest_from = "previous"`.
+- The feeds of a part come from the preset of its tool. An entry of the list MAY replace the
+  spindle speed, the cut feed, the step down and the stepover.
+- Cache, in-process stock, simulation, times and posts see the parts only. A plan MUST give the
+  same program as its parts made by hand.
+- Nothing can come between the parts. On, off, move, copy and delete act on the plan.
+- The window MUST show each part with its own state and time, and MUST NOT let the user edit
+  one. A plan is up to date only when all its parts are.
+- A plan with an error in its list MUST NOT be divided, and MUST NOT be posted.

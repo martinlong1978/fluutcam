@@ -40,7 +40,7 @@ Block has 1 Setup(s)
 t1: calculated
 t2: calculated
 t3: calculated
-Cut out: done, cut 1864.3432229977511 mm
+Cut out: done, cut 1899.3057424164053 mm
 wrote 1 file(s)
 ```
 
@@ -159,6 +159,18 @@ An artwork has `id`, `name`, `kind`, `source`, `layers` and `remove()`. `curves(
 `id` and `type` are read only. `name`, `tool` (as `"library#tool"`) and `enabled` can be set. `setup` is the Setup it is in.
 
 The five groups `tool_params`, `geometry`, `heights`, `passes`, `linking` are objects: `t.passes.stepover = 2.0` sets a value, `t.passes.stepover` reads the value you set (or `()` when it takes its default), `t.passes.stepover = ()` goes back to the default. `group.keys()` lists what you set, `group.fields()` lists everything the type has, and `group.to_map()` gives the values. A key the type does not have is an error: "`passes.stepover_x` is not a field of pocket_2d". The setting names are the ones on the [toolpath type pages](Toolpath-Types).
+
+A **2D pocket** can have a [list of tools](Add-a-Toolpath#a-pocket-with-several-tools) in place of its one tool. Set the whole list at once, and clear `tool`:
+
+```
+t.tool = "";
+t.passes.tools = [
+    #{ tool: "shop#flat-12" },
+    #{ tool: "shop#flat-3", stepover: "1mm", feed: 900 },
+];
+```
+
+`t.calculate()` then gives the sums of all the tools, and `parts` has the report of each one. `state`, `result_summary` and `diagnostics` are about all the tools together.
 
 `t.calculate()` calculates that toolpath. `t.state` is `"not_calculated"`, `"done"`, `"stale"` or `"error"`. `t.result_summary` has `cut_length`, `rapid_length`, `min_z`, `max_z`, `min` and `max` when the state is `"done"`. `t.diagnostics` lists the last calculation's messages, each with `code`, `severity`, `message` and `field`. `t.remove()` deletes the toolpath.
 

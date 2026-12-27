@@ -31,6 +31,7 @@ mod mesh_picks;
 mod model_tools;
 mod orientation;
 mod palette;
+mod plans;
 mod post_import;
 mod post_warnings;
 mod posting;

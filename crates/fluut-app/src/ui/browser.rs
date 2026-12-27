@@ -12,8 +12,9 @@ use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::ribbon::{Command, Target};
 use crate::vm::tool_libs::ToolLibRow;
-use crate::vm::tree::{BodyRow, RowStatus, ToolpathRow, TreeVm, name_of, rename_edit};
+use crate::vm::tree::{BodyRow, PartRow, RowStatus, ToolpathRow, TreeVm, name_of, rename_edit};
 use eframe::egui::{self, Pos2, Sense, Shape, Stroke, Vec2};
+use fluut_model::project::plan_id;
 
 fn colour(st: RowStatus) -> egui::Color32 {
     status_colour(match st {
@@ -109,7 +110,7 @@ pub(super) fn name_row(
     reveal(state, &r, item);
     // The menu of one of several selected rows is for all of them.
     if r.clicked() || r.secondary_clicked() && !selected {
-        state.selection = item.clone();
+        state.select(item.clone());
     }
     if r.double_clicked() {
         start_rename(snap, state, item);
@@ -246,7 +247,7 @@ pub(super) fn eye(ui: &mut egui::Ui, e: &Eye, p: &Palette) -> bool {
 
 /// Status icon: a different shape per state, so colour is not the only
 /// signal (S 08 §8.9). Painted, since the UI font has no such glyphs.
-fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
+pub(super) fn status_icon(ui: &mut egui::Ui, st: RowStatus, text: &str) {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, text));
     resp.on_hover_text(text);
@@ -345,12 +346,57 @@ fn toolpaths(
         ui.horizontal(|ui| {
             status_icon(ui, t.status, &t.status_text);
             let item = Selection::Toolpath(t.id.clone());
-            let row = (&item, t.label.as_str(), t.selected);
+            let all = t.selected && state.part().is_none();
+            let row = (&item, t.label.as_str(), all);
             if let Some(r) = name_row(ui, jobs, state, dialogs, snap, row) {
                 r.on_hover_text(&t.detail);
             }
         });
+        for part in &t.parts {
+            part_row(ui, jobs, state, dialogs, part);
+        }
     }
+}
+
+/// One tool of a toolpath with several: its state, its name and its time. A
+/// click selects the toolpath and shows the path of this tool alone; the menu
+/// is that of the toolpath.
+fn part_row(
+    ui: &mut egui::Ui,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+    part: &PartRow,
+) {
+    let weak = c(Palette::get(state.dark).weak_text);
+    ui.horizontal(|ui| {
+        ui.add_space(18.0);
+        status_icon(ui, part.status, &part.status_text);
+        let time = egui::RichText::new(&part.time).small().color(weak);
+        let time = egui::WidgetText::from(time).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        );
+        // A long name is cut short, so that the time stays in view.
+        let gap = ui.spacing().item_spacing.x;
+        let room = (ui.available_width() - time.size().x - 2.0 * gap).max(40.0);
+        let on = state.part() == Some(&*part.id);
+        let r = ui
+            .scope(|ui| {
+                ui.set_max_width(room);
+                ui.add(egui::Button::selectable(on, &part.label).truncate())
+            })
+            .inner
+            .on_hover_text(&part.label);
+        if r.clicked() || r.secondary_clicked() {
+            state.select_toolpath(&part.id);
+        }
+        let whole = Selection::Toolpath(plan_id(&part.id).to_owned());
+        r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, &whole));
+        ui.label(time);
+    });
 }
 
 pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut Dialogs) {

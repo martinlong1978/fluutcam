@@ -1090,6 +1090,45 @@ enabled = false
             r.h.run_steps(4);
         },
     },
+    Shot {
+        name: "pocket-tools",
+        shows: "A pocket with two tools: the list in the inspector, a row for each tool in the Browser and a clip for each on the timeline",
+        crop: None,
+        run: |r| {
+            r.open_sample("block");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            r.click("TOOLPATHS");
+            r.app().ui.select(Selection::Toolpath("t1".into()));
+            r.app().ui.inspector_tab = 0;
+            r.h.run_steps(3);
+            // The one in the inspector.
+            r.h.get_all_by_label("Add tool").last().unwrap().click();
+            r.settle();
+            let list = "[{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\", stepover = 2.0 }]";
+            let e = ModelEdit::set_toolpath_field("t1", "passes.tools", Some(list));
+            r.edit(Edit::Model(e));
+            r.app().jobs.calculate(CalcTargets::All);
+            r.settle();
+        },
+    },
+    Shot {
+        name: "pocket-corners",
+        shows: "The corners that no tool of a pocket reaches: a ring round each, and the message that goes to them",
+        crop: Some((265, 220, 680, 490)),
+        run: |r| {
+            r.app().show_tab(Tab::Messages);
+            r.h.run_steps(3);
+            let at = r.h.query_all_by_label_contains("is left in 4 places");
+            let first = at.min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+            first.expect("the message in the tab").click();
+            r.h.run_steps(3);
+            r.app().view.camera.distance *= 0.7;
+            r.h.run_steps(3);
+        },
+    },
 ];
 
 /// A small drawing, 50 × 30 in a unit that it does not name.

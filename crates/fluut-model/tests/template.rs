@@ -541,3 +541,43 @@ fn the_list_has_one_template_per_id_the_nearest_layer_wins_and_a_broken_one_says
     // Lowest layer first.
     assert!(info.windows(2).all(|w| w[0].layer <= w[1].layer));
 }
+
+/// A list of tools is the settings of the template (D19 §4.2): it comes
+/// back with its tools, and the default tool of the type is not added.
+#[test]
+fn a_template_keeps_a_list_of_tools() {
+    let (mut l, tools) = setup();
+    let list = "[{ tool = \"shop#flat-10\", stepover = \"0.4*tool.diameter\" }, \
+                { tool = \"shop#flat-6\", stepover = \"0.4*tool.diameter\", step_down = 2 }]";
+    let text = format!(
+        "format = \"fluut.template/1\"\nid = \"user/two\"\nversion = \"1.0\"\n\
+         kind = \"toolpath\"\n[toolpath]\ntype = \"pocket_2d\"\nname = \"Two\"\n\
+         [toolpath.passes]\ntools = {list}\n"
+    );
+    l.add(DefKind::Template, LayerKind::User, "two", &text)
+        .unwrap();
+    let made = |l: &Library, id: &str| {
+        let target = Target::Toolpath {
+            setup: "s1".into(),
+            at: None,
+            id: "t1".into(),
+            name: None,
+            tool: "shop#flat-6".into(),
+        };
+        let e = l.apply_template(&r(id), &target, &tools, &mut || unreachable!());
+        fluut_model::edit::apply(&project(), &e.unwrap()).unwrap().0
+    };
+    let p = made(&l, "user/two@1");
+    let t = p.toolpath("t1").unwrap().1;
+    assert_eq!(t.tool, "");
+    let list = t.tool_list().unwrap();
+    let step = |i: usize| list[i].get("stepover").and_then(PValue::num);
+    // Each expression is for the tool of its own item.
+    assert_eq!((step(0), step(1)), (Some(0.4 * 10.0), Some(0.4 * 6.0)));
+    assert!(fluut_model::validate::tool_list(t).is_empty());
+    let text = save_text(&p, Source::Toolpath("t1"), "user/again", "Two").unwrap();
+    l.add(DefKind::Template, LayerKind::User, "again", &text)
+        .unwrap();
+    let q = made(&l, "user/again@1");
+    assert_eq!(q.toolpath("t1").unwrap().1.tool_list(), Some(list));
+}

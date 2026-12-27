@@ -197,7 +197,9 @@ impl Session {
     pub(super) fn add_size_warnings(&self, reports: &mut [JobReport]) {
         let mut named = Named::default();
         let graph = self.graph();
-        for (s, r) in self.project.setups.iter().zip(resolve_all(&self.project)) {
+        let divided = self.divided();
+        let project = divided.project();
+        for (s, r) in project.setups.iter().zip(resolve_all(project)) {
             let Ok(r) = r else { continue };
             let mut frame = None;
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {

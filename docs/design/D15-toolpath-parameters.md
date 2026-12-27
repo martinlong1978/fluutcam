@@ -560,6 +560,10 @@ all of `linking`. **Not used:** `check_faces` (§7, decision 5).
 | `direction` | Enum `climb` \| `conventional` | | `climb` | — | — |
 | `offset_order` | Enum `inside_out` \| `outside_in` | | `inside_out` (D09 §2.2) | — | `pattern` = `offset` |
 | `pass_angle_deg` | Angle | any; stored as given, used mod 180 | `0` | yes | `pattern` = `raster` |
+| `tools` | List of `{ tool, spindle_rpm, feed, step_down, stepover }` | one entry or more; not together with `tool` (D19 §4.2) | none | in each entry, for its tool | the tool of each entry, material |
+| `pocket_order` | Enum `selection` \| `shortest` | | `selection` | — | — |
+| `wall_allowance` | Length | 0 to the radius of the tool | `0` | yes | tool |
+| `wall_pass` | Enum `first` \| `last` \| `none` | | as `pattern` and `offset_order` give it; `last` with a `wall_allowance` | — | — |
 
 - **Levels:** `layout(top, bottom, step_down)` in even mode, plus the exact floor
   `bottom + stock_to_leave_axial` (D09 §2).
@@ -569,6 +573,9 @@ all of `linking`. **Not used:** `check_faces` (§7, decision 5).
   final contour pass on the boundary ring. Raster lines alternate direction (zig-zag);
   `direction` applies to the rings and the final contour pass. No one-way raster in v1 (§7,
   decision 9).
+- **Wall:** with a `wall_allowance` the rings or lines clear a region that is smaller by it, and
+  the pass along the wall follows the whole wall on each level, also with rest machining
+  (D19 §4.3).
 - **Rest:** with `rest_from = "previous"`, the region at each level is intersected with the
   remaining stock grown by R (D09 §2.2).
 
@@ -583,6 +590,16 @@ change also makes later rest toolpaths in the Setup and `from_previous` child Se
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `param.pocket_2d.tool_shape` | W | tool is not flat or bull (floor will be scalloped) |
+| `param.tools.empty` | E | the list of tools is empty |
+| `param.tools.single` | E | `tool` and `tools` are both given |
+| `param.tools.value` | E | a speed, feed, step down or stepover of the toolpath together with `tools` |
+| `param.tools.order` | W | a tool of the list is larger than the one before it |
+| `param.pocket_2d.wall_allowance.range` | E | `wall_allowance` below 0 or above the radius of the tool |
+| `param.pocket_2d.wall_pass.offset` | E | `wall_pass` = `none` with `pattern` = `offset` and no `wall_allowance` |
+| `cam.pocket_2d.left` | W | material stands more than twice the tolerance off all that the tools of a list reach |
+| `cam.pocket_2d.left_unknown` | W | what the tools of a list reach could not be worked out |
+| `cam.pocket_2d.wall_left` | W | `wall_pass` = `none` |
+| `cam.pocket_2d.start_not_cleared` | W | there is stock above the top height where the tool cuts, more than a layer on the walls of a tenth of the tool |
 | `cam.pocket_2d.region.open` | E | a drive chain is not closed |
 | `cam.pocket_2d.region.unreachable` | W | a region (or part of one) is narrower than the tool and is left uncut |
 | `cam.linking.ramp_fallback` | W | the helix ramp does not fit and a fallback was used |

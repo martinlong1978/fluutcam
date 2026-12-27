@@ -134,6 +134,7 @@ pub enum PValue {
     Point([Num; 3]),
     Points(Vec<[Num; 3]>),
     Table(ParamMap),
+    Tables(Vec<ParamMap>),
 }
 
 impl PValue {
@@ -176,6 +177,22 @@ impl ParamMap {
 
     pub fn iter(&self) -> impl Iterator<Item = (&'static str, &PValue)> {
         self.entries.iter().map(|(k, v)| (*k, v))
+    }
+
+    /// The same values with `key` set or cleared. `fields` are those of the
+    /// list this is an entry of ([`FieldMeta::item_fields`]).
+    ///
+    /// # Errors
+    ///
+    /// No field has this key.
+    pub fn with(
+        mut self,
+        fields: &[FieldMeta],
+        key: &str,
+        value: Option<PValue>,
+    ) -> Result<ParamMap, String> {
+        self.put(fields.iter(), key, value)?;
+        Ok(self)
     }
 
     /// Sets or clears `key`, keeping field order. `fields` lists the fields
@@ -313,6 +330,27 @@ pub(crate) fn convert(
             )?),
             _ => return Err(format!("expected an inline table, {}", found())),
         },
+        FieldKind::Tables(sub) => {
+            let shape = || format!("expected a list of {{ {} = … }}", sub[0].key);
+            let V::Array(items) = v else {
+                return Err(shape());
+            };
+            let mut out = Vec::with_capacity(items.len());
+            for (i, it) in items.iter().enumerate() {
+                let t = it.as_table().ok_or_else(shape)?;
+                // An unknown key could be a feed or a depth that the user
+                // counts on.
+                out.push(ParamMap::from_toml(
+                    sub.iter(),
+                    t,
+                    &format!("{path}[{}]", i + 1),
+                    Unknown::Error,
+                    &|_| false,
+                    warnings,
+                )?);
+            }
+            PValue::Tables(out)
+        }
     })
 }
 
@@ -506,5 +544,9 @@ pub(crate) fn write_value(v: &PValue) -> String {
             format!("[{}]", parts.join(", "))
         }
         PValue::Table(m) => m.inline(),
+        PValue::Tables(l) => {
+            let parts: Vec<String> = l.iter().map(ParamMap::inline).collect();
+            format!("[{}]", parts.join(", "))
+        }
     }
 }

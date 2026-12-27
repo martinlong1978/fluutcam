@@ -153,6 +153,8 @@ the whole `linking.ramp` back (one edit).
 
 A report is `#{ toolpath: id, state: "calculated" | "up_to_date" | "failed" | "disabled",
 diagnostics: [...] }` plus `cut_length` and `rapid_length` when there is a result.
+For a toolpath with a list of tools (D19 §4.2) these are the sums over its tools, and `parts` has the
+report of each one.
 
 † `state` is `"done"` when an up-to-date result exists, `"error"` when the latest calculation of
 the toolpath failed and nothing changed since, `"stale"` when a result was calculated before but

@@ -13,6 +13,8 @@ enum Cond {
     Is(&'static str, &'static str),
     IsNot(&'static str, &'static str),
     Positive(&'static str),
+    /// The other field has no value.
+    Unset(&'static str),
 }
 
 /// `(type, field path, condition)`; `None` applies to every type.
@@ -20,6 +22,16 @@ const RULES: &[(Option<ToolpathTypeId>, &str, Cond)] = {
     use Cond::*;
     use ToolpathTypeId::*;
     &[
+        // One tool or a list of them (D19 §4.2): the values of one tool.
+        (None, "tool_params.spindle_rpm", Unset("passes.tools")),
+        (None, "tool_params.feed.cut", Unset("passes.tools")),
+        (None, "tool_params.feed.plunge", Unset("passes.tools")),
+        (None, "tool_params.feed.ramp", Unset("passes.tools")),
+        (None, "tool_params.feed.lead_in", Unset("passes.tools")),
+        (None, "tool_params.feed.lead_out", Unset("passes.tools")),
+        (None, "tool_params.feed.transition", Unset("passes.tools")),
+        (None, "passes.stepover", Unset("passes.tools")),
+        (None, "passes.step_down", Unset("passes.tools")),
         // Linking (§2.6)
         (
             None,
@@ -139,6 +151,7 @@ pub fn visible(kind: ToolpathTypeId, path: &str, value: impl Fn(&str) -> Option<
             Cond::Positive(f) => value(f)
                 .and_then(|x| x.parse::<f64>().ok())
                 .is_none_or(|x| x > 0.0),
+            Cond::Unset(f) => value(f).is_none(),
         })
 }
 
@@ -155,7 +168,7 @@ mod tests {
                 None => ToolpathTypeId::ALL.to_vec(),
             };
             let dep = match *c {
-                Cond::Is(f, _) | Cond::IsNot(f, _) | Cond::Positive(f) => f,
+                Cond::Is(f, _) | Cond::IsNot(f, _) | Cond::Positive(f) | Cond::Unset(f) => f,
             };
             // Each rule applies to at least one type that has both fields.
             assert!(

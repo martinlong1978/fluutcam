@@ -216,7 +216,7 @@ fn goto(to: &Goto, state: &mut UiState) {
     state.stage = stage;
     let reveal = match (to, selection) {
         (_, Some(s)) => {
-            state.selection = s.clone();
+            state.select(s.clone());
             Some(Reveal::Row(s))
         }
         (Goto::Model, None) => Some(Reveal::Model),

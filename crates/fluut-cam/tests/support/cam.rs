@@ -262,21 +262,34 @@ pub fn try_run_full(
 ) -> Result<Generated, Vec<String>> {
     let tool = tool(t.tool.split('#').nth(1).unwrap());
     let input = StrategyInput {
+        post,
+        ..input_of(g, t, &tool, s, in_process)
+    };
+    calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
+}
+
+pub fn input_of<'a>(
+    g: &'a SetupGeometry,
+    t: &'a Toolpath,
+    tool: &'a Tool,
+    s: Stock,
+    in_process: Option<&'a LayeredStock>,
+) -> StrategyInput<'a> {
+    StrategyInput {
         toolpath: t,
         geometry: g,
-        tool: &tool,
+        tool,
         material: Some("MDF"),
         setup_kind: SetupKind::ThreeAxis,
         env: s.env(),
         stock: Some(s.aabb()),
         to_work: Affine::identity(),
         machine: None,
-        post,
+        post: None,
         in_process,
         rotary: None,
         monitor: None,
-    };
-    calculate(&input).map_err(|e| e.diagnostics().into_iter().map(|d| d.code).collect())
+    }
 }
 
 pub fn run(g: &SetupGeometry, t: &Toolpath, s: Stock) -> Generated {

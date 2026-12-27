@@ -1582,3 +1582,21 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   3. In "Rotary rough" look at the lines `G1` with a `Z` that come right after a `G0` with an `A`.
 - **Expected:** Each of these lines has the same `A` as the line before it, or no `A`. No `G1` of the program turns A by 180 degrees or more.
 - [ ] Pass
+
+### UAT-PST-128 A pocket with two tools is posted as two toolpaths
+
+- **Preconditions:** The project of UAT-TP-170, step 1. A second copy of `block` where "Pocket" is two toolpaths made by hand: "Pocket, 12 mm flat end mill" with the 12 mm tool, and "Pocket, 6 mm flat" with the 6 mm tool and **Rest from** `previous`. Both have the other settings of "Pocket".
+- **Steps:**
+  1. Post both with `--post fluut/linuxcnc --date 2026-01-01 --time 12:00:00` and compare the files.
+  2. Do it again with `fluut/mach3`.
+  3. Open the project with the list in the window and post it there.
+- **Expected:** Steps 1 and 2: the two files are the same. There is one tool change for each tool, done the way that the machine and the post are set to do it. Step 3: the program is the same, except for the date.
+- [ ] Pass
+
+### UAT-PST-129 Two tools of a list with the same number
+
+- **Preconditions:** The project of UAT-TP-170, step 1, with one change: copy the 6 mm tool in `tools/shop.toml`, give the copy the id `flat-12`, the name `12 mm flat` and the diameter 12, and leave its number at 1. Use `shop#flat-12` as the first tool of the list.
+- **Steps:**
+  1. Post it.
+- **Expected:** No program is written. The error `cam.tool.number_shared` names both tools and the two parts of "Pocket".
+- [ ] Pass

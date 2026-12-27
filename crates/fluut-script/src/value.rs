@@ -164,6 +164,21 @@ fn meta_toml(m: &FieldMeta, d: &Dynamic) -> Result<Option<Value>, String> {
             }
             Ok(Some(Value::Table(t)))
         }
+        FieldKind::Tables(sub) if d.is_array() => {
+            let a: Array = d.clone().into_array().map_err(|t| t.to_string())?;
+            let mut out = Vec::with_capacity(a.len());
+            for (i, x) in a.iter().enumerate() {
+                let whole = FieldMeta {
+                    kind: FieldKind::Table(sub),
+                    ..*m
+                };
+                let x = meta_toml(&whole, x).map_err(|e| format!("item {}: {e}", i + 1))?;
+                out.push(x.ok_or("a list may not hold `()`")?);
+            }
+            Ok(Some(Value::Array(out)))
+        }
+        // A name, which may look like a length.
+        FieldKind::Text => to_toml(d, false),
         _ => to_toml(d, true),
     }
 }

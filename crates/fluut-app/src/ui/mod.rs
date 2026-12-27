@@ -26,6 +26,7 @@ mod machines;
 mod model_tools;
 mod palette;
 mod place;
+mod places;
 mod post_import;
 mod post_warnings;
 mod posting;
@@ -37,6 +38,7 @@ mod templates;
 mod timeline;
 mod tool_import;
 mod tool_libs;
+mod tools;
 mod triad;
 mod updates;
 mod view_cube;
@@ -46,7 +48,7 @@ use crate::bench::Bench;
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
 use crate::jobs::{CalcTargets, Created, Edit, JobKind, Jobs, Outcome};
-use crate::text::{diagnostic, tr, tr_args};
+use crate::text::{data, diagnostic, tr, tr_args};
 use crate::updates::Updates;
 use crate::vm::Selection;
 use crate::vm::artwork::place::Placing;
@@ -61,7 +63,7 @@ use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use eframe::egui_wgpu;
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use fluut_core::fluut_sim::Step;
-use fluut_model::project::DisplayUnit;
+use fluut_model::project::{DisplayUnit, plan_id};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -84,6 +86,9 @@ pub struct UiState {
     /// The ribbon tab. Changing it changes the ribbon, nothing else.
     pub stage: Stage,
     pub selection: Selection,
+    /// One tool of the selected toolpath, when it has several (`t1~2`): the
+    /// view shows its path alone. [`UiState::part`] reads it.
+    pub part: Option<String>,
     pub dark: bool,
     /// The row of the Setup inspector that Stock or Work zero pointed at:
     /// the message id of its name.
@@ -97,6 +102,9 @@ pub struct UiState {
     pub entries: BTreeMap<String, String>,
     /// Why the last entry was refused: `(field path, message)`.
     pub entry_error: Option<(String, String)>,
+    /// What a toolpath lost when it got a list of tools: its id, and the
+    /// names of the feeds.
+    pub tools_note: Option<(String, String)>,
     /// Date and time for the post header; tests pin it.
     pub clock: fn() -> (String, String),
     /// Simulation playhead.
@@ -109,6 +117,10 @@ pub struct UiState {
     pub step: Step,
     /// The finding looked at, in the work frame.
     pub focus: Option<[f32; 3]>,
+    /// The place of a message that the user went to, in the work frame, and
+    /// the one that the view is to turn to in the next frame.
+    pub place: Option<[f64; 3]>,
+    pub go_to: Option<[f64; 3]>,
     /// The browser row being renamed.
     pub renaming: Option<browser::Renaming>,
     /// The selection field being picked on the model.
@@ -202,6 +214,7 @@ impl Default for UiState {
         UiState {
             stage: Stage::default(),
             selection: Selection::None,
+            part: None,
             dark: true,
             inspector_focus: None,
             show_about: false,
@@ -209,12 +222,15 @@ impl Default for UiState {
             inspector_tab: 3,
             entries: BTreeMap::new(),
             entry_error: None,
+            tools_note: None,
             clock: crate::session::now_utc,
             playback: Playback::default(),
             show_stock: true,
             stock_colour: StockColour::Plain,
             step: Step::Move,
             focus: None,
+            place: None,
+            go_to: None,
             renaming: None,
             pick: None,
             new_project: None,
@@ -256,6 +272,29 @@ impl Default for UiState {
             history_open: false,
             reveal: None,
         }
+    }
+}
+
+impl UiState {
+    /// Selects `item`, all of it.
+    pub fn select(&mut self, item: Selection) {
+        self.selection = item;
+        self.part = None;
+    }
+
+    /// Selects the toolpath `id`; for the id of a part, the toolpath and that
+    /// part of it.
+    pub fn select_toolpath(&mut self, id: &str) {
+        let plan = plan_id(id);
+        self.select(Selection::Toolpath(plan.to_owned()));
+        self.part = (plan != id).then(|| id.to_owned());
+    }
+
+    /// The part of the selected toolpath that is chosen.
+    pub fn part(&self) -> Option<&str> {
+        let part = self.part.as_deref()?;
+        let of = Selection::Toolpath(plan_id(part).to_owned());
+        (self.selection == of).then_some(part)
     }
 }
 
@@ -417,6 +456,9 @@ impl FluutApp {
                 valid
             }
         };
+        if (self.ui.part.as_deref()).is_some_and(|p| s.toolpath(p).is_none()) {
+            self.ui.part = None;
+        }
         // Bodies no longer in the model are not hidden any more.
         let all = crate::vm::bodies::all(&s);
         self.ui.display.hidden.retain(|b| all.contains(b));
@@ -445,7 +487,7 @@ impl FluutApp {
                 if let Some(tool) = self.ui.guide.pending_tool.take() {
                     self.jobs.edit(Edit::Model(tool_edit(&id, &tool)));
                 }
-                self.ui.selection = Selection::Toolpath(id);
+                self.ui.select_toolpath(&id);
             }
             Some(Created::Artwork { id, sheet }) => {
                 self.ui.selection = ArtworkSel::whole(Some(&sheet), &id).into();
@@ -896,16 +938,21 @@ impl TabViewer for Tabs<'_> {
 }
 
 /// Load warnings and the diagnostics of every toolpath.
-fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
+fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState) {
     let Some(s) = &jobs.snapshot else {
         ui.label(tr("messages-empty"));
         return;
     };
-    let mut rows: Vec<(String, &fluut_model::Diagnostic)> =
-        s.warnings.iter().map(|d| (String::new(), d)).collect();
+    let mut rows: Vec<(&str, String, &fluut_model::Diagnostic)> = (s.warnings.iter())
+        .map(|d| ("", String::new(), d))
+        .collect();
     for st in &s.project.setups {
         for t in &st.toolpaths {
-            rows.extend(s.diagnostics(&t.id).iter().map(|d| (t.name.clone(), d)));
+            // A message on one tool of several has the name of that part.
+            let of =
+                |d: &fluut_model::Diagnostic| d.toolpath.as_deref().and_then(|id| s.toolpath(id));
+            let name = |d| data(&of(d).unwrap_or(t).name);
+            rows.extend((s.diagnostics(&t.id).iter()).map(|d| (&*t.id, name(d), d)));
         }
     }
     if rows.is_empty() {
@@ -914,7 +961,7 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
     }
     let p = Palette::get(state.dark);
     egui::ScrollArea::vertical().show(ui, |ui| {
-        for (who, d) in rows {
+        for (id, who, d) in rows {
             ui.horizontal_wrapped(|ui| {
                 let (sev, col) = if d.is_error() {
                     ("severity-error", brand::RED)
@@ -925,7 +972,12 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &UiState) {
                 if !who.is_empty() {
                     ui.label(egui::RichText::new(who).color(c(p.weak_text)));
                 }
-                ui.label(diagnostic(d)).on_hover_text(&d.code);
+                let r = if d.places.is_empty() {
+                    ui.label(diagnostic(d))
+                } else {
+                    places::link(ui, state, id, diagnostic(d).into(), &d.places)
+                };
+                r.on_hover_text(&d.code);
             });
         }
     });

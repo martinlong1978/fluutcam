@@ -342,6 +342,15 @@ pub enum OffsetOrder {
     OutsideIn,
 }
 
+/// When `pocket_2d` goes along the wall on each level (D19 §4.3).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum WallPass {
+    First,
+    Last,
+    /// Never: what the other passes leave stays.
+    None,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Pocket2d {
     pub pattern: Pattern,
@@ -350,6 +359,13 @@ pub struct Pocket2d {
     pub direction: CutDirection,
     pub offset_order: OffsetOrder,
     pub pass_angle_deg: f64,
+    /// The pockets of a level in the order that makes the way short, and not
+    /// in that of the selection.
+    pub shortest: bool,
+    /// What the other passes leave for the one along the wall, mm.
+    pub wall_allowance: f64,
+    /// `None`: where the pattern and `offset_order` put it.
+    pub wall_pass: Option<WallPass>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -1101,6 +1117,14 @@ fn pocket(g: &Get) -> Pocket2d {
             _ => OffsetOrder::InsideOut,
         },
         pass_angle_deg: g.num_or("passes.pass_angle_deg", 0.0),
+        shortest: g.text("passes.pocket_order") == "shortest",
+        wall_allowance: g.num_or("passes.wall_allowance", 0.0),
+        wall_pass: match g.text("passes.wall_pass") {
+            "first" => Some(WallPass::First),
+            "last" => Some(WallPass::Last),
+            "none" => Some(WallPass::None),
+            _ => None,
+        },
     }
 }
 

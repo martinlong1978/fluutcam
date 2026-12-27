@@ -41,14 +41,20 @@ Calculates every toolpath of the project and prints one line for each: its id an
 
 ```
 $ fluut calc block.fluut
-t1 "Pocket": calculated; cut 3494.6 mm, rapid 324.6 mm, time 1:50
-t2 "Pocket floor raster": calculated; cut 1161.7 mm, rapid 90.8 mm, time 0:39
-t3 "Cut out": calculated; cut 1864.3 mm, rapid 167.6 mm, time 1:00
+t1 "Pocket": calculated; cut 3494.6 mm, rapid 324.6 mm, time 1:46
+t2 "Pocket floor raster": calculated; cut 1161.7 mm, rapid 90.8 mm, time 0:38
+t3 "Cut out": calculated; cut 1899.3 mm, rapid 210.1 mm, time 0:59
 warning [Setup "Top", toolpath "Cut out"] param.heights.below_stock: bottom -20.2 is below the stock bottom -20: the tool cuts the fixture
-warning [Setup "Top", toolpath "Cut out"] cam.linking.ramp_fallback: the chosen ramp did not fit at some entries; a fallback ramp was used
 ```
 
 The time is `m:ss`, or `h:mm:ss` from an hour. The word after the name is `calculated`, `up to date`, `failed` or `disabled`. Exit status 1 if any toolpath failed.
+
+**A pocket with several tools** ([Toolpath with several tools](Add-a-Toolpath#a-pocket-with-several-tools)) has a line for each tool, because each tool is a toolpath of its own in the program. The id has a number after `~`, and the name has the tool:
+
+```
+t1~1 "Pocket, 12 mm flat end mill": calculated; cut 1313.4 mm, rapid 133.0 mm, time 0:33
+t1~2 "Pocket, 6 mm flat": calculated; cut 785.1 mm, rapid 304.5 mm, time 0:25
+```
 
 **Kept toolpaths.** When the project has the folder `name.fluut-cache` that the window keeps ([Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)), `calc`, `sim` and `post` take the toolpaths in it that are still up to date (`up to date` in the list) and add the ones they calculate. A project without that folder gets none: the command line does not start one of its own. These three commands only read the project, so they also work while a window has it open.
 
@@ -59,7 +65,7 @@ A missing project file prints `error model.project.load: cannot read nothing.flu
 Calculates, then simulates every Setup and checks it. After the `calc` lines it prints one line per Setup:
 
 ```
-s1 "Top": simulated at 0.2 mm in 1.13 s; 3 toolpaths, time 3:29; rest 58.9 mm³ on the part (up to 8.000 mm), 618.5 mm³ off it
+s1 "Top": simulated at 0.2 mm in 1.13 s; 3 toolpaths, time 3:23; rest 58.9 mm³ on the part (up to 8.000 mm), 669.5 mm³ off it
 ```
 
 Without a model there is nothing to compare with, as for a [Sheet](Setups-Stock-and-Zero#a-sheet), and the line ends after the time.

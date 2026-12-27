@@ -413,10 +413,12 @@ fn print_diags(d: &[Diagnostic]) -> bool {
     d.iter().any(|x| x.severity == Severity::Error)
 }
 
-/// As [`print_diags`], naming the Setup and the toolpath of each (#115).
+/// As [`print_diags`], naming the Setup and the toolpath of each (#115), and
+/// the tool where a toolpath has several.
 fn print_named(s: &Session, d: &[Diagnostic]) -> bool {
+    let divided = s.divided();
     for x in d {
-        eprintln!("{}", x.named(&s.project));
+        eprintln!("{}", x.named(divided.project()));
     }
     d.iter().any(|x| x.severity == Severity::Error)
 }
@@ -447,7 +449,8 @@ fn open(a: &Args) -> Result<Session, ExitCode> {
 /// The machining time of every toolpath that has one, worked out at once.
 fn times(s: &mut Session) -> BTreeMap<String, f64> {
     let graph = s.graph();
-    let setups = s.project.setups.iter();
+    let divided = s.divided();
+    let setups = divided.project().setups.iter();
     let ids: Vec<String> = setups
         .flat_map(|x| x.toolpaths.iter().map(|t| t.id.clone()))
         .collect();
@@ -455,8 +458,10 @@ fn times(s: &mut Session) -> BTreeMap<String, f64> {
 }
 
 fn report(s: &Session, r: &JobReport, times: &BTreeMap<String, f64>) {
-    let name = s
-        .project
+    // One line for each tool of a toolpath with several (D19 §4.2).
+    let divided = s.divided();
+    let name = divided
+        .project()
         .toolpath(&r.toolpath)
         .map_or("", |(_, t)| t.name.as_str());
     let state = match r.state {

@@ -105,7 +105,7 @@ mod tests {
                 section: None,
             };
             // How far the picture is from the empty background, in all.
-            let contrast = |r: &mut Renderer, stale: Option<bool>, sel: Option<u32>| {
+            let contrast = |r: &mut Renderer, stale: Option<bool>, sel: Option<(u32, u32)>| {
                 r.set_toolpaths(&device, &[]);
                 r.render(&device, &queue, &f(None));
                 let empty = r.read_pixels(&device, &queue).unwrap();
@@ -121,7 +121,7 @@ mod tests {
             let current = contrast(&mut r, None, None);
             assert_eq!(contrast(&mut r, Some(false), None), current);
             let stale = contrast(&mut r, Some(true), None);
-            let selected = contrast(&mut r, Some(true), Some(0));
+            let selected = contrast(&mut r, Some(true), Some((0, 1)));
             assert!(stale > 0, "still drawn");
             assert!(stale * 10 < current * 7, "{dark}: {stale} of {current}");
             assert!(

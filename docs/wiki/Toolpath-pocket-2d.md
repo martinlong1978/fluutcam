@@ -49,7 +49,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Clearance | `heights.clearance` | height: a `ref` and an `offset` in mm | `setup_clearance` | The height the tool rises to for the longest moves, above everything including clamps. If it is not above the material, the tool goes over the material instead, and a warning says so. In the app, choose the reference from the list and type the offset; it may be negative. Allowed: ≥ `retract`. Depends on: Setup clearance. |
 | Retract | `heights.retract` | height: a `ref` and an `offset` in mm | `stock_top` + 5 | The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so. Allowed: ≥ `feed`. Depends on: stock. |
 | Feed | `heights.feed` | height: a `ref` and an `offset` in mm | `top` + 2 | The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height". Allowed: ≥ `top`. Depends on: `top`. |
-| Top | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | The top of the material this toolpath cuts. The first cut starts here. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
+| Start depth | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | Where the pocket starts. For a pocket inside another one, give the depth of the floor of that one. An earlier toolpath must have cleared the material above; a warning says so if there is some left. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
 | Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `selection` | The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them. Depends on: per type. |
 
 ## Passes
@@ -59,6 +59,12 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Machining tolerance | `passes.machining_tolerance` | mm | 0.01 | How far the calculated path may stray from the ideal path. A smaller number gives a smoother path and a longer program. Allowed: ≥ 1e-4. |
 | Max segment length | `passes.max_segment_length` | mm | not set | Longest straight move in the path. Left empty, there is no limit. Allowed: > 0. |
 | Output arcs | `passes.output_arcs` | yes or no | yes | Write arcs as arc moves (G2 and G3) where the path has them. Off writes only straight moves. Depends on: post arc support. |
+| Tools | `passes.tools` | list; each item has the settings below | not set | Several tools for one pocket, in the order in which they cut. The first one takes the pocket, and each next one cuts what is left, so put the larger ones first. Spindle speed, feed, step down and stepover come from the cutting data of each tool, unless a value is given for the tool in the list. A toolpath has either one tool or this list. Allowed: one entry or more; not together with `tool`. Depends on: the tool of each entry, material. |
+| Tool | `passes.tools[].tool` | text | not set | The tool of this entry. |
+| Spindle speed | `passes.tools[].spindle_rpm` | rev/min | from the tool's cutting data (`rpm`) | Spindle speed of this tool, in place of the one in its cutting data. |
+| Cut feed | `passes.tools[].feed` | mm/min | from the tool's cutting data (`feed`) | Cut feed of this tool, in place of the one in its cutting data. |
+| Step down | `passes.tools[].step_down` | mm | from the tool's cutting data (`step_down`) | Step down of this tool, in place of the one in its cutting data. |
+| Stepover | `passes.tools[].stepover` | mm | from the tool's cutting data (`stepover`) | Stepover of this tool, in place of the one in its cutting data. |
 | Pattern | `passes.pattern` | `offset`, `raster` | `offset` | How the tool covers the area: `offset` follows the outline inward or outward, `raster` runs straight passes, `parallel` and `scallop` are the 3-D patterns. |
 | Stepover | `passes.stepover` | mm | from the tool's cutting data (`stepover`) | How far the tool moves sideways between neighbouring passes. Allowed: (0, D]. Depends on: tool, material. |
 | Step down | `passes.step_down` | mm | from the tool's cutting data (`step_down`) | How deep each level cuts. Allowed: > 0. Depends on: tool, material. |
@@ -66,8 +72,11 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Offset order | `passes.offset_order` | `inside_out`, `outside_in` | `inside_out` | For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Depends on: `pattern` = `offset`. |
 | Pass angle | `passes.pass_angle_deg` | degrees | 0 | The angle of straight passes, in degrees from the X axis. Allowed: any; stored as given, used mod 180. Depends on: `pattern` = `raster`. |
 | Pass layout | `passes.pass_layout` | `even`, `fixed_from_edge` | `even` | `even` spaces the passes equally, so no gap is bigger than asked for. `fixed_from_edge` starts at the edge and leaves what is left over at the end. |
+| Order of pockets | `passes.pocket_order` | `selection`, `shortest` | `selection` | Which pocket of a level comes next: the one picked next (`selection`), or the ones that make the way between them short (`shortest`). |
 | Stock to leave | `passes.stock_to_leave` | mm | 0 | Material left on the walls for a later finishing pass. A negative value cuts past the model, which is useful for inlays. Allowed: 2-D types: > −R; 3-D types: > −r (corner radius; ≥ 0 for flat tools) (§7, decision 3). Depends on: tool. |
 | Stock to leave axial | `passes.stock_to_leave_axial` | mm | calculated from stock_to_leave | Material left on floors. Left empty, the same as the wall value. Allowed: ≥ 0. Depends on: `stock_to_leave`. |
+| Wall allowance | `passes.wall_allowance` | mm | 0 | What the other passes leave on the wall for the pass along it, which goes down level by level like them. With a list of tools, all but the last tool leave it too. 0 for no allowance. Allowed: 0 to the radius of the tool. Depends on: tool. |
+| Pass along the wall | `passes.wall_pass` | `first`, `last`, `none` | calculated from the pattern and the offset order; `last` with a wall allowance | When the tool goes along the wall on each level: `first`, `last`, or not at all (`none`). Left empty, it is where the pattern and the offset order put it, and last with a wall allowance. With `none` the wall allowance stays on the wall, and a warning says so. |
 
 ## Linking
 

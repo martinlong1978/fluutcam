@@ -95,8 +95,9 @@ impl Session {
                 r.diagnostics.push(d);
             }
         };
-        let resolved = resolve_all(&self.project);
-        for s in &self.project.setups {
+        let divided = self.divided();
+        let resolved = resolve_all(divided.project());
+        for s in &divided.project().setups {
             let mut all = (s.toolpaths.iter())
                 .filter(|t| t.is_enabled() && t.kind() != ToolpathTypeId::ManualNc);
             for t in all.clone() {

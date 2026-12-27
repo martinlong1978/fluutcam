@@ -25,8 +25,8 @@ use crate::edit::Edit;
 use crate::expr::{eval, tool_names};
 use crate::library::{DefKind, LayerKind, Library};
 use crate::params::value::quote;
-use crate::params::{FieldKind, Group, Params, ToolpathTypeId};
-use crate::project::{Cx, Project, Setup, Toolpath, write_setup, write_toolpath};
+use crate::params::{FieldKind, FieldMeta, Group, Params, ToolpathTypeId};
+use crate::project::{Cx, Project, Setup, TOOL_LIST, Toolpath, write_setup, write_toolpath};
 use crate::tools::ToolStore;
 use toml::{Table, Value};
 
@@ -523,6 +523,8 @@ pub fn instantiate(
             "toolpath type `{ty}` is not supported by this build"
         ))
     })?;
+    // The tools of a list are in the template, and there is no other.
+    let tool = if has_tool_list(src) { "" } else { tool };
     let names = tool_names(tools.get(tool));
     let mut tp = src.clone();
     for g in Group::ALL {
@@ -531,7 +533,9 @@ pub fn instantiate(
         };
         for (k, v) in group.iter_mut() {
             let path = format!("{}.{k}", g.key());
-            evaluate(kind, &path, v, &names).map_err(fail)?;
+            if let Some(m) = Params::meta(kind, &path) {
+                evaluate(m, &path, v, &names, tools).map_err(fail)?;
+            }
         }
     }
     tp.insert("id".into(), Value::String(id.to_owned()));
@@ -553,16 +557,27 @@ pub fn instantiate(
     Ok(out)
 }
 
+fn has_tool_list(tp: &Table) -> bool {
+    let list = TOOL_LIST.split_once('.');
+    list.is_some_and(|(g, k)| tp.get(g).is_some_and(|g| g.get(k).is_some()))
+}
+
 /// Replaces an expression string in a number field (or inside an inline
 /// table's number fields) by its value.
 fn evaluate(
-    kind: ToolpathTypeId,
+    meta: &FieldMeta,
     path: &str,
     v: &mut Value,
     names: &dyn Fn(&str) -> Option<f64>,
+    tools: &ToolStore,
 ) -> Result<(), String> {
-    let Some(meta) = Params::meta(kind, path) else {
-        return Ok(());
+    let each = |fields: &[FieldMeta], t: &mut Table, names: &dyn Fn(&str) -> Option<f64>| {
+        for f in fields {
+            if let Some(x) = t.get_mut(f.key) {
+                evaluate(f, &format!("{path}.{}", f.key), x, names, tools)?;
+            }
+        }
+        Ok::<_, String>(())
     };
     match (meta.kind, &mut *v) {
         (
@@ -578,9 +593,13 @@ fn evaluate(
             }
             *v = Value::Integer(x as i64);
         }
-        (FieldKind::Table(_), Value::Table(t)) => {
-            for (k, x) in t.iter_mut() {
-                evaluate(kind, &format!("{path}.{k}"), x, names)?;
+        (FieldKind::Table(sub), Value::Table(t)) => each(sub, t, names)?,
+        // Each item of a list of tools with its own tool.
+        (FieldKind::Tables(sub), Value::Array(items)) => {
+            for t in items.iter_mut().filter_map(Value::as_table_mut) {
+                let own = t.get("tool").and_then(Value::as_str);
+                let own = own.and_then(|r| tools.get(r));
+                each(sub, t, &tool_names(own))?;
             }
         }
         _ => {}

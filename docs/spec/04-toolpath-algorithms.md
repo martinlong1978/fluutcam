@@ -303,6 +303,14 @@ more than the machining tolerance; a path that would is an error, never clipped.
 keep away from corners and small arcs. A skin is measured from the underside of the stock
 (D19 §4.4).
 
+**Pockets with several tools.** The first tool takes the pocket and each next one what is left
+(03 §3.10.6). All but the last leave the wall allowance. The pass along the wall goes down with
+the step-down of its tool, never at the full depth of stock that is not cut yet. What no tool
+reaches MUST be calculated as a region from the curves, not from the simulation. If material
+stands more than twice the tolerance off what the tools reach, a warning gives the area, the
+number of places and where they are. If it cannot be calculated, the user MUST be told
+(D19 §4.3).
+
 ## 4.9 Multi-axis (5th)
 
 Indexed machining: an `indexed` Setup (03 §3.9) applies `R_index(θ)` to the geometry

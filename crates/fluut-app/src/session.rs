@@ -33,14 +33,14 @@ use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
 use fluut_core::session::{MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
-    JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
+    Divided, JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
 use fluut_core::{SimResult, SimSettings, SimState};
 use fluut_geom::Point3;
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
-use fluut_model::project::SetupKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
+use fluut_model::project::{SetupKind, Toolpath, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::ToolStore;
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
@@ -103,6 +103,11 @@ pub struct Snapshot {
     pub revision: u64,
     pub path: PathBuf,
     pub project: Project,
+    /// The toolpaths that a toolpath with a list of tools is calculated as,
+    /// one for each tool, by its id ([`fluut_core::Divided`], D19 §4.2). They
+    /// are not in the project, so no edit names them. The maps by toolpath
+    /// id below have them too, and [`Snapshot::calculated_as`] gives them.
+    pub parts: BTreeMap<String, Vec<Toolpath>>,
     pub tools: ToolStore,
     /// The machines the project can be on.
     pub machines: Vec<MachineChoice>,
@@ -273,6 +278,7 @@ pub struct SimView {
 }
 
 impl SimView {
+    /// `project` is the divided one: the simulation has the parts.
     fn new(r: Arc<SimResult>, project: &Project) -> SimView {
         let name = |id: &str| {
             project
@@ -390,6 +396,19 @@ impl Snapshot {
 
     pub fn diagnostics(&self, toolpath: &str) -> &[Diagnostic] {
         self.diagnostics.get(toolpath).map_or(&[], Vec::as_slice)
+    }
+
+    /// What `t` is calculated as: its parts, or itself.
+    pub fn calculated_as<'a>(&'a self, t: &'a Toolpath) -> &'a [Toolpath] {
+        self.parts
+            .get(&t.id)
+            .map_or(std::slice::from_ref(t), Vec::as_slice)
+    }
+
+    /// The toolpath `id`: of the project, or a part of one.
+    pub fn toolpath(&self, id: &str) -> Option<&Toolpath> {
+        let parts = || self.parts.get(plan_id(id))?.iter().find(|t| t.id == id);
+        (self.project.toolpath(id).map(|(_, t)| t)).or_else(parts)
     }
 
     /// What the view draws of a toolpath, and whether it is out of date.
@@ -1282,20 +1301,19 @@ impl Worker {
         let Some(st) = self.state.as_ref() else {
             return Outcome::Failed(vec![no_project()]);
         };
-        let ids: Vec<String> = st
-            .session
-            .project
-            .setups
-            .iter()
+        // One with a list of tools is calculated as its parts, a step each.
+        let divided = st.session.divided();
+        let ids: Vec<String> = (divided.project().setups.iter())
             .flat_map(|s| s.toolpaths.iter())
             .filter(|t| match targets {
                 CalcTargets::All => true,
-                CalcTargets::Toolpaths(ids) => ids.contains(&t.id),
+                CalcTargets::Toolpaths(ids) => ids.iter().any(|x| x == plan_id(&t.id)),
             })
             .map(|t| t.id.clone())
             .collect();
         cx.progress.set_total(ids.len() as u64 + extra);
-        let mut count = 0;
+        // The toolpaths of the project, and whether all of each is done.
+        let mut done: BTreeMap<String, bool> = BTreeMap::new();
         for id in ids {
             if cx.cancel.is_cancelled() {
                 return Outcome::Cancelled;
@@ -1322,9 +1340,8 @@ impl Worker {
                 return Outcome::Cancelled;
             }
             for report in reports.into_iter().filter(|r| r.toolpath == id) {
-                if let JobState::Done { .. } = report.state {
-                    count += 1;
-                }
+                let ok = matches!(report.state, JobState::Done { .. });
+                *done.entry(plan_id(&id).to_owned()).or_insert(true) &= ok;
                 st.reports.insert(
                     report.toolpath.clone(),
                     Report {
@@ -1340,7 +1357,9 @@ impl Worker {
             st.add_whole_program_warnings();
             self.snapshot();
         }
-        Outcome::Calculated { count }
+        Outcome::Calculated {
+            count: done.values().filter(|ok| **ok).count(),
+        }
     }
 
     /// Whether the project, or the post it uses, is no longer what `p` was
@@ -1514,6 +1533,36 @@ fn write_program(
         removed: old,
         warnings,
     }
+}
+
+/// The state of a toolpath whose parts have the states `parts`: done only
+/// when each of them is.
+fn status_of_all(parts: &[ToolpathStatus]) -> ToolpathStatus {
+    use ToolpathStatus::{Broken, Disabled, Done, Error, NotCalculated, Stale, Warning};
+    // The one that asks most of the user first.
+    let order = [Disabled, Broken, Error, Stale, NotCalculated, Warning, Done];
+    let found = order.into_iter().find(|s| parts.contains(s));
+    found.unwrap_or(NotCalculated)
+}
+
+/// The messages of the toolpath `id` whose parts have the messages `parts`.
+/// What all of them say is said once, by the toolpath itself, and so is what
+/// one part says for all. The others stay those of their part.
+fn told_by_all(id: &str, parts: &[&[Diagnostic]]) -> Vec<Diagnostic> {
+    let own = |d: &Diagnostic| d.clone().on(id);
+    let by_all = |d: &Diagnostic| {
+        fluut_core::plan::is_of_plan(&d.code)
+            || parts.iter().all(|p| p.iter().any(|x| own(x) == own(d)))
+    };
+    let all = || parts.iter().flat_map(|p| p.iter());
+    let mut out = Vec::new();
+    for d in all().filter(|d| by_all(d)) {
+        push_unique(&mut out, own(d));
+    }
+    for d in all().filter(|d| !by_all(d)) {
+        push_unique(&mut out, d.clone());
+    }
+    out
 }
 
 fn push_unique(v: &mut Vec<Diagnostic>, d: Diagnostic) {
@@ -1734,9 +1783,17 @@ impl State {
                 program.entry(t).or_default().push(d);
             }
         }
+        let divided = Divided::new(&project, &self.session.tools);
+        let mut parts: BTreeMap<String, Vec<Toolpath>> = BTreeMap::new();
+        for t in project.setups.iter().flat_map(|s| &s.toolpaths) {
+            let made = divided.parts_of(&t.id);
+            if t.tool_list().is_some() && made.iter().any(|p| p.id != t.id) {
+                parts.insert(t.id.clone(), made.into_iter().cloned().collect());
+            }
+        }
         let mut status = BTreeMap::new();
-        let mut diagnostics = BTreeMap::new();
-        let mut stats = BTreeMap::new();
+        let mut diagnostics: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
+        let mut stats: BTreeMap<String, PathStats> = BTreeMap::new();
         let mut paths = BTreeMap::new();
         let mut stale_paths = BTreeMap::new();
         let mut broken = BTreeMap::new();
@@ -1748,7 +1805,15 @@ impl State {
             .collect();
         for (s, rs) in project.setups.iter().zip(&resolved) {
             let rs = rs.as_ref().ok();
-            for t in &s.toolpaths {
+            // Each toolpath, and each part of one with a list of tools: the
+            // picks are those of the toolpath in the project.
+            let all = s.toolpaths.iter().flat_map(|whole| {
+                let made = parts.get(&whole.id);
+                made.map_or(std::slice::from_ref(whole), Vec::as_slice)
+                    .iter()
+                    .map(move |t| (whole, t))
+            });
+            for (whole, t) in all {
                 let tool = self.session.tools.get(&t.tool);
                 let cx = ValidateCx {
                     material: materials.get(&s.id).map(String::as_str),
@@ -1757,9 +1822,13 @@ impl State {
                     ..ValidateCx::new(tool)
                 };
                 let mut diags = validate(t, &cx);
+                // Known before the calculation says it too.
+                for d in divided.part(&t.id).iter().flat_map(|p| &p.notes) {
+                    push_unique(&mut diags, d.clone());
+                }
                 if let Some(r) = rs {
-                    for d in self.session.wrong_picks(r, t) {
-                        push_unique(&mut diags, d);
+                    for d in self.session.wrong_picks(r, whole) {
+                        push_unique(&mut diags, d.on(&t.id));
                     }
                 }
                 let hash = graph
@@ -1793,11 +1862,11 @@ impl State {
                 for d in program.remove(&t.id).into_iter().flatten() {
                     push_unique(&mut diags, d);
                 }
-                let broken_picks = self.session.broken_picks(&t.id);
+                let broken_picks = self.session.broken_picks(&whole.id);
                 for b in &broken_picks {
-                    push_unique(&mut diags, b.diagnostic(&t.name));
+                    push_unique(&mut diags, b.diagnostic(&whole.name).on(&t.id));
                 }
-                let unproven_picks = self.session.unproven_picks(&t.id);
+                let unproven_picks = self.session.unproven_picks(&whole.id);
                 for u in &unproven_picks {
                     push_unique(&mut diags, u.diagnostic(Some(&t.id)));
                 }
@@ -1852,14 +1921,38 @@ impl State {
                 status.insert(t.id.clone(), st);
                 diagnostics.insert(t.id.clone(), diags);
                 if !broken_picks.is_empty() {
-                    broken.insert(t.id.clone(), broken_picks);
+                    broken.insert(whole.id.clone(), broken_picks);
                 }
             }
         }
         // All at once, with this graph; only what an edit changed is worked
         // out again (#123).
         let timed = paths.keys().map(String::as_str).collect();
-        let times = self.session.time_estimates(&graph, &timed);
+        let mut times = self.session.time_estimates(&graph, &timed);
+        // The toolpaths with a list of tools, from their parts.
+        for (id, made) in &parts {
+            let ids = || made.iter().map(|t| t.id.as_str());
+            let all: Vec<ToolpathStatus> = ids().map(|p| status[p]).collect();
+            let st = status_of_all(&all);
+            status.insert(id.clone(), st);
+            let told: Vec<&[Diagnostic]> = ids().map(|p| &*diagnostics[p]).collect();
+            let told = told_by_all(id, &told);
+            diagnostics.insert(id.clone(), told);
+            if let Some(sum) = ids().map(|p| times.get(p)).sum() {
+                times.insert(id.clone(), sum);
+            }
+            let sum = (ids().map(|p| stats.get(p).copied())).reduce(|a, b| {
+                let (a, b) = (a?, b?);
+                Some(PathStats {
+                    cut_length: a.cut_length + b.cut_length,
+                    rapid_length: a.rapid_length + b.rapid_length,
+                    bounds: a.bounds.union(&b.bounds),
+                })
+            });
+            if let Some(sum) = sum.flatten() {
+                stats.insert(id.clone(), sum);
+            }
+        }
         let mut sims = BTreeMap::new();
         for s in &project.setups {
             let Some(r) = self.session.simulation(&s.id, &self.sim_settings) else {
@@ -1869,7 +1962,7 @@ impl State {
             let view = match self.sim_views.get(&s.id) {
                 Some(v) if Arc::ptr_eq(&v.result, &r) => v.clone(),
                 _ => {
-                    let v = Arc::new(SimView::new(r, &project));
+                    let v = Arc::new(SimView::new(r, divided.project()));
                     self.sim_views.insert(s.id.clone(), v.clone());
                     v
                 }
@@ -1885,6 +1978,7 @@ impl State {
             revision,
             path: self.path.clone(),
             project,
+            parts,
             tools: self.session.tools.clone(),
             machines: self.session.machine_choices(),
             machine_defs: self

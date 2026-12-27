@@ -57,8 +57,8 @@ impl StatusVm {
                         .snapshot
                         .as_ref()
                         .zip(r.toolpath.as_ref())
-                        .and_then(|(s, id)| s.project.toolpath(id))
-                        .map_or_else(String::new, |(_, t)| t.name.clone());
+                        .and_then(|(s, id)| s.toolpath(id))
+                        .map_or_else(String::new, |t| t.name.clone());
                     tr_args(
                         "job-calculating",
                         &[

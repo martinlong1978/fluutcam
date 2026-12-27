@@ -3,6 +3,7 @@
 use super::*;
 use crate::jobs::Jobs;
 use crate::session::tests::opened;
+use crate::session::tests::plans::{TWO, planned};
 use crate::text::{Lang, set_lang};
 use std::sync::Arc;
 
@@ -321,8 +322,8 @@ fn every_field_kind_of_every_type_has_an_editor() {
                 unit: DisplayUnit::Mm,
                 on_sheet: false,
             };
-            let w = cx.field(path.clone(), m, &[]).widget;
-            assert!(w != Widget::ReadOnly, "{t:?} {path}");
+            let w = cx.field(path.clone(), m).widget;
+            assert_ne!(w, Widget::ReadOnly, "{t:?} {path}");
         }
     }
 }
@@ -343,7 +344,7 @@ fn every_setting_of_every_type_has_help() {
                 unit: DisplayUnit::Inch,
                 on_sheet: false,
             };
-            match cx.field(path.clone(), m, &[]).help {
+            match cx.field(path.clone(), m).help {
                 Some(h) => assert!(!h.contains('`'), "{h}"),
                 None => missing.push(format!("{}: {path}", t.as_str())),
             }
@@ -367,7 +368,7 @@ fn every_setting_of_every_type_has_help() {
         .into_iter()
         .find(|(p, _)| p == "passes.stepover")
         .unwrap();
-    let h = cx.field(path, m, &[]).help.unwrap();
+    let h = cx.field(path, m).help.unwrap();
     assert!(h.ends_with("Unit: in."), "{h}");
     // A type's own text wins over the shared one.
     let drill = crate::text::field_help_id("drill", "geometry.drive_faces");
@@ -420,4 +421,183 @@ fn an_inherited_material_gives_the_inspector_its_preset() {
     assert_eq!(s.project.setup("s2").unwrap().material, None);
     let f = tp_vm(&s, "t3");
     assert_eq!(field(&f, "passes.stepover").value, "2.4");
+}
+
+fn texts(d: &[DiagVm]) -> Vec<&str> {
+    d.iter().map(|d| &*d.code).collect()
+}
+
+/// A list of tools stands in the place of the one tool (#144): each with the
+/// presets of its own, or what is typed for it.
+#[test]
+fn a_list_of_tools_shows_each_with_its_values() {
+    let two = "[{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\", stepover = 1.5 }]";
+    let j = planned(two);
+    let s = j.snapshot.clone().unwrap();
+    let vm = tp_vm(&s, "t1");
+    let list = vm.tools.as_ref().expect("a list");
+    assert_eq!(list.summary, "2 tools");
+    assert_eq!(vm.subtitle, "pocket_2d · Top · 2 tools");
+    let [one, two] = &list.entries[..] else {
+        panic!("{list:?}");
+    };
+    assert_eq!((&*one.label, &*two.label), ("Tool 1", "Tool 2"));
+    // The same picker as for one tool.
+    let single = tp_vm(&s, "t2").tool;
+    assert_eq!(two.tool.options, single.options);
+    assert_eq!(two.tool.value, "shop#flat-6");
+    assert_eq!(one.tool.value, "fluut/starter#flat-12");
+    let named: Vec<&str> = two.values.iter().map(|f| &*f.label).collect();
+    assert_eq!(
+        named,
+        ["Spindle speed", "Cut feed", "Step down", "Stepover"]
+    );
+    assert_eq!(two.values[3].path, "passes.tools.1.stepover");
+    // A typed value, and the preset that it has the place of.
+    assert_eq!((&*two.values[3].value, two.values[3].set), ("1.5", true));
+    let preset = s.tools.get("shop#flat-6").unwrap();
+    let material = s.project.setup("s1").unwrap().material.clone();
+    let preset = preset.preset(material.as_deref()).unwrap();
+    let default = format!(
+        "Default: {} mm (tool preset stepover)",
+        fmt_num(preset.get("stepover").unwrap())
+    );
+    assert_eq!(two.values[3].default_text, default);
+    let first = &one.values[3];
+    assert!(!first.set && !first.value.is_empty());
+    for f in one.values.iter().chain(&two.values) {
+        assert!(f.help.is_some(), "{}", f.path);
+        assert!(matches!(f.widget, Widget::Number { .. }));
+    }
+    let moves = |e: &ToolEntryVm| (e.can_move_up, e.can_move_down);
+    assert_eq!((moves(one), moves(two)), ((false, true), (true, false)));
+    // The values of one tool are not shown beside a list.
+    for path in [
+        "tool_params.spindle_rpm",
+        "tool_params.feed.cut",
+        "tool_params.feed.plunge",
+        "passes.stepover",
+        "passes.step_down",
+        "passes.tools",
+    ] {
+        assert!(!field(&vm, path).visible, "{path}");
+    }
+    assert!(field(&vm, "tool_params.coolant").visible);
+    assert!(field(&vm, "passes.wall_allowance").visible);
+    // One tool shows as before.
+    let vm = tp_vm(&s, "t2");
+    assert_eq!(vm.tools, None);
+    assert!(field(&vm, "passes.stepover").visible);
+}
+
+/// State and time of each tool are in the list, and the time of all.
+#[test]
+fn the_tools_of_a_list_have_their_state_and_time() {
+    let mut j = planned(TWO);
+    j.calculate(crate::jobs::CalcTargets::All);
+    j.wait();
+    let s = j.snapshot.clone().unwrap();
+    let list = tp_vm(&s, "t1").tools.unwrap();
+    let clock = |id: &str| crate::vm::playback::clock(s.times[id]);
+    assert_eq!(list.summary, format!("2 tools, {}", clock("t1")));
+    for (e, id) in list.entries.iter().zip(["t1~1", "t1~2"]) {
+        let part = e.part.as_ref().unwrap();
+        assert_eq!((&*part.id, &*part.time), (id, &*clock(id)));
+    }
+}
+
+/// What is wrong with a value of one tool stands at that value.
+#[test]
+fn a_message_about_a_tool_of_a_list_is_at_that_tool() {
+    let bad = "[{ tool = \"fluut/starter#flat-12\" }, { tool = \"shop#flat-6\", stepover = 9.0 }]";
+    let mut j = planned(bad);
+    let vm = tp_vm(&j.snapshot.clone().unwrap(), "t1");
+    let list = vm.tools.as_ref().unwrap();
+    assert!(list.diagnostics.is_empty());
+    assert!(
+        list.entries[0]
+            .values
+            .iter()
+            .all(|f| f.diagnostics.is_empty())
+    );
+    let d = texts(&list.entries[1].values[3].diagnostics);
+    assert_eq!(d, ["param.passes.stepover.max"]);
+    // The tab with the list counts it, and no other.
+    let errors: Vec<usize> = vm.tabs.iter().map(|t| t.errors).collect();
+    assert_eq!(errors, [1, 0, 0, 0, 0]);
+    assert!(vm.general.is_empty(), "{:?}", vm.general);
+
+    // The wrong order is said at the tool that is too large.
+    let set = |v: &str, key: &str| Edit::Model(ModelEdit::set_toolpath_field("t1", key, Some(v)));
+    let turned = "[{ tool = \"shop#flat-6\" }, { tool = \"fluut/starter#flat-12\" }]";
+    let vm = tp_vm(&apply(&mut j, set(turned, "passes.tools")), "t1");
+    let list = vm.tools.as_ref().unwrap();
+    assert!(texts(&list.entries[0].tool.diagnostics).is_empty());
+    assert_eq!(
+        texts(&list.entries[1].tool.diagnostics),
+        ["param.tools.order"]
+    );
+
+    // A list with an error has no parts, and is still shown to be mended. A
+    // field that is wrong beside it is shown with its message.
+    let s = apply(&mut j, set("3.0", "passes.stepover"));
+    let vm = tp_vm(&s, "t1");
+    let f = field(&vm, "passes.stepover");
+    assert!(f.visible && f.set);
+    assert_eq!(texts(&f.diagnostics), ["param.tools.value"]);
+    let list = vm.tools.as_ref().unwrap();
+    assert_eq!(list.entries.len(), 2);
+    assert!(list.entries.iter().all(|e| e.part.is_none()));
+    let s = apply(&mut j, set("\"shop#flat-6\"", "tool"));
+    let list = tp_vm(&s, "t1").tools.unwrap();
+    assert_eq!(texts(&list.diagnostics), ["param.tools.single"]);
+}
+
+/// A message of one tool that is not about its values names the tool.
+#[test]
+fn other_messages_of_one_tool_name_it() {
+    let mut j = planned(TWO);
+    let e = ModelEdit::set_toolpath_field("t1", "passes.wall_allowance", Some("4.0"));
+    let s = apply(&mut j, Edit::Model(e));
+    let vm = tp_vm(&s, "t1");
+    let f = field(&vm, "passes.wall_allowance");
+    assert_eq!(f.diagnostics.len(), 1, "{:?}", f.diagnostics);
+    assert!(f.diagnostics[0].text.starts_with("6 mm flat: "), "{f:?}");
+}
+
+/// An expression in the box of a tool is for that tool.
+#[test]
+fn a_value_of_a_tool_is_typed_like_any_other() {
+    use crate::vm::tool_list::{ToolAct, typed};
+    let j = planned(TWO);
+    let s = j.snapshot.clone().unwrap();
+    let value = |at, key, v| ToolAct::Value { at, key, value: v };
+    let num = |v| Some(PValue::Num(Num::float(v)));
+    assert_eq!(
+        typed(&s, "t1", 0, "stepover", " tool.diameter*0.25 "),
+        Ok(value(0, "stepover", num(3.0)))
+    );
+    assert_eq!(
+        typed(&s, "t1", 1, "stepover", "tool.diameter*0.25"),
+        Ok(value(1, "stepover", num(1.5)))
+    );
+    assert_eq!(typed(&s, "t1", 1, "feed", " "), Ok(value(1, "feed", None)));
+    let why = typed(&s, "t1", 1, "feed", "fast").unwrap_err();
+    assert!(why.starts_with("Not a value: fast"), "{why}");
+}
+
+/// The top of a pocket is where it starts, and is called so (D19 §4.3).
+#[test]
+fn a_pocket_has_a_start_depth() {
+    let j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let top = |id: &str| {
+        let vm = tp_vm(&s, id);
+        let f = field(&vm, "heights.top");
+        (f.label.clone(), f.help.clone().unwrap())
+    };
+    let (label, help) = top("t1");
+    assert_eq!(label, "Start depth");
+    assert!(help.contains("earlier toolpath"), "{help}");
+    assert_eq!(top("t3").0, "Top");
 }
