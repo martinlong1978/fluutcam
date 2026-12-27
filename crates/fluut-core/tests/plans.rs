@@ -203,10 +203,10 @@ fn plan(kind: In, list: &[Entry], w: &Wall) -> String {
         w.more
     );
     if w.allowance > 0.0 {
-        write!(p, "wall_allowance = {:?}\n", w.allowance).unwrap();
+        writeln!(p, "wall_allowance = {:?}", w.allowance).unwrap();
     }
     if !w.pass.is_empty() {
-        write!(p, "wall_pass = \"{}\"\n", w.pass).unwrap();
+        writeln!(p, "wall_pass = \"{}\"", w.pass).unwrap();
     }
     path("t1", "Pocket", kind, "", "", &p)
 }
@@ -223,30 +223,30 @@ fn by_hand(kind: In, list: &[Entry], w: &Wall) -> String {
             p += "wall_pass = \"none\"\n";
         }
         if last {
-            write!(p, "stock_to_leave = {:?}\n", w.leave).unwrap();
+            writeln!(p, "stock_to_leave = {:?}", w.leave).unwrap();
             if w.allowance > 0.0 {
-                write!(p, "wall_allowance = {:?}\n", w.allowance).unwrap();
+                writeln!(p, "wall_allowance = {:?}", w.allowance).unwrap();
             }
             if !w.pass.is_empty() {
-                write!(p, "wall_pass = \"{}\"\n", w.pass).unwrap();
+                writeln!(p, "wall_pass = \"{}\"", w.pass).unwrap();
             }
         } else {
-            write!(p, "stock_to_leave = {:?}\n", w.leave + w.allowance).unwrap();
-            write!(p, "stock_to_leave_axial = {:?}\n", w.leave).unwrap();
+            writeln!(p, "stock_to_leave = {:?}", w.leave + w.allowance).unwrap();
+            writeln!(p, "stock_to_leave_axial = {:?}", w.leave).unwrap();
         }
         if let Some(v) = e.step_down {
-            write!(p, "step_down = {v:?}\n").unwrap();
+            writeln!(p, "step_down = {v:?}").unwrap();
         }
         if let Some(v) = e.stepover {
-            write!(p, "stepover = {v:?}\n").unwrap();
+            writeln!(p, "stepover = {v:?}").unwrap();
         }
         if e.rpm.is_some() || e.feed.is_some() {
             p.push_str("[setup.toolpath.tool_params]\n");
             if let Some(v) = e.rpm {
-                write!(p, "spindle_rpm = {v:?}\n").unwrap();
+                writeln!(p, "spindle_rpm = {v:?}").unwrap();
             }
             if let Some(v) = e.feed {
-                write!(p, "feed = {{ cut = {v:?} }}\n").unwrap();
+                writeln!(p, "feed = {{ cut = {v:?} }}").unwrap();
             }
         }
         let rest = if i > 0 {

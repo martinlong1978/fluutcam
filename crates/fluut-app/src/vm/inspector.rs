@@ -269,6 +269,7 @@ fn value_text(v: &PValue, kind: FieldKind, unit: DisplayUnit) -> String {
         PValue::Point(p) => point_text(p),
         PValue::Points(ps) => ps.iter().map(point_text).collect::<Vec<_>>().join(" "),
         PValue::Table(_) => String::new(),
+        PValue::Tables(t) => tr_args("inspector-items", &[("count", &t.len().to_string())]),
     }
 }
 
