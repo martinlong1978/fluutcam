@@ -428,6 +428,7 @@ fn place(d: &Drawing, p: Point2) -> (f64, bool) {
 fn a_plan_gives_the_program_of_the_toolpaths_made_by_hand() {
     let cases = std::env::var("PLAN_CASES").map_or(24, |v| v.parse().unwrap());
     let mut posted = 0;
+    let mut measured = [0; 3];
     for case in 0..cases {
         let mut rng = Rng::new(1440 + case);
         let kind = rng.of(&[In::Sheet, In::ThreeAxis, In::Indexed]);
@@ -445,6 +446,7 @@ fn a_plan_gives_the_program_of_the_toolpaths_made_by_hand() {
         // A tool that fits nowhere has no moves, and no program: both ways.
         for p in POSTS {
             let p = match (kind, p) {
+                (In::Indexed, "fluut/linuxcnc") => "fluut/linuxcnc-4x",
                 (In::Indexed, "fluut/gcode") => "fluut/grblhal-4x",
                 (In::Indexed, "fluut/centroid") => "fluut/centroid-4x",
                 (In::Indexed, _) => continue,
@@ -455,8 +457,12 @@ fn a_plan_gives_the_program_of_the_toolpaths_made_by_hand() {
                     let same = x.lines().zip(y.lines()).find(|(x, y)| x != y);
                     assert!(x == y, "{what}\n{p}\n{same:?}");
                     posted += 1;
-                    if p == "fluut/linuxcnc" && kind == In::Sheet {
-                        inside(&x, &d, &list, &wall, &what);
+                    if p.starts_with("fluut/linuxcnc") {
+                        // A tool that finds nothing left is not in it.
+                        let cuts = |r: &JobReport| r.stats.is_some_and(|s| s.cut_length > 0.0);
+                        let used: Vec<bool> = ra.iter().map(cuts).collect();
+                        inside(&x, kind, &d, (&list, &used), &wall, &what);
+                        measured[kind as usize] += 1;
                     }
                 }
                 (Err(x), Err(y)) => {
@@ -469,11 +475,36 @@ fn a_plan_gives_the_program_of_the_toolpaths_made_by_hand() {
         }
     }
     assert!(posted as u64 > 2 * cases, "{posted}");
+    assert!(measured.iter().all(|n| *n > 2), "{measured:?}");
+}
+
+/// The zero of the program in the drawing, with the height of the drawing at
+/// 0: worked out here from the Setup of [`project`], not asked of the program.
+fn zero(kind: In, d: &Drawing) -> [f64; 3] {
+    let at = low(d);
+    match kind {
+        In::Sheet => [0.0; 3],
+        // The front left corner of the stock, on top.
+        In::ThreeAxis => [at[0] - 5.0, at[1] - 5.0, 10.0],
+        // The left end of the stock, on the rotary axis: X of the drawing.
+        In::Indexed => [at[0] - 5.0, 0.0, 0.0],
+    }
 }
 
 /// No tool of the program is nearer to a wall, or lower, than it may be, and
-/// the tools come in the order of the list, one change for each.
-fn inside(program: &str, d: &Drawing, list: &[Entry], w: &Wall, what: &str) {
+/// the tools come in the order of the list, one change for each. The deepest
+/// move is on the floor.
+fn inside(
+    program: &str,
+    kind: In,
+    d: &Drawing,
+    (list, used): (&[Entry], &[bool]),
+    w: &Wall,
+    what: &str,
+) {
+    let zero = zero(kind, d);
+    let floor = -DEEP + w.leave;
+    let mut deepest = f64::INFINITY;
     let mut at = 0;
     let mut text = String::new();
     let mut parts: Vec<(usize, String)> = Vec::new();
@@ -492,11 +523,11 @@ fn inside(program: &str, d: &Drawing, list: &[Entry], w: &Wall, what: &str) {
     }
     parts.push((at, text));
     let numbers: Vec<usize> = parts.iter().map(|p| p.0).collect();
-    let want: Vec<usize> = (list.iter())
-        .map(|e| TOOLS.iter().find(|t| t.0 == e.tool).unwrap().1 as usize)
-        .collect();
+    let cutting: Vec<usize> = (0..list.len()).filter(|i| used[*i]).collect();
+    let number = |i: &usize| TOOLS.iter().find(|t| t.0 == list[*i].tool).unwrap().1 as usize;
+    let want: Vec<usize> = cutting.iter().map(number).collect();
     assert_eq!(numbers, want, "{what}");
-    for (i, (_, text)) in parts.iter().enumerate() {
+    for (i, (_, text)) in cutting.into_iter().zip(&parts) {
         let leave = w.leave
             + if i + 1 < list.len() || w.pass == "none" {
                 w.allowance
@@ -505,12 +536,10 @@ fn inside(program: &str, d: &Drawing, list: &[Entry], w: &Wall, what: &str) {
             };
         let need = 0.5 * diameter(list[i].tool) + leave;
         for m in gcode::read(text, |_| 0.0) {
-            let low = m.a[2].min(m.b[2]);
-            assert!(
-                low.is_nan() || low >= -DEEP + w.leave - 1e-3,
-                "{what}\n{}",
-                m.text
-            );
+            let low = m.a[2].min(m.b[2]) + zero[2];
+            deepest = deepest.min(low);
+            assert!(m.b[3].is_nan() || m.b[3] == 0.0, "{what}\n{}", m.text);
+            assert!(low.is_nan() || low >= floor - 1e-3, "{what}\n{}", m.text);
             if low.is_nan() || low > -1e-6 {
                 continue;
             }
@@ -518,7 +547,7 @@ fn inside(program: &str, d: &Drawing, list: &[Entry], w: &Wall, what: &str) {
             let n = (l / 0.2).ceil().max(1.0) as usize;
             for k in 0..=n {
                 let p = m.at(k as f64 / n as f64);
-                let (near, within) = place(d, Point2::new(p[0], p[1]));
+                let (near, within) = place(d, Point2::new(p[0] + zero[0], p[1] + zero[1]));
                 assert!(
                     within && near >= need - 0.011,
                     "{what}\ntool {i} at {p:?}: {near} and not {need}\n{}",
@@ -527,6 +556,7 @@ fn inside(program: &str, d: &Drawing, list: &[Entry], w: &Wall, what: &str) {
             }
         }
     }
+    assert!((deepest - floor).abs() < 1e-3, "{what}\n{deepest}");
 }
 
 #[test]
@@ -838,6 +868,48 @@ fn a_message_on_a_part_names_the_plan_and_the_tool() {
         place.as_deref(),
         Some("Setup \"One\", toolpath \"Pocket\", tool \"t6\"")
     );
+}
+
+/// Without the pass along the wall its layer stays by the user's wish, and
+/// one message says how thick it is. The message about corners is for what
+/// stays beside it: the same corners, moved in by the layer.
+#[test]
+fn a_layer_left_on_the_wall_is_not_in_the_size_of_what_is_left() {
+    let left = |name: &str, d: &Drawing, w: &Wall| {
+        let list = [Entry::of("t12"), Entry::of("t6")];
+        let mut s = project(name, In::Sheet, d, &plan(In::Sheet, &list, w));
+        let r = s.calculate(&Targets::All);
+        let said = code(&r, "cam.pocket_2d.left").len();
+        let size = code(&r, "cam.pocket_2d.left")
+            .first()
+            .map(|l| l.1.split(' ').next().unwrap().parse::<f64>().unwrap());
+        assert_eq!(
+            code(&r, "cam.pocket_2d.wall_left").len(),
+            usize::from(w.pass == "none")
+        );
+        assert!(said < 2);
+        size
+    };
+    let none = Wall {
+        allowance: 0.5,
+        pass: "none",
+        ..Wall::default()
+    };
+    let square = vec![rect(10.0, 10.0, 60.0, 40.0)];
+    let plain = left("layer-1", &square, &Wall::default()).unwrap();
+    let layer = left("layer-2", &square, &none).unwrap();
+    assert!((plain - layer).abs() < 0.05, "{plain} {layer}");
+    // Round corners that both tools fit into, also beside the layer.
+    let (s, k): (Vec<f64>, Vec<f64>) = (0..90)
+        .map(|i| libm::sincos(std::f64::consts::TAU * i as f64 / 90.0))
+        .unzip();
+    let round = vec![
+        (s.iter().zip(&k))
+            .map(|(s, k)| [30.0 + 20.0 * k, 30.0 + 20.0 * s])
+            .collect(),
+    ];
+    assert_eq!(left("layer-3", &round, &Wall::default()), None);
+    assert_eq!(left("layer-4", &round, &none), None);
 }
 
 /// The size in the message about corners against the simulation, which knows

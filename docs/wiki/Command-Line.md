@@ -41,11 +41,10 @@ Calculates every toolpath of the project and prints one line for each: its id an
 
 ```
 $ fluut calc block.fluut
-t1 "Pocket": calculated; cut 3494.6 mm, rapid 324.6 mm, time 1:50
-t2 "Pocket floor raster": calculated; cut 1161.7 mm, rapid 90.8 mm, time 0:39
-t3 "Cut out": calculated; cut 1864.3 mm, rapid 167.6 mm, time 1:00
+t1 "Pocket": calculated; cut 3494.6 mm, rapid 324.6 mm, time 1:46
+t2 "Pocket floor raster": calculated; cut 1161.7 mm, rapid 90.8 mm, time 0:38
+t3 "Cut out": calculated; cut 1899.3 mm, rapid 210.1 mm, time 0:59
 warning [Setup "Top", toolpath "Cut out"] param.heights.below_stock: bottom -20.2 is below the stock bottom -20: the tool cuts the fixture
-warning [Setup "Top", toolpath "Cut out"] cam.linking.ramp_fallback: the chosen ramp did not fit at some entries; a fallback ramp was used
 ```
 
 The time is `m:ss`, or `h:mm:ss` from an hour. The word after the name is `calculated`, `up to date`, `failed` or `disabled`. Exit status 1 if any toolpath failed.
@@ -66,7 +65,7 @@ A missing project file prints `error model.project.load: cannot read nothing.flu
 Calculates, then simulates every Setup and checks it. After the `calc` lines it prints one line per Setup:
 
 ```
-s1 "Top": simulated at 0.2 mm in 1.13 s; 3 toolpaths, time 3:29; rest 58.9 mm³ on the part (up to 8.000 mm), 618.5 mm³ off it
+s1 "Top": simulated at 0.2 mm in 1.13 s; 3 toolpaths, time 3:23; rest 58.9 mm³ on the part (up to 8.000 mm), 669.5 mm³ off it
 ```
 
 Without a model there is nothing to compare with, as for a [Sheet](Setups-Stock-and-Zero#a-sheet), and the line ends after the time.

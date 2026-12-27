@@ -499,7 +499,12 @@ fn left_in(
 ) -> Result<Option<Diagnostic>, RegionFailure> {
     let p = &s.prep.params;
     let least = 2.0 * s.tol.max(input.geometry.tol_model());
-    let leave = p.passes.stock_to_leave;
+    // A layer that no pass takes off the wall has a message of its own.
+    let pk = p.pocket();
+    let layer = pk
+        .filter(|k| k.wall_pass == Some(WallPass::None))
+        .map_or(0.0, |k| k.wall_allowance);
+    let leave = p.passes.stock_to_leave + layer;
     let stock = (input.in_process).filter(|st| st.frame == StockFrame::Planar);
     let mut cores = Region2::empty();
     let mut all = Region2::empty();

@@ -23,7 +23,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 - **Preconditions:** A copy of `block`.
 - **Steps:**
   1. Run `fluut calc block.fluut`.
-- **Expected:** Three lines, for "Pocket", "Pocket floor raster" and "Cut out", each saying `calculated` with cut and rapid lengths and a time. Pocket reads `cut 3494.6 mm, rapid 324.6 mm, time 1:50`. Then one warning for t3 (`param.heights.below_stock`). Exit status 0, because warnings do not fail the command.
+- **Expected:** Three lines, for "Pocket", "Pocket floor raster" and "Cut out", each saying `calculated` with cut and rapid lengths and a time. Pocket reads `cut 3494.6 mm, rapid 324.6 mm, time 1:46`. Then one warning for t3 (`param.heights.below_stock`). Exit status 0, because warnings do not fail the command.
 - [ ] Pass
 
 ### UAT-CLI-04 Simulate
@@ -31,7 +31,7 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
 - **Preconditions:** A copy of `block`.
 - **Steps:**
   1. Run `fluut sim block.fluut`.
-- **Expected:** The `calc` lines, then a line starting `s1 "Top": simulated at 0.2 mm`, with 3 toolpaths and a time of 3:29, and the rest figures (`rest 58.9 mm³ on the part`). Exit status 0.
+- **Expected:** The `calc` lines, then a line starting `s1 "Top": simulated at 0.2 mm`, with 3 toolpaths and a time of 3:23, and the rest figures (`rest 58.9 mm³ on the part`). Exit status 0.
 - [ ] Pass
 
 ### UAT-CLI-05 Simulate with a finer grid
