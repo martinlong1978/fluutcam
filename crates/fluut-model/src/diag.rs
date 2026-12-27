@@ -2,7 +2,7 @@
 
 //! Diagnostics with stable codes (D15 §1.7).
 
-use crate::params::PValue;
+use crate::params::{PValue, ToolpathTypeId};
 use crate::project::{Project, part_of, plan_id};
 use std::fmt;
 
@@ -100,9 +100,12 @@ impl Diagnostic {
                     .and_then(|(_, n)| n.checked_sub(1));
                 let entry = n.and_then(|n| t.tool_list()?.get(n)?.get("tool"));
                 let tool = match entry {
-                    Some(PValue::Enum(r)) => r.rsplit_once('#').map_or(r.as_str(), |x| x.1),
+                    Some(PValue::Enum(r)) => r.as_str(),
+                    // After the tools for its flat areas comes the V tool.
+                    _ if n.is_some() && t.kind() == ToolpathTypeId::Engrave => t.tool_ref(),
                     _ => "",
                 };
+                let tool = tool.rsplit_once('#').map_or(tool, |x| x.1);
                 let tool = match tool {
                     "" => String::new(),
                     t => format!(", tool \"{t}\""),

@@ -57,6 +57,8 @@ pub struct Boundary {
 pub struct GeometryGroup {
     pub drive_faces: Vec<Sel>,
     pub drive_curves: Vec<Sel>,
+    /// `engrave` only.
+    pub border: Option<Border>,
     /// `None`: all faces not in `drive_faces` or `excluded_faces`.
     pub check_faces: Option<Vec<Sel>>,
     pub excluded_faces: Vec<Sel>,
@@ -540,6 +542,42 @@ pub struct Engrave {
     /// `None`: one pass.
     pub step_down: Option<f64>,
     pub corner_sharpening: bool,
+    /// The V tool clears the flat areas, as far as nothing did before it.
+    pub clear_flat: bool,
+    /// Between the passes on a flat area.
+    pub stepover: f64,
+    pub lines: Lines,
+    /// How deep the tip goes on a line, typed or from the width of the line;
+    /// `None` when neither is given.
+    pub line_depth: Option<f64>,
+}
+
+/// The curves that `engrave` follows as lines. The others are the edges of
+/// shapes.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Lines {
+    /// Those that are not closed.
+    Open,
+    /// All of them.
+    All,
+}
+
+impl Engrave {
+    /// The height of the ridges that a V tool with half angle `alpha` and tip
+    /// radius `rt` leaves between straight passes on a flat area, mm. Where
+    /// the passes turn a corner they are up to `(stepover − rt) / tan α`.
+    pub fn ridge(&self, alpha: f64, rt: f64) -> f64 {
+        (self.stepover - 2.0 * rt).max(0.0) / (2.0 * libm::tan(alpha))
+    }
+}
+
+/// The border of raised letters (D19 §4.5): what lies between it and the
+/// curves is cut.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Border {
+    pub curves: Vec<Sel>,
+    /// Round each shape, mm.
+    pub distance: Option<f64>,
 }
 
 /// `contour` (waterline, D15b §5.1).
@@ -1128,6 +1166,10 @@ fn pocket(g: &Get) -> Pocket2d {
     }
 }
 
+/// The ridges that a V tool leaves at most on a flat area when no stepover is
+/// given, mm.
+const RIDGE: f64 = 0.1;
+
 /// Applies the D15 defaults. `material` is the Setup's material, which
 /// selects the tool preset.
 pub fn resolve(p: &Params, tool: &Tool, material: Option<&str>) -> ResolvedParams {
@@ -1163,6 +1205,10 @@ pub fn resolve(p: &Params, tool: &Tool, material: Option<&str>) -> ResolvedParam
     let geometry = GeometryGroup {
         drive_faces: g.sel("geometry.drive_faces").unwrap_or_default(),
         drive_curves: g.sel("geometry.drive_curves").unwrap_or_default(),
+        border: g.p.get("geometry.border").map(|_| Border {
+            curves: g.sel("geometry.border.curves").unwrap_or_default(),
+            distance: g.num("geometry.border.distance"),
+        }),
         check_faces: g.sel("geometry.check_faces"),
         excluded_faces: g.sel("geometry.excluded_faces").unwrap_or_default(),
         boundary,
@@ -1420,11 +1466,25 @@ pub fn resolve(p: &Params, tool: &Tool, material: Option<&str>) -> ResolvedParam
             step_down: g.or_preset("passes.step_down", "step_down"),
             final_step_down: g.num("passes.final_step_down"),
         }),
-        ToolpathTypeId::Engrave => TypeParams::Engrave(Engrave {
-            max_depth: g.num("passes.max_depth").or(tool.cone_height()),
-            step_down: g.num("passes.step_down"),
-            corner_sharpening: g.flag("passes.corner_sharpening", false),
-        }),
+        ToolpathTypeId::Engrave => {
+            let rt = tool.tip_radius();
+            let tan = tool.v_angle().map_or(1.0, libm::tan);
+            let width = g.num("passes.line_width");
+            TypeParams::Engrave(Engrave {
+                max_depth: g.num("passes.max_depth").or(tool.cone_height()),
+                step_down: g.num("passes.step_down"),
+                corner_sharpening: g.flag("passes.corner_sharpening", true),
+                clear_flat: g.flag("passes.clear_flat", true),
+                // The passes turn corners, and a flat tip does not reach into
+                // those: at a right angle 1.7 · Rt still covers them.
+                stepover: g.num_or("passes.stepover", 1.7 * rt + 2.0 * RIDGE * tan),
+                lines: match g.text("passes.lines") {
+                    "all" => Lines::All,
+                    _ => Lines::Open,
+                },
+                line_depth: (g.num("passes.line_depth")).or(width.map(|w| (0.5 * w - rt) / tan)),
+            })
+        }
         ToolpathTypeId::OptimisedLoad2d => TypeParams::OptimisedLoad2d(OptimisedLoad2d {
             // D15b §9, decision 1: the preset, else 0.1 · D.
             optimal_load: g

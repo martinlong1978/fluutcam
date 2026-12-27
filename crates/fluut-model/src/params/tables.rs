@@ -150,6 +150,19 @@ const BOUNDARY: FieldMeta = f(
     R,
     false,
 );
+const BORDER_FIELDS: &[FieldMeta] = &[
+    f("curves", Geometry, Selection, NoDefault, R, false),
+    f("distance", Geometry, Length, NoDefault, R, true),
+];
+/// How far round raised letters `engrave` cuts (D19 §4.5).
+const BORDER: FieldMeta = f(
+    "border",
+    Geometry,
+    Table(BORDER_FIELDS),
+    NoDefault,
+    R,
+    false,
+);
 const REST_FROM: FieldMeta = f(
     "rest_from",
     Geometry,
@@ -398,6 +411,15 @@ const TOOL_ENTRY: &[FieldMeta] = &[
     f("stepover", Passes, Length, FromTool("stepover"), R, true),
 ];
 const TOOL_LIST: FieldMeta = f("tools", Passes, Tables(TOOL_ENTRY), NoDefault, R, false);
+/// The tools that clear the flat areas of `engrave` before its own tool.
+const FLAT_TOOLS: FieldMeta = f(
+    "flat_tools",
+    Passes,
+    Tables(TOOL_ENTRY),
+    NoDefault,
+    R,
+    false,
+);
 
 // ── pocket_2d (§4) ───────────────────────────────────────────────────
 
@@ -892,6 +914,8 @@ pub(crate) const ENGRAVE: &[FieldMeta] = &[
     FEEDS,
     COOLANT,
     DRIVE_CURVES,
+    BORDER,
+    REST_FROM,
     CLEARANCE,
     RETRACT_H,
     FEED_H,
@@ -908,7 +932,27 @@ pub(crate) const ENGRAVE: &[FieldMeta] = &[
         true,
     ),
     f("step_down", Passes, Length, NoDefault, R, true),
-    f("corner_sharpening", Passes, Bool, flag(false), R, false),
+    f("corner_sharpening", Passes, Bool, flag(true), R, false),
+    FLAT_TOOLS,
+    f("clear_flat", Passes, Bool, flag(true), R, false),
+    f(
+        "stepover",
+        Passes,
+        Length,
+        Computed("ridges of at most 0.1 mm"),
+        R,
+        true,
+    ),
+    f(
+        "lines",
+        Passes,
+        Enum(&["open", "all"]),
+        text("open"),
+        R,
+        false,
+    ),
+    f("line_depth", Passes, Length, NoDefault, R, true),
+    f("line_width", Passes, Length, NoDefault, R, true),
     RETRACT,
     SAFETY_DISTANCE,
     TRANSITIONS,
