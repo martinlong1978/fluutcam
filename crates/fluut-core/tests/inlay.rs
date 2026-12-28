@@ -283,7 +283,9 @@ impl Case {
     }
 
     fn open(&self, name: &str) -> Session {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("inlay-{name}"));
+        // Two runs of this test at a time must not share a folder.
+        let dir = format!("inlay-{name}-{}", std::process::id());
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("tools")).unwrap();
         std::fs::write(dir.join("tools/shop.toml"), library()).unwrap();
