@@ -6,15 +6,24 @@ use super::project::by_name;
 use super::{Res, Rt, State, fail};
 use crate::value::{inline, to_toml};
 use fluut_core::artwork::{Box2, curves};
+use fluut_model::Num;
 use fluut_model::edit::{ArtworkEdit, Edit};
-use fluut_model::project::{Artwork, ArtworkKind};
-use rhai::{Array, Dynamic, Engine, FLOAT, Map};
+use fluut_model::project::{Artwork, ArtworkKind, ShapeCurve};
+use rhai::{Array, Dynamic, Engine, FLOAT, INT, Map};
 
 #[derive(Clone, Debug)]
 pub struct ArtworkH {
     rt: Rt,
     generation: u64,
     pub(crate) id: String,
+}
+
+/// The keys whose numbers may be given with a unit, as `"1in"`.
+pub(super) const LENGTHS: [&str; 6] = ["size", "corner", "diameter", "inner", "length", "width"];
+
+/// The file value of the setting `key` of an artwork.
+pub(super) fn setting_value(key: &str, v: &Dynamic) -> Res<Option<toml::Value>> {
+    to_toml(v, LENGTHS.contains(&key)).or_else(|e| fail(format!("`{key}`: {e}")))
 }
 
 /// The artwork that `x` names: itself, or its id or name.
@@ -53,8 +62,57 @@ impl ArtworkH {
         f(&mut g, &a)
     }
 
+    /// A setting of a shape; an error when this kind has none of this name.
+    fn setting(&mut self, key: &str) -> Res<Dynamic> {
+        use ArtworkKind as K;
+        self.with(|_, a| {
+            let num = |n: &Num| -> Dynamic {
+                if n.int {
+                    (n.v as INT).into()
+                } else {
+                    (n.v as FLOAT).into()
+                }
+            };
+            let pair = |p: &[Num; 2]| -> Dynamic {
+                let p: Array = p.iter().map(&num).collect();
+                p.into()
+            };
+            Ok(match (key, &a.kind) {
+                ("size", K::Rectangle { size, .. } | K::Ellipse { size }) => pair(size),
+                ("corner", K::Rectangle { corner, .. }) => {
+                    let mut m = Map::new();
+                    m.insert("style".into(), corner.style.as_str().into());
+                    m.insert("radius".into(), num(&corner.radius));
+                    Dynamic::from_map(m)
+                }
+                (
+                    "diameter",
+                    K::Circle { diameter } | K::Polygon { diameter, .. } | K::Star { diameter, .. },
+                ) => num(diameter),
+                ("sides", K::Polygon { sides, .. }) => INT::from(*sides).into(),
+                ("points", K::Star { points, .. }) => INT::from(*points).into(),
+                ("inner", K::Star { inner, .. }) => num(inner),
+                ("length", K::Slot { length, .. }) => num(length),
+                ("width", K::Slot { width, .. }) => num(width),
+                ("curve", K::Curves { curves, .. }) => {
+                    let one = |c: &ShapeCurve| {
+                        let mut m = Map::new();
+                        m.insert("id".into(), c.id.clone().into());
+                        m.insert("layer".into(), or_unit(c.layer.clone()));
+                        m.insert("color".into(), or_unit(c.color.clone()));
+                        m.insert("path".into(), c.path.clone().into());
+                        Dynamic::from_map(m)
+                    };
+                    let all: Array = curves.iter().map(one).collect();
+                    all.into()
+                }
+                _ => return fail(format!("a {} has no `{key}`", a.kind.as_str())),
+            })
+        })
+    }
+
     fn set(&mut self, key: &str, v: &Dynamic) -> Res<()> {
-        let value = to_toml(v, false).or_else(|e| fail(format!("`{key}`: {e}")))?;
+        let value = setting_value(key, v)?;
         let edit = Edit::Artwork(ArtworkEdit::Set {
             artwork: self.id.clone(),
             key: key.to_owned(),
@@ -116,11 +174,13 @@ pub(super) fn register(e: &mut Engine) {
         h.with(|_, a| Ok(a.kind.as_str().to_owned()))
     });
     e.register_get("source", |h: &mut ArtworkH| {
-        h.with(|_, a| Ok(a.source().to_owned()))
+        h.with(|_, a| Ok(or_unit(a.source().map(str::to_owned))))
     });
     e.register_get("layers", |h: &mut ArtworkH| -> Res<Dynamic> {
         h.with(|_, a| {
-            let ArtworkKind::File { layers, .. } = &a.kind;
+            let ArtworkKind::File { layers, .. } = &a.kind else {
+                return Ok(Dynamic::UNIT);
+            };
             Ok(layers.as_ref().map_or(Dynamic::UNIT, |l| {
                 let l: Array = l.iter().map(|x| x.clone().into()).collect();
                 l.into()
@@ -128,6 +188,13 @@ pub(super) fn register(e: &mut Engine) {
         })
     });
     e.register_set("layers", |h: &mut ArtworkH, v: Dynamic| h.set("layers", &v));
+    macro_rules! settings {
+        ($($key:literal)*) => {$(
+            e.register_get($key, |h: &mut ArtworkH| h.setting($key));
+            e.register_set($key, |h: &mut ArtworkH, v: Dynamic| h.set($key, &v));
+        )*};
+    }
+    settings!("size" "corner" "diameter" "sides" "points" "inner" "length" "width" "curve");
     e.register_fn("curves", ArtworkH::curves);
     e.register_fn("remove", |h: &mut ArtworkH| -> Res<()> {
         let id = h.id.clone();

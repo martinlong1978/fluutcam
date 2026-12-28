@@ -212,7 +212,7 @@ impl ProjectH {
                 text.push_str("kind = \"file\"\n");
             }
             for (k, v) in map.iter().filter(|(k, _)| k.as_str() != "id") {
-                match to_toml(v, false).or_else(|e| fail(format!("`{k}`: {e}")))? {
+                match super::artwork::setting_value(k, v)? {
                     Some(x) => text.push_str(&format!("{k} = {}\n", inline(&x))),
                     None => return fail(format!("`{k}` is `()`; leave the key out instead")),
                 }

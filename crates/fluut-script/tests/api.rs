@@ -780,3 +780,69 @@ if r.state != "calculated" { throw "lines " + r; }
     let text = write(&o.session.unwrap().project);
     assert!(text.contains("= \"all\""), "{text}");
 }
+
+/// Shapes are made, changed and placed with the edits of the window (D19 §6,
+/// #139).
+#[test]
+fn shapes_on_a_sheet() {
+    let (s, _, perm) = open("plate", "shapes");
+    let script = r#"
+let p = fluut.project;
+let s = p.add_setup(#{ name: "Panel", kind: "sheet", material: "Plywood",
+    sheet: #{ width: 200, length: 100, thickness: 6 } });
+let a = p.add_artwork(#{ name: "Plate", kind: "rectangle", size: [60, "1in"],
+    corner: #{ style: "round", radius: 5 } });
+s.place(a, #{ anchor: "front_left", at: [10, 10] });
+print(`${a.kind} ${a.size} ${a.corner.style} ${a.corner.radius} ${a.source} ${a.layers}`);
+print(a.curves().len);
+a.size = [80, 40];
+a.corner = #{ style: "chamfer", radius: 2 };
+print(`${a.size} ${a.curves().len} ${a.curves()[1].kind}`);
+let c = p.add_artwork(#{ kind: "circle", diameter: 20 });
+c.diameter = "2in";
+print(c.diameter);
+let g = p.add_artwork(#{ kind: "polygon", sides: 6, diameter: 30 });
+g.sides = 8;
+let t = p.add_artwork(#{ kind: "star", points: 5, diameter: 30, inner: 12 });
+let l = p.add_artwork(#{ kind: "slot", length: 30, width: 8 });
+let e = p.add_artwork(#{ kind: "ellipse", size: [30, 20] });
+let w = p.add_artwork(#{ kind: "curves", curve: [#{ id: "c1", path: "M 0 0 L 10 0" }] });
+print(`${g.sides} ${t.points} ${t.inner} ${l.length} ${l.width} ${e.size} ${w.curve[0].path}`);
+s.place(c);
+s.unplace(c);
+print(s.artwork.len);
+for f in [
+    || a.diameter,
+    || a.size = [1, 40],
+    || c.sides = 5,
+    || p.add_artwork(#{ kind: "circle", diameter: 0 }),
+    || p.add_artwork(#{ kind: "circle" }),
+    || p.add_artwork(#{ kind: "slot", length: 1, width: 8 }),
+] {
+    try { f.call(); print("no error") } catch (e) { print(`error: ${e}`) }
+}
+print(a.size);
+"#;
+    let con = Arc::new(Console::new());
+    let o = run(script, Some(s), opts(perm, Default::default()), con.clone());
+    let text = con.text();
+    assert!(o.result.is_ok(), "{:?}\n{text}", o.result);
+    let out: Vec<&str> = text.lines().collect();
+    assert_eq!(out[0], "rectangle [60, 25.4] round 5  ", "{out:#?}");
+    assert_eq!(out[1], "8");
+    assert_eq!(out[2], "[80, 40] 8 line");
+    assert_eq!(out[3], "50.8");
+    assert_eq!(out[4], "8 5 12 30 8 [30, 20] M 0 0 L 10 0");
+    assert_eq!(out[5], "1");
+    for (line, says) in out[6..12].iter().zip([
+        "no `diameter`",
+        "art.shape.corner",
+        "no `sides`",
+        "art.shape.size",
+        "diameter` is missing",
+        "art.shape.slot",
+    ]) {
+        assert!(line.contains(says), "{line}");
+    }
+    assert_eq!(out[12], "[80, 40]");
+}
