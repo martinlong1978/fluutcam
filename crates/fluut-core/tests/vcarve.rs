@@ -772,6 +772,49 @@ fn the_v_tool_clears_what_is_too_narrow_for_the_others() {
     }
 }
 
+/// A clearing tool that fits nowhere leaves nothing in any program: no tool
+/// change, no stop to change it by hand and no word about it, wherever it
+/// stands in the list. The program is that without the tool.
+#[test]
+fn a_tool_that_fits_nowhere_is_not_in_the_program() {
+    // The floor is 4 mm wide: 3 mm fits and 6 mm does not.
+    let d = vec![rect(10.0, 10.0, 60.0, 8.0)];
+    let art = Art::of(d);
+    let program = |name: &str, flat: &[&'static str], p: &str| {
+        let c = Carve::new("v90", 2.0, flat);
+        let mut s = project(name, In::Sheet, &art, &c.plan(In::Sheet));
+        done(&s.calculate(&Targets::All));
+        post(&mut s, p).map_err(|d| -> Vec<String> { d.into_iter().map(|d| d.code).collect() })
+    };
+    let mut written = 0;
+    for p in POSTS {
+        for (flat, without) in [
+            (vec!["f6"], vec![]),
+            (vec!["f6", "f3"], vec!["f3"]),
+            (vec!["f3", "f6"], vec!["f3"]),
+        ] {
+            let a = program("nowhere-a", &flat, p);
+            let b = program("nowhere-b", &without, p);
+            match (a, b) {
+                (Ok(a), Ok(b)) => {
+                    // The names of the toolpaths differ by the plan alone.
+                    let plain = |g: &str| -> Vec<String> {
+                        let l = g.lines().filter(|l| !l.contains("Sign"));
+                        l.map(str::to_owned).collect()
+                    };
+                    assert_eq!(plain(&a), plain(&b), "{p} {flat:?}");
+                    assert!(!a.contains("6 mm flat"), "{p} {flat:?}");
+                    let t: Vec<u32> = tools_of(&a, [0.0; 3]).iter().map(|t| t.0).collect();
+                    assert!(!t.contains(&1), "{p} {flat:?}: {t:?}");
+                    written += 1;
+                }
+                (a, b) => assert_eq!(a, b, "{p} {flat:?}"),
+            }
+        }
+    }
+    assert!(written >= 10, "{written}");
+}
+
 /// What the simulation leaves is the same as after the toolpaths by hand, and
 /// nothing is hit.
 #[test]
