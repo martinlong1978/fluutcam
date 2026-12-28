@@ -548,7 +548,20 @@ Everything but the window (5.2, Show fit in 7.1).
 - **Show fit.** `Session::inlay_fit` reads the simulated stock of both halves and gives the gap at each place of a grid (`InlayFit::gaps`), what touches and what overlaps there (`contact`), and the numbers. It compares up to 1.5 cells short of the border, because the upright wall of an end mill is not known between two rays. `error` is how far the simulation can be wrong; `fits()` is false only beyond that. `fluut sim` prints it and exits with 1 on an overlap. Scripts have no simulation, so they have no fit.
 - **In the window** until it has a row: a toolpath of an inlay is drawn, on the timeline and in the messages (`Snapshot::runs`); a click selects its Sheet.
 
-**Measured** on the posted G-code of both halves (`fluut-core/tests/inlay.rs`), by a measure that shares no code with the calculation: it places the drawing itself, reads the program, and looks how deep the tools go at a point of the pocket and at the same point of the plug turned over. MEASURED_LONG
+**Measured** on the posted G-code of both halves (`fluut-core/tests/inlay.rs`), by a measure that shares no code with the calculation: it places the drawing itself, reads the program, and looks how deep the tools go at a point of the pocket and at the same point of the plug turned over. Random shapes and letters, six V tools (half angles of 10° to 45°, pointed and flat), with and without end mills, the plug on another Sheet or on the same one, both turned, moved and scaled. A run with 150 inlays and 455,000 points (`INLAY_CASES=150`), with a tolerance of 0.01 mm:
+
+| | |
+|---|---|
+| The plug in the wall of the pocket | at most 0.0087 mm |
+| One floor in the other | at most 0.0027 mm |
+| Gap between the walls, pointed tool | at most 0.0046 mm deep |
+| Gap beyond the typed ones, flat tip | at most 0.90 of 2·Rt/t |
+| Glue gap | the typed one, or up to 0.142 mm less on the ridges of the V tool |
+| Gap between the sheets | the typed one, or up to 0.146 mm less on the ridges |
+
+One of the 150 (`INLAY_FIRST=112 INLAY_CASES=7`) was not calculated: a union of regions failed when the second end mill cleared round the plug, `cam.region.boolean_failed`. It is an error on the toolpath, and nothing is posted.
+
+The measure also found a mistake in `engrave` from before the inlays: an arm of a larger shape that is exactly as wide as the V at full depth was not cut at all when rounding made it a hair wider. It was taken as a flat area without a floor. It is carved now, for every V-carving.
 
 Three mistakes made on purpose (the wall of the plug 0.05 mm too deep, the ridge pass 0.1 mm too shallow, corners that are not rounded) each make this test fail.
 
