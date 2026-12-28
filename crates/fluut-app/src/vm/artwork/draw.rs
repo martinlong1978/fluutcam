@@ -88,7 +88,8 @@ const LEAST: f64 = 0.01;
 
 /// `v` without the noise of the pointer's arithmetic.
 fn tidy(v: f64) -> f64 {
-    (v * 1e6).round() / 1e6
+    // Adding 0 turns -0 into 0.
+    (v * 1e6).round() / 1e6 + 0.0
 }
 
 fn num(v: f64) -> Num {
@@ -275,8 +276,8 @@ pub fn path_shape(from: P2, steps: &[Step], closed: bool) -> Option<Drawn> {
 
 /// Width and length of the sheet `id`, mm.
 fn sheet_size(p: &Project, id: &str) -> Option<[f64; 2]> {
-    let size = resolve_setup(p, id).ok()?.sheet?.mm()?;
-    Some([size[0], size[1]])
+    let sheet = resolve_setup(p, id).ok()?.sheet?;
+    Some([sheet.width?.v, sheet.length?.v])
 }
 
 /// The edit that adds `drawn` to `sheet` as one undo step.

@@ -175,6 +175,7 @@ fn rows(vms: &[RibbonVm], current: Stage) -> Vec<Row> {
                 | Command::FlatView
                 | Command::Grid
                 | Command::Snap
+                | Command::Draw(_)
         );
         if !vm.offered(c) && !drawn {
             continue;

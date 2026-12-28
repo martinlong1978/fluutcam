@@ -15,6 +15,7 @@ mod arrange;
 mod artwork;
 mod based_on;
 mod crash;
+mod draw;
 mod editing;
 mod findings;
 mod fixtures;

@@ -309,6 +309,19 @@ pub fn entry(
     text: &str,
     keep: bool,
 ) -> Result<Option<Edit>, String> {
+    // A setting of a shape is of the artwork, on a Sheet or not.
+    if key.starts_with("shape.") {
+        let units = s.project.units;
+        let change = super::draw::setting_edit(s, id, key, text, units)?;
+        return Ok(change.map(|_| {
+            Edit::Change(Change::Shape {
+                artwork: id.to_owned(),
+                key: key.to_owned(),
+                text: text.to_owned(),
+                units,
+            })
+        }));
+    }
     let row = Act::Row {
         key: key.to_owned(),
         text: text.to_owned(),
