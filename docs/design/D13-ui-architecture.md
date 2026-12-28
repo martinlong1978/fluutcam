@@ -121,7 +121,7 @@ buffers.
 
 A rotary Setup's toolpath is drawn in the part's frame by default (#44): each tool position
 `xyz, A` is turned to `R_x(−A)·xyz` (D11 §3), and moves that turn A are split so each chord
-stands off the true path by at most the bodies' display chord (1/1000 of their size). Its
+stands off the true path by at most the bodies' display chord (1/1000 of their size; the mesh of a part that is small in a large assembly is coarser, #231). Its
 machine-space polylines (`xyz` alone) are built too, and the **Machine axes** view toggle
 uploads those instead. Picking and the selected toolpath's tint use whichever buffers are
 uploaded, so they agree with the drawing. Indexed and three-axis toolpaths are in W already and

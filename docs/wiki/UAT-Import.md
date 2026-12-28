@@ -499,3 +499,15 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
   2. Start **Calculate all** in a large project with a Sheet. While it runs, hover **Place artwork**.
 - **Expected:** Step 1: the status bar turns red and says why the file cannot be read. The project does not change. Step 2: the button is greyed out, and its tooltip says that a job runs.
 - [ ] Pass
+
+### UAT-IMP-52 A large assembly
+
+- **Preconditions:** A new project in millimetres. A STEP file of a large assembly: tens of bodies, some small ones such as screws among parts about a metre long, and thousands of faces.
+- **Steps:**
+  1. Click **Import model** and choose the file. Watch the status bar.
+  2. Turn and zoom the view. Look at a large curved part and at a small one.
+  3. Add a 3-axis Setup. Click a face of a small part.
+  4. Hide several bodies in the Browser, then show them again.
+  5. Save, close FluutCAM, and open the project again.
+- **Expected:** Step 1: the progress bar moves past 0 %, and the model appears. The window does not close. Step 2: the model is whole. Large parts are smooth; very small ones may show facets close up. Step 3: the face is picked and lit. Step 4: only the hidden bodies go, and all come back. Step 5: the project opens with the same picture.
+- [ ] Pass

@@ -1529,6 +1529,7 @@ dependencies = [
  "libm",
  "log",
  "pollster 0.4.0",
+ "rayon",
  "resvg",
  "rfd",
  "serde_json",
