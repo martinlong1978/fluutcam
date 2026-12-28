@@ -4,7 +4,7 @@
 //! the session keeps a fingerprint of each pick ([`crate::prints`]), follows
 //! the picks it can prove, and calculates nothing with the others.
 
-use crate::artwork::split;
+use crate::artwork::{shape, split};
 use crate::names;
 use crate::prints::{Finder, body_of, is_same, print_of};
 use crate::session::Session;
@@ -12,7 +12,7 @@ use crate::store::body_list;
 use fluut_model::Diagnostic;
 use fluut_model::edit::{Edit, EditError};
 use fluut_model::picks::{PickKey, PickMove, PickPrint, picks, setup_picks};
-use fluut_model::project::{Project, StockSpec};
+use fluut_model::project::{ArtworkKind, Project, StockSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -74,9 +74,15 @@ impl UnprovenPicks {
 impl Session {
     /// The fingerprint of `id` in the loaded model, kept for the next time.
     pub(crate) fn print_now(&self, id: &str) -> Option<PickPrint> {
+        if let Some((a, curve)) = split(id)
+            && let Some(a) = self.project.artwork(a)
+            && a.source().is_none()
+        {
+            return shape_print(&a.kind, curve);
+        }
         let (sid, src, id) = match split(id) {
             Some((a, curve)) => {
-                let sid = self.project.artwork(a)?.source();
+                let sid = self.project.artwork(a)?.source()?;
                 (sid, self.store.source(sid)?, curve)
             }
             None => {
@@ -111,7 +117,7 @@ impl Session {
     /// of artwork, the drawing that the artwork shows.
     pub(crate) fn source_of(&self, k: &PickKey) -> Option<&str> {
         if let Some((a, _)) = split(&k.id) {
-            return self.project.artwork(a).map(|a| a.source());
+            return self.project.artwork(a).and_then(|a| a.source());
         }
         let made = self.project.prints.get(k).and_then(|p| p.source.as_ref());
         if let Some(g) = made.and_then(|s| self.project.source(s)) {
@@ -151,6 +157,16 @@ impl Session {
             && names::pick_holds(self.store.bodies(), &k.id, n).is_some()
         {
             return true;
+        }
+        // A shape has no file: what was picked is its side, or for plain
+        // curves the line at that place.
+        if let Some((a, _)) = split(&k.id)
+            && (self.project.artwork(a)).is_some_and(|a| a.source().is_none())
+        {
+            return self.project.prints.get(k).is_none_or(|p| {
+                self.print_now(&k.id)
+                    .is_some_and(|n| crate::prints::fits(p, &n))
+            });
         }
         // All of an artwork follows every change, and so has no body here.
         let id = split(&k.id).map_or(k.id.as_str(), |x| x.1);
@@ -198,6 +214,9 @@ impl Session {
             let setup = self.project.setup(&k.owner);
             let tp = self.project.toolpath(&k.owner).map(|(_, t)| &t.name);
             let source = self.source_of(k).and_then(|s| self.project.source(s));
+            let shape = split(&k.id).and_then(|(a, _)| self.project.artwork(a));
+            let shape = shape.filter(|a| a.source().is_none());
+            let file = source.map(|g| g.path.clone());
             out.push(UnprovenPicks {
                 owner: k.owner.clone(),
                 owner_name: setup.map(|s| &s.name).or(tp).cloned().unwrap_or_default(),
@@ -205,7 +224,10 @@ impl Session {
                 field: k.field.clone(),
                 ids: vec![k.id.clone()],
                 exist: exists,
-                file: source.map_or_else(|| "the model file".into(), |g| g.path.clone()),
+                file: shape
+                    .map(crate::artwork::title)
+                    .or(file)
+                    .unwrap_or_else(|| "the model file".into()),
             });
         }
         out
@@ -484,6 +506,28 @@ impl Session {
         }
         self.warnings = warnings;
     }
+}
+
+/// The fingerprint of the curve `id` of a shape. A side of a shape is held by
+/// what it is, so that it stays picked when the sizes change; a plain curve by
+/// where it is, as a curve of a drawing.
+fn shape_print(kind: &ArtworkKind, id: &str) -> Option<PickPrint> {
+    let bodies = shape::bodies(kind);
+    let now = print_of(&bodies, id)?;
+    let number = id.rsplit_once('.').and_then(|(_, n)| n.parse().ok())?;
+    Some(match shape::role(kind, number) {
+        None => now,
+        Some(role) => PickPrint {
+            kind: match kind {
+                ArtworkKind::Ellipse { .. } => "ellipse".into(),
+                _ => now.kind,
+            },
+            source: None,
+            name: Some(role),
+            dir: Vec::new(),
+            at: Vec::new(),
+        },
+    })
 }
 
 /// The id of what is `id` in a drawing, on the artwork `on`.

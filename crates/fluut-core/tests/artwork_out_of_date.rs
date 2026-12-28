@@ -1095,3 +1095,244 @@ fn another_unit_is_another_drawing() {
     let current: Vec<&str> = cut.into_iter().filter(|t| !s.is_stale(t)).collect();
     assert_eq!(current, Vec::<&str>::new(), "still those in mm");
 }
+
+// Shapes (#139): the settings of a shape are inputs like the place.
+
+/// The settings of the shapes, in a project that has no drawing.
+const SHAPES: &str = r#"
+[[artwork]]
+id     = "a1"
+name   = "Plate"
+kind   = "rectangle"
+size   = [60, 40]
+corner = { style = "round", radius = 5 }
+
+[[artwork]]
+id       = "a2"
+kind     = "circle"
+diameter = 20
+
+[[artwork]]
+id       = "a3"
+kind     = "polygon"
+sides    = 6
+diameter = 30
+
+[[artwork]]
+id   = "a4"
+kind = "curves"
+
+  [[artwork.curve]]
+  id   = "c1"
+  path = "M 0 0 L 40 0 L 40 30"
+
+  [[artwork.curve]]
+  id   = "c2"
+  path = "M 10 10 L 20 10 A 30 20 90"
+
+[[artwork]]
+id     = "a5"
+kind   = "slot"
+length = 30
+width  = 8
+"#;
+
+/// Each alone on a Sheet of its own.
+const SHAPE_PATHS: [(&str, &str); 7] = [
+    ("t1", "{ artwork = \"a1\" }"),
+    ("t2", "{ artwork = \"a1\", curve = \"e-outline.0\" }"),
+    ("t3", "{ artwork = \"a2\" }"),
+    ("t4", "{ artwork = \"a3\", curve = \"e-outline.0\" }"),
+    ("t5", "{ artwork = \"a4\", curve = \"e-c1.0\" }"),
+    ("t6", "{ artwork = \"a1\", curve = \"e-outline.1\" }"),
+    ("t7", "{ artwork = \"a5\" }"),
+];
+
+fn shape_project(name: &str) -> (Session, PathBuf) {
+    let d = folder(name);
+    std::fs::write(d.join("tools/shop.toml"), TOOLS).unwrap();
+    let mut t = String::from(
+        "format = \"fluut.project/1.5\"\nname = \"P\"\nunits = \"mm\"\n\
+         machine = \"fluut/generic-3axis-router@1\"\n",
+    );
+    t.push_str(SHAPES);
+    for (i, (id, pick)) in SHAPE_PATHS.iter().enumerate() {
+        let n = i + 1;
+        write!(
+            t,
+            "\n[[setup]]\nid = \"s{n}\"\nname = \"{n}\"\nmaterial = \"MDF\"\n\
+             kind = \"sheet\"\nsheet = {{ width = 100, length = 80, thickness = 6 }}\n\
+             zero = {{ method = \"sheet\", at = \"centre\", z = \"top\" }}\n"
+        )
+        .unwrap();
+        for a in ["a1", "a2", "a3", "a4", "a5"] {
+            write!(
+                t,
+                "\n  [[setup.artwork]]\n  artwork = \"{a}\"\n  anchor = \"centre\"\n  at = [0, 0]\n"
+            )
+            .unwrap();
+        }
+        write!(
+            t,
+            "\n  [[setup.toolpath]]\n  id = \"{id}\"\n  name = \"{id}\"\n  type = \"trace\"\n  \
+             tool = \"shop#flat\"\n    [setup.toolpath.geometry]\n    drive_curves = [{pick}]\n    \
+             [setup.toolpath.heights]\n    bottom = {{ ref = \"stock_top\", offset = -1 }}\n"
+        )
+        .unwrap();
+    }
+    let f = d.join("p.fluut");
+    std::fs::write(&f, t).unwrap();
+    let mut s = Session::open(&f, &[]).unwrap();
+    for r in s.calculate(&Targets::All) {
+        assert!(matches!(r.state, JobState::Done { .. }), "{r:#?}");
+    }
+    (s, d)
+}
+
+fn result_hashes(s: &Session) -> Vec<String> {
+    let g = s.graph();
+    let hash = |(t, _): &(&str, &str)| {
+        let h = g.hash(&NodeId::Result((*t).into()));
+        h.unwrap_or("none").to_owned()
+    };
+    SHAPE_PATHS.iter().map(hash).collect()
+}
+
+const SHAPE_TABLE: &[(&str, &str, Change)] = &[
+    ("rectangle size", "xx...x.", |s, _| {
+        set(s, "a1", "size", "[60.5, 40]")
+    }),
+    ("rectangle height only", "xx...x.", |s, _| {
+        set(s, "a1", "size", "[60, 41]")
+    }),
+    ("corner radius", "xx...x.", |s, _| {
+        set(s, "a1", "corner", "{ style = \"round\", radius = 6 }")
+    }),
+    // The sides stay as they are.
+    ("corner chamfer", "x....x.", |s, _| {
+        set(s, "a1", "corner", "{ style = \"chamfer\", radius = 5 }")
+    }),
+    ("corner cut in", "x....x.", |s, _| {
+        set(s, "a1", "corner", "{ style = \"cut_in\", radius = 5 }")
+    }),
+    ("corner square", "xx...x.", |s, _| {
+        set(s, "a1", "corner", "{ style = \"square\", radius = 5 }")
+    }),
+    ("circle diameter", "..x....", |s, _| {
+        set(s, "a2", "diameter", "21")
+    }),
+    ("polygon diameter", "...x...", |s, _| {
+        set(s, "a3", "diameter", "31")
+    }),
+    ("polygon sides", "...x...", |s, _| {
+        set(s, "a3", "sides", "8")
+    }),
+    ("the picked curve", "....x..", |s, _| {
+        set(
+            s,
+            "a4",
+            "curve",
+            "[{ id = \"c1\", path = \"M 0 0 L 40 1 L 40 30\" }, \
+              { id = \"c2\", path = \"M 10 10 L 20 10 A 30 20 90\" }]",
+        )
+    }),
+    ("another curve, in the box", ".......", |s, _| {
+        set(
+            s,
+            "a4",
+            "curve",
+            "[{ id = \"c1\", path = \"M 0 0 L 40 0 L 40 30\" }, \
+              { id = \"c2\", path = \"M 10 11 L 20 10 A 30 20 90\" }]",
+        )
+    }),
+    ("slot length", "......x", |s, _| {
+        set(s, "a5", "length", "31")
+    }),
+    ("slot width", "......x", |s, _| set(s, "a5", "width", "9")),
+    ("the name of a shape", ".......", |s, _| {
+        set(s, "a1", "name", "\"New\"")
+    }),
+    ("shape at", "xx...x.", |s, _| place(s, "a1", "at", "[1, 0]")),
+    ("shape removed", "xx...x.", |s, _| {
+        s.apply(Edit::Artwork(ArtworkEdit::Remove("a1".into())))
+            .unwrap();
+    }),
+];
+
+#[test]
+fn a_setting_of_a_shape_makes_the_toolpaths_that_cut_it_out_of_date() {
+    for (what, wanted, change) in SHAPE_TABLE {
+        let (mut s, d) = shape_project("shapes");
+        let before = result_hashes(&s);
+        change(&mut s, &d);
+        let after = result_hashes(&s);
+        let is: String = (0..SHAPE_PATHS.len())
+            .map(|i| if before[i] == after[i] { '.' } else { 'x' })
+            .collect();
+        assert_eq!(is, *wanted, "{what}");
+        assert_true(&mut s, &d, what);
+        s.close();
+    }
+}
+
+/// The toolpaths that are not done, with the codes of what they say.
+fn failed(s: &mut Session) -> Vec<(String, String)> {
+    let all = s.calculate(&Targets::All);
+    let mut out: Vec<(String, String)> = (all.into_iter())
+        .filter(|r| !matches!(r.state, JobState::Done { .. }))
+        .map(|r| {
+            let codes: Vec<&str> = r.diagnostics.iter().map(|d| d.code.as_str()).collect();
+            (r.toolpath, codes.join(" "))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// A pick is the same side, or there is an error: never another curve.
+#[test]
+fn a_pick_of_a_side_is_that_side_or_an_error() {
+    let unproven = |t: &str| (t.to_owned(), "model.pick.unproven".to_owned());
+    // Sizes: the sides are the same ones.
+    for (what, _, change) in &SHAPE_TABLE[..3] {
+        let (mut s, d) = shape_project("sides");
+        change(&mut s, &d);
+        assert_eq!(failed(&mut s), [], "{what}");
+        s.close();
+    }
+    let (mut s, _) = shape_project("sides");
+    set(&mut s, "a3", "sides", "8");
+    assert_eq!(failed(&mut s), [unproven("t4")]);
+    s.undo();
+    assert_eq!(failed(&mut s), []);
+    // A round corner is not a chamfered one.
+    set(
+        &mut s,
+        "a1",
+        "corner",
+        "{ style = \"chamfer\", radius = 5 }",
+    );
+    assert_eq!(failed(&mut s), [unproven("t6")]);
+    s.undo();
+    // With this radius the short sides of the slot are all there is.
+    set(&mut s, "a1", "corner", "{ style = \"round\", radius = 20 }");
+    set(&mut s, "a1", "size", "[40, 40]");
+    assert_eq!(failed(&mut s), [unproven("t2")]);
+    s.close();
+}
+
+/// What is saved and opened again says the same: the sides are held by their
+/// names, not by their places in a list.
+#[test]
+fn a_pick_of_a_side_holds_after_the_project_is_opened_again() {
+    let (mut s, d) = shape_project("again");
+    set(&mut s, "a3", "sides", "8");
+    s.save().unwrap();
+    s.close();
+    let mut s = Session::open(&d.join("p.fluut"), &[]).unwrap();
+    assert_eq!(
+        failed(&mut s),
+        [("t4".to_owned(), "model.pick.unproven".to_owned())]
+    );
+    s.close();
+}

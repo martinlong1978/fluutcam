@@ -164,11 +164,13 @@ pub fn remove_edit(p: &Project, ids: &[&str]) -> Result<Edit, EditError> {
         let Some(a) = p.artwork(id) else {
             return Err(EditError(format!("artwork `{id}` is not in the project")));
         };
-        sources.insert(a.source());
+        sources.extend(a.source());
         edits.push(Edit::Artwork(ArtworkEdit::Remove((*id).to_owned())));
     }
     for left in p.artwork.iter().filter(|x| !ids.contains(&x.id.as_str())) {
-        sources.remove(left.source());
+        if let Some(s) = left.source() {
+            sources.remove(s);
+        }
     }
     if p.setups.iter().any(|s| !is_sheet(p, &s.id)) {
         sources.clear();

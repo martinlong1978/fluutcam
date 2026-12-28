@@ -1901,7 +1901,7 @@ impl Session {
         s.kind != SetupKind::Sheet || {
             let on = self.project.setup(&s.id).into_iter();
             let mut on = on.flat_map(|s| &s.artwork);
-            on.any(|x| (self.project.artwork(&x.artwork)).is_some_and(|a| a.source() == id))
+            on.any(|x| (self.project.artwork(&x.artwork)).is_some_and(|a| a.source() == Some(id)))
         }
     }
 
