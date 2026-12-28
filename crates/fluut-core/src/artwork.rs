@@ -78,10 +78,12 @@ pub struct Lying {
 /// What [`Lying`] was made of.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 struct Key {
-    /// Tells the loaded contents of a source from every other.
+    /// Tells the loaded contents of a source from every other; a shape has
+    /// none.
     source: u64,
     artwork: String,
-    layers: Option<Vec<String>>,
+    /// All settings of its kind.
+    kind: String,
     anchor: &'static str,
     mirror: bool,
     /// `at`, `turn`, `scale` and the size of the sheet.
@@ -124,12 +126,14 @@ pub fn on_sheet(p: &Project, store: &ModelStore, r: &ResolvedSetup) -> Vec<Arc<L
     };
     let lying = |x: &Placed| {
         let a = p.artwork(&x.artwork)?;
-        let ArtworkKind::File { source, layers } = &a.kind;
-        let g = p.source(source).filter(|g| is_drawing(g))?;
+        let source = match a.source() {
+            Some(s) => store.number(s)?,
+            None => u64::MAX,
+        };
         let key = Key {
-            source: store.number(source)?,
+            source,
             artwork: a.id.clone(),
-            layers: layers.clone(),
+            kind: format!("{:?}", a.kind),
             anchor: x.anchor.as_str(),
             mirror: x.mirror,
             numbers: [
@@ -143,10 +147,19 @@ pub fn on_sheet(p: &Project, store: &ModelStore, r: &ResolvedSetup) -> Vec<Arc<L
             ]
             .map(f64::to_bits),
         };
-        let drawing = drawing(a, g, store)?;
+        let drawing = bodies_of(p, a, store)?;
         Some(store.placed.get(key, || lay(a, x, drawing, [w, l])))
     };
     s.artwork.iter().filter_map(lying).collect()
+}
+
+/// The bodies of artwork `a`, before it is placed: those of its drawing, or
+/// the curves of its shape. `None` when its file is not loaded.
+pub(crate) fn bodies_of(p: &Project, a: &Artwork, store: &ModelStore) -> Option<Vec<SetupBody>> {
+    match a.source() {
+        Some(s) => drawing(a, p.source(s).filter(|g| is_drawing(g))?, store),
+        None => Some(shape::bodies(&a.kind)),
+    }
 }
 
 /// The bodies of artwork `a` as its file has them: only the layers that it
@@ -158,7 +171,9 @@ pub(crate) fn drawing(
     store: &ModelStore,
 ) -> Option<Vec<SetupBody>> {
     let src = store.source(&g.id)?;
-    let ArtworkKind::File { layers, .. } = &a.kind;
+    let ArtworkKind::File { layers, .. } = &a.kind else {
+        return None;
+    };
     let on = |l: &str| layers.as_ref().is_none_or(|x| x.iter().any(|y| y == l));
     let mut out = Vec::new();
     let mut names = BTreeSet::new();
@@ -235,7 +250,7 @@ pub struct CurveInfo {
 pub fn curves(p: &Project, store: &ModelStore, id: &str) -> Option<Vec<CurveInfo>> {
     let a = p.artwork(id)?;
     let mut out = Vec::new();
-    for b in &drawing(a, p.source(a.source())?, store)? {
+    for b in &bodies_of(p, a, store)? {
         let BodyGeom::Wire(w) = &b.geom else {
             continue;
         };
@@ -255,7 +270,9 @@ pub fn curves(p: &Project, store: &ModelStore, id: &str) -> Option<Vec<CurveInfo
 
 /// The names of `layers` that the drawing does not have.
 pub(crate) fn layers_gone<'a>(a: &'a Artwork, store: &ModelStore) -> Vec<&'a str> {
-    let ArtworkKind::File { source, layers } = &a.kind;
+    let ArtworkKind::File { source, layers } = &a.kind else {
+        return Vec::new();
+    };
     let (Some(layers), Some(src)) = (layers, store.source(source)) else {
         return Vec::new();
     };
@@ -381,6 +398,43 @@ pub fn box_after(l: &Lying, m: &Affine) -> Option<Box2> {
         round.extend(all.filter_map(|i| conic::transform(&w.curves[i], m).ok()));
     }
     bounds(&round)
+}
+
+/// The curves of a shape or of plain curves about its own origin; none for a
+/// drawing.
+fn shape_curves(kind: &ArtworkKind) -> Vec<Vec<WireCurve>> {
+    (shape::bodies(kind).into_iter())
+        .filter_map(|b| match b.geom {
+            BodyGeom::Wire(w) => Some(w.curves),
+            BodyGeom::Brep(_) => None,
+        })
+        .collect()
+}
+
+/// The exact box of a shape about its own origin, as its place counts it.
+pub fn shape_box(kind: &ArtworkKind) -> Option<Box2> {
+    bounds(&shape_curves(kind).concat())
+}
+
+/// Points along each line and arc of a shape, about its own origin: for a
+/// picture of it while it is drawn.
+pub fn shape_lines(kind: &ArtworkKind) -> Vec<Vec<[f64; 2]>> {
+    const STEPS: u32 = 48;
+    let all = shape_curves(kind).into_iter().flatten();
+    all.map(|c| {
+        let n = match c.curve {
+            Curve3::Line { .. } => 1,
+            _ => STEPS,
+        };
+        (0..=n)
+            .map(|i| {
+                let t = c.range.lo + (c.range.hi - c.range.lo) * f64::from(i) / f64::from(n);
+                let p = c.curve.eval(t);
+                [p.x(), p.y()]
+            })
+            .collect()
+    })
+    .collect()
 }
 
 /// The `at` of artwork whose box is `b` on a sheet of `sheet`: the opposite of
@@ -660,7 +714,7 @@ pub(crate) fn wrong_picks(
                 let on = p.setup(&r.id).is_some_and(|s| s.placed(a).is_some());
                 match p.artwork(a) {
                     Some(art) if on => {
-                        if store.source(art.source()).is_some() {
+                        if art.source().is_none_or(|s| store.source(s).is_some()) {
                             continue;
                         }
                         Diagnostic::error(
@@ -688,6 +742,7 @@ pub(crate) fn wrong_picks(
 }
 
 pub mod import;
+pub(crate) mod shape;
 mod summary;
 
 pub use summary::{Part, Summary, summary};

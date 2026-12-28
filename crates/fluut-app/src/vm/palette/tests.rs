@@ -261,6 +261,7 @@ fn a_toolpath_type_a_setup_cannot_hold_is_not_listed() {
                 | Command::FlatView
                 | Command::Grid
                 | Command::Snap
+                | Command::Draw(_)
         );
         if !r.offered(c) && !drawn {
             assert!(!listed, "{} for {kind:?}", c.id());

@@ -12,14 +12,16 @@
 mod artwork;
 mod inlay;
 mod read;
+mod shape;
 mod write;
 
 #[cfg(test)]
 mod tests;
 
-pub use artwork::{Artwork, ArtworkKind, Placed};
+pub use artwork::{Artwork, ArtworkKind, Placed, artwork_value};
 pub use inlay::{Half, HalfSpec, Inlay, Row, half_id, half_of, rows};
 pub use read::{LoadError, Loaded, read};
+pub use shape::{CornerStyle, Corners, MAX_POINTS, MAX_SIZE, PathPiece, ShapeCurve, pieces};
 pub use write::write;
 
 pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, placed_value, write_artwork, write_placed};

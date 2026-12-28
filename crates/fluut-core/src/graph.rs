@@ -58,7 +58,7 @@ fn setup_sources<'a>(s: &ResolvedSetup, p: &'a Project, store: &ModelStore) -> V
     let on = |g: &GeometrySource| {
         let placed = p.setup(&s.id).into_iter().flat_map(|x| &x.artwork);
         let mut art = placed.filter_map(|x| p.artwork(&x.artwork));
-        art.any(|a| a.source() == g.id)
+        art.any(|a| a.source() == Some(g.id.as_str()))
     };
     p.geometry
         .iter()

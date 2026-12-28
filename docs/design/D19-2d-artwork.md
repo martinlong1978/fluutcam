@@ -658,6 +658,16 @@ Delete, Rename, Hide, Isolate, Show all, Calculate and Post are the commands of 
 
 **Shortcuts checked.** Defaults in use: Ctrl+N, O, S, Shift+S, I, Z, Shift+Z, Y, F2 and Del; Ctrl+K is reserved for the palette; copy, cut, paste, zoom of the window, Esc, Tab, Enter, Space and arrows cannot be given. No letter without Ctrl is in use as a default. The single letters in dialogs (`ui/project.rs`) work only while the dialog is open. Letters work only when no field has the focus and no tool waits for a number. Ctrl+A stays "select all text" inside a text field. #138 should check that a letter that is typed during a pick does nothing, as now.
 
+#### As built (#139)
+
+- **Where.** `fluut-model`: `project/shape.rs` (the kinds, their limits and the path of plain curves). `fluut-core`: `artwork/shape.rs` (the curves). `fluut-app`: `vm/artwork/draw.rs` (what a drag makes, the settings rows, the edits) and `ui/draw.rs` (the tools).
+- **Sizes** of a polygon, a star and a circle are diameters; `inner` of a star is the inner diameter. A size is at most 1,000,000 mm; sides and points are 3 to 200. A round or chamfer radius may be half the short side; a cut-in one must be less. Sizes that are not possible are refused when a project is read and when a value is typed (`art.shape.*`).
+- **Curve ids** are by role: side 0 of a rectangle is the front side, whatever the size is. A pick of one side holds by that role, not by its geometry (3.6): a change of size keeps the pick and makes the toolpath out of date. A change of the number of sides or points, or of the corner style, makes the pick unproven. Plain curves are held by their geometry.
+- **Plain curves** have lines and arcs (`M`, `L`, `A`, `Z`). Cubic curves and splines come with #141.
+- **Tools.** A drag, or one click and a small window with the sizes. The line tool takes a click for each point; an arc goes through three points. **Esc** gives up what is begun, then ends the tool.
+- **Duplicate** makes one more of each selected artwork, 10 mm to the front and the right. Rows and circles of copies are #142.
+- **Not built:** text, combine, offset, corners and groups.
+
 ### 5.4 Guide and start
 
 The Getting started guide gets a second path: New project, New Sheet, Place artwork or Text, Toolpath, Calculate, Simulate, Post. It uses the same `Command` values (`vm/guide.rs`). Sample projects: a sign with text and a V inlay, made only with shapes and the font that comes with the program (#149).

@@ -18,9 +18,10 @@ On macOS, use **Cmd** where this page says **Ctrl**. These are the keys FluutCAM
 | **D** | 2D view: a Sheet flat from above, or in 3D |
 | **G** | Grid of the 2D view |
 | **S** | Snap in the 2D view |
+| **R**, **C**, **L** | Draw a rectangle, a circle, or lines and arcs on a Sheet ([Draw shapes](Draw-Shapes)) |
 
 - The shortcuts that open a file dialog do nothing while a dialog is already open.
-- **M**, **D**, **G** and **S** do nothing while you type, rename, pick or drag artwork.
+- **M**, **D**, **G**, **S**, **R**, **C** and **L** do nothing while you type, rename, pick or drag artwork.
 - Save, Save as and Import need an open project.
 - While you type in a text box, the keys the box needs are left to it: **Ctrl+Z** and **Ctrl+Y** undo and redo the typing, not the project. The same holds for any key without **Ctrl**, and for **Ctrl+A** and the arrow, **Home**, **End**, **Backspace** and **Del** chords.
 - While the Machines window or the Tools window is open, **Ctrl+Z** and **Ctrl+Y** undo and redo the changes in its form, not the project ([Machines and posts](Machines-and-Posts), [Tools](Tools#the-tools-window)).

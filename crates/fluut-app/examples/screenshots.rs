@@ -1045,12 +1045,39 @@ enabled = false
         },
     },
     Shot {
-        name: "sheet",
-        shows: "A Sheet: its size, the depth into the table and the picture of nine places for the work zero in the inspector, and the drawing on the sheet with Z0 top at the zero mark",
+        name: "draw-shapes",
+        shows: "The Circle tool on a Sheet: the circle where the user clicked, and the window that takes its diameter before it is created",
         crop: None,
         run: |r| {
             // Esc has ended the drag of the picture before.
             r.press(egui::pos2(0.0, 0.0), false);
+            r.open_sample("sheet");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            r.click("DRAW");
+            r.app().ui.selection = Selection::Setup("s1".into());
+            r.h.run_steps(4);
+            r.h.key_press(Key::C);
+            r.h.run_steps(4);
+            let rect = r.h.get_by_label("3-D viewport").rect();
+            let at = rect.center() + egui::vec2(120.0, -60.0);
+            r.press(at, true);
+            r.press(at, false);
+            r.h.run_steps(4);
+        },
+    },
+    Shot {
+        name: "sheet",
+        shows: "A Sheet: its size, the depth into the table and the picture of nine places for the work zero in the inspector, and the drawing on the sheet with Z0 top at the zero mark",
+        crop: None,
+        run: |r| {
+            // Esc ends the sizes and the tool of the picture before.
+            r.h.key_press(Key::Escape);
+            r.h.run_steps(2);
+            r.h.key_press(Key::Escape);
+            r.h.run_steps(2);
             r.click("SETUP");
             r.app().ui.selection = Selection::Setup("s1".into());
             r.app().ui.inspector_focus = Some("setup-sheet");
@@ -1435,6 +1462,9 @@ fn main() {
         (s.run)(&mut rig);
         // No pointer in the picture.
         rig.h.input_mut().events.push(egui::Event::PointerGone);
+        // The cursor of a text field stays on: how far its blinking is depends on
+        // how long the jobs before it took.
+        (rig.h.ctx).all_styles_mut(|s| s.visuals.text_cursor.blink = false);
         rig.h.run_steps(2);
         let img = rig.h.render().expect("render the window");
         let path = out.join(format!("{}.png", s.name));

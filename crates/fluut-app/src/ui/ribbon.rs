@@ -4,8 +4,10 @@
 //! each stage holds, and what is enabled, comes from
 //! [`RibbonVm`]; this file paints it and runs the commands.
 
+use super::draw::artwork_ids;
 use super::{UiState, browser, group_frame, icons, project};
 use crate::brand::{self, Palette, c};
+use crate::change::Change;
 use crate::dialogs::{DialogKind, Dialogs};
 use crate::jobs::{CalcTargets, Edit, Jobs};
 use crate::scene::PathFrame;
@@ -515,6 +517,18 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
     if c == Command::Snap {
         state.view2d.snap = !state.view2d.snap;
     }
+    if let Command::Draw(tool) = c {
+        state.drawing = None;
+        if state.view2d.draw == Some(tool) && state.view2d.flat {
+            state.view2d.draw = None;
+        } else {
+            state.view2d.draw = Some(tool);
+            // Drawing is in the flat view, and ends a pick.
+            state.view2d.choose(true);
+            state.pick = None;
+            state.display.measure = None;
+        }
+    }
 }
 
 /// Switches **Show stock**. The stock shows on the Simulate stage only
@@ -702,7 +716,8 @@ pub(super) fn run(
         | Command::Timeline
         | Command::FlatView
         | Command::Grid
-        | Command::Snap => {
+        | Command::Snap
+        | Command::Draw(_) => {
             run_view(c, vm, state);
         }
         Command::PlaceArtwork => project::ask(jobs, dialogs, DialogKind::PlaceArtwork),
@@ -745,6 +760,13 @@ pub(super) fn run(
         Command::Duplicate => match &vm.selection {
             Selection::Setup(id) => jobs.duplicate_setup(id),
             Selection::Toolpath(id) => jobs.duplicate_toolpath(id),
+            Selection::Artwork(a) => {
+                state.select_new = jobs.snapshot.as_ref().map(|s| artwork_ids(s));
+                jobs.edit(Edit::Change(Change::Duplicate {
+                    sheet: a.sheet.clone(),
+                    ids: vm.artwork.clone(),
+                }));
+            }
             _ => {}
         },
         Command::ToggleEnabled => {

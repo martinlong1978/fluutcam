@@ -21,6 +21,7 @@ This wiki is the user guide. It is written for a hobbyist or small-shop machinis
 - [Add a Setup](Add-a-Setup) (3-axis, rotary, indexed, or based on another)
 - [Place artwork on a Sheet](Place-Artwork) (DXF and SVG drawings)
 - [The 2D view of a Sheet](2D-View) (move, turn and size artwork with the mouse)
+- [Draw shapes on a Sheet](Draw-Shapes) (rectangles, circles, slots, lines and arcs)
 - [Add a toolpath](Add-a-Toolpath)
 - [Templates](Templates) (keep a Setup or toolpath to use again)
 - [Calculate and simulate](Calculate-and-Simulate)

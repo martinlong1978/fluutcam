@@ -95,4 +95,5 @@ With **Snap** (**S**) a drag catches at places near it. A sign and a word show w
 ## Next
 
 - [Place artwork on a Sheet](Place-Artwork): bring drawings in, and type their place
+- [Draw shapes on a Sheet](Draw-Shapes)
 - [Known limits](Known-Limits)

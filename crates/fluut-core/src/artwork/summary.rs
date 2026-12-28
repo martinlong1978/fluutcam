@@ -3,7 +3,7 @@
 //! What lists and the inspector say of an artwork, whatever its place on a
 //! Sheet.
 
-use super::{Box2, bounds, drawing};
+use super::{Box2, bodies_of, bounds};
 use crate::store::ModelStore;
 use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id};
 use fluut_model::project::Project;
@@ -136,5 +136,5 @@ impl Summary {
 /// file is not loaded.
 pub fn summary(p: &Project, store: &ModelStore, id: &str) -> Option<Summary> {
     let a = p.artwork(id)?;
-    Some(Summary::of(&drawing(a, p.source(a.source())?, store)?))
+    Some(Summary::of(&bodies_of(p, a, store)?))
 }

@@ -54,7 +54,9 @@ impl Session {
                 .filter_map(|s| s.in_artwork())
                 .filter_map(|(a, curve)| curve.and(self.project.artwork(a)));
             single.any(|a| {
-                let ArtworkKind::File { source: s, layers } = &a.kind;
+                let ArtworkKind::File { source: s, layers } = &a.kind else {
+                    return false;
+                };
                 let named = |l: &Vec<String>| l.iter().any(|x| x == layer);
                 // Nobody knows on which layer of an SVG file a lost curve was.
                 let svg = (self.project.source(source)).is_some_and(|g| g.kind == SourceKind::Svg);

@@ -4,6 +4,7 @@ use super::*;
 use crate::jobs::CalcTargets;
 use crate::scene::PathFrame;
 use crate::session::tests::opened;
+use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::shortcuts::Keymap;
 use crate::vm::timeline::Strip;
@@ -146,6 +147,13 @@ fn ids_are_pinned_and_unique() {
         (Command::FlatView, "view.flat"),
         (Command::Grid, "view.grid"),
         (Command::Snap, "view.snap"),
+        (Command::Draw(Tool::Rectangle), "draw.rectangle"),
+        (Command::Draw(Tool::Circle), "draw.circle"),
+        (Command::Draw(Tool::Line), "draw.line"),
+        (Command::Draw(Tool::Ellipse), "draw.ellipse"),
+        (Command::Draw(Tool::Polygon), "draw.polygon"),
+        (Command::Draw(Tool::Star), "draw.star"),
+        (Command::Draw(Tool::Slot), "draw.slot"),
     ];
     assert_eq!(
         all.len(),
@@ -238,6 +246,13 @@ fn stages_hold_their_commands() {
         [
             "artwork.place",
             "model.reimport",
+            "draw.rectangle",
+            "draw.circle",
+            "draw.line",
+            "draw.ellipse",
+            "draw.polygon",
+            "draw.star",
+            "draw.slot",
             "artwork.centre",
             "artwork.turn_90",
             "artwork.mirror",
@@ -246,6 +261,7 @@ fn stages_hold_their_commands() {
             "view.grid",
             "view.snap",
             "selection.rename",
+            "selection.duplicate",
             "model.toggle_body",
             "selection.move_up",
             "selection.move_down",
@@ -463,7 +479,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 15);
+    assert_eq!(all.len(), 18);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);
@@ -821,7 +837,8 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 | Command::SelectArtwork
                 | Command::FlatView
                 | Command::Grid
-                | Command::Snap => kind == SetupKind::Sheet,
+                | Command::Snap
+                | Command::Draw(_) => kind == SetupKind::Sheet,
                 _ => true,
             };
             assert_eq!(
@@ -1409,7 +1426,7 @@ fn commands_on_artwork_say_why_they_cannot_run() {
     // The toolpaths that cut it.
     assert_eq!(r.selected_toolpaths, ["t1"]);
     assert_eq!(r.label(Command::ToggleBody), "Hide");
-    assert!(!r.enabled(Command::Duplicate) && !r.enabled(Command::SaveAsTemplate));
+    assert!(r.enabled(Command::Duplicate) && !r.enabled(Command::SaveAsTemplate));
 
     let two = vm_with(&j, Stage::Model, &artwork(&["a1", "a2"]));
     assert!(two.enabled(Command::ToggleBody) && two.enabled(Command::Delete));
@@ -1546,4 +1563,29 @@ fn the_commands_for_tools_act_on_a_v_carving() {
     j.edit(crate::change::tools(&s, "t1", add).unwrap());
     j.wait_snapshot().unwrap();
     assert_eq!(can(&j), [(true, true), (true, true)]);
+}
+
+#[test]
+fn the_draw_commands_are_in_the_ribbon_and_the_menu_of_a_sheet() {
+    let j = opened("sheet");
+    let at = vm_with(&j, Stage::Draw, &Selection::Setup("s1".into()));
+    let ribbon = at.all_commands();
+    let menu = at.context_commands(Target::Background, true);
+    for t in Tool::ALL {
+        let c = Command::Draw(t);
+        assert!(ribbon.contains(&c) && menu.contains(&c), "{t:?}");
+        assert!(at.item(c).enabled, "{t:?}");
+    }
+    let keys = |t| Command::Draw(t).default_chords().len();
+    assert_eq!(
+        Tool::ALL.map(keys),
+        [1, 1, 1, 0, 0, 0, 0],
+        "R, C and L alone"
+    );
+    // Not on a block.
+    let j = opened("block");
+    let at = vm_with(&j, Stage::Draw, &Selection::Setup("s1".into()));
+    assert!(!at.item(Command::Draw(Tool::Circle)).enabled);
+    let why = at.why_not(Command::Draw(Tool::Circle));
+    assert_eq!(why, Some(crate::text::tr("why-not-a-sheet")));
 }

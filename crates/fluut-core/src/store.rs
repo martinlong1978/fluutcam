@@ -408,7 +408,7 @@ pub fn read_link(path: &Path) -> Result<LinkInfo, Vec<Diagnostic>> {
 }
 
 /// Modelling tolerance of imported 2-D and mesh bodies, in mm.
-const TOL_IMPORT: f64 = 1e-4;
+pub(crate) const TOL_IMPORT: f64 = 1e-4;
 
 /// The project's `unit` as mm per file unit: `Ok(None)` when not given, an
 /// error when not a unit.
