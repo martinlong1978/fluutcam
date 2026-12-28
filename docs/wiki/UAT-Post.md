@@ -1600,3 +1600,12 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. Post it.
 - **Expected:** No program is written. The error `cam.tool.number_shared` names both tools and the two parts of "Pocket".
 - [ ] Pass
+
+### UAT-PST-130 A V-carving with an end mill in the program
+
+- **Preconditions:** The project of UAT-TP-183 after step 2. A second copy of `vcarve` with the 60 degree V bit and the 6 mm end mill, without a border: the end mill fits nowhere in the letters.
+- **Steps:**
+  1. Post the first with `fluut/linuxcnc`. Look at the tool changes, and at the lowest Z of each tool.
+  2. Post the second.
+- **Expected:** Step 1: `T1 M6` for the end mill, then `T4 M6` for the V tool. The lowest Z of both is the same: 2 mm below the top of the drawing. Step 2: there is only `T4 M6`. The end mill is not in the program.
+- [ ] Pass

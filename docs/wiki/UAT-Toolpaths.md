@@ -1435,3 +1435,67 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   4. Give one of the tools a name of 60 letters in the tool library. Make the window narrow, and choose **Light theme** and then the dark one.
 - **Expected:** Step 1: one click for the shape, one for the type, two for the tool, one for the second tool. Step 2: a warning says that there is material above the start depth. Step 3: the simulation lists the toolpath once for each tool, and the program has one tool change between them. Step 4: the long name is cut with "…" in the Browser, the list and the timeline, nothing lies over something else, and all of it can be read in both themes.
 - [ ] Pass
+
+### UAT-TP-183 Raised letters with an end mill for the ground
+
+- **Preconditions:** A copy of `vcarve`, open.
+- **Steps:**
+  1. Select the Setup and set the margins of the stock to 16 in X and Y. Select "V-carve lettering". On the **Tool** tab choose "Starter tools: V bit 12 mm, 60 degree V bit". On the **Geometry** tab type 12 for **Border distance**. Calculate, and note the time.
+  2. Click **Add tool**. Look at the **Tool** tab, the Browser and the timeline. Calculate.
+  3. Click the row of the end mill in the Browser, then that of the V bit.
+  4. Change the **Stepover** on the **Passes** tab to 0.4, and look below it. Then click **Reset to default**.
+  5. Click **Remove tool 1**.
+- **Expected:** Step 1: one toolpath, with a time of about 43 minutes: the V tool clears the whole ground with very fine passes. Step 2: the **V tool** stays, and **Tools for the flat areas: 1** below it has the 6 mm end mill. There is a row and a clip for each of the two, the end mill first. Together they take about 4 minutes. A warning about the ramp (`cam.linking.ramp_fallback`) is allowed. Step 3: the end mill goes round the letters on the ground and stays off the sloping walls. The V tool goes along the edges of the letters, along the border and into the corners. Step 4: the line says that the ridges are up to 0.35 mm high, and higher in the corners. Step 5: the toolpath is as in step 1.
+- [ ] Pass
+
+### UAT-TP-184 Letters with a flat area, cut by the V tool alone
+
+- **Preconditions:** A new copy of `vcarve`, open.
+- **Steps:**
+  1. Calculate. Zoom in on the widest letter.
+  2. Turn **V tool clears flat areas** off on the **Passes** tab and calculate. Click the warning.
+  3. Turn it on again. Turn **Corner sharpening** off and calculate.
+- **Expected:** Step 1: the path runs along the middle of the narrow strokes. In the wide ones it goes round the flat area, and there are passes on it. It goes up into each sharp corner. Step 2: the passes on the flat areas are gone, the **Stepover** is not shown, and the warning `cam.engrave.flat_area` goes to one flat area after the other. Step 3: the path does not go up into the corners of the letters with a flat area.
+- [ ] Pass
+
+### UAT-TP-185 Depths and tools that are refused
+
+- **Preconditions:** The project of UAT-TP-184 with "Starter tools: Flat 6 mm" as a tool for the flat areas, closed. Make each change alone in the files, and run `fluut calc vcarve.fluut`.
+- **Steps:**
+  1. Write `max_depth = 7`.
+  2. Add `corner_radius = 0.5` to the V tool in `tools/shop.toml`.
+  3. The same with `half_angle_deg = 30` and without `tip_diameter`.
+  4. Write `line_depth = 0.5` and `line_width = 1` in the passes.
+  5. Write `stepover = 5`.
+- **Expected:** Each time both lines say `failed`, that of the end mill too. Step 1: `param.engrave.max_depth.cone` says that the cone of the tool is 5.9 mm high. Step 2: `param.engrave.tip_shape` names a flat tip of 0.614 mm (0.2 mm and 0.414 mm for the corner). Step 3: it names 0.577 mm. Step 4: `param.engrave.line.both`. Step 5: `param.engrave.stepover.max` says that the tool cuts 4.2 mm wide at the max depth. The exit status is 1. Warnings about the tool number 1 (`cam.tool.number_shared`) are allowed: both tools have it.
+- [ ] Pass
+
+### UAT-TP-186 A V-carving on a Sheet that is too thin
+
+- **Preconditions:** A copy of `sheet`, open. The sheet is 6 mm thick, and the tool may go 0.2 mm below it.
+- **Steps:**
+  1. Set the **Max depth** of "Sign" to 6.3. Calculate.
+  2. Set it to 6.2. Calculate.
+  3. Clear it. Calculate.
+- **Expected:** Step 1: the error `param.engrave.max_depth.sheet` says that the depth goes 0.3 mm below the sheet, and that 0.2 mm is allowed. Step 2: only the warning that the tool cuts 0.2 mm into the table, as this Sheet allows. Step 3: the error `param.sheet.depth` asks for a depth.
+- [ ] Pass
+
+### UAT-TP-187 Lines
+
+- **Preconditions:** A Sheet with a drawing that has an open curve, for example a letter of a single-line font, and a closed one.
+- **Steps:**
+  1. Pick both curves and add **Engrave**. Set **Max depth** to 2. Calculate.
+  2. Type 1.5 for **Line width**. Calculate and simulate.
+  3. Set **Curves cut as lines** to `all`. Calculate.
+- **Expected:** Step 1: the error `cam.pocket_2d.region.open` names the place where the curve ends, and says that a line needs a depth or a width. Step 2: the closed curve is carved as a shape, and the open one is a groove that is 1.5 mm wide at the surface. Measure it. Step 3: the closed curve is a groove of that width too, and the settings about shapes are not shown.
+- [ ] Pass
+
+### UAT-TP-188 A V-carving in the floor of a pocket
+
+- **Preconditions:** A Sheet, 12 mm thick, with a small closed shape inside a rectangle that is at least 10 mm larger on each side.
+- **Steps:**
+  1. Add **Engrave** on the shape, with **Start depth** at the offset -3 and **Max depth** 2. Calculate.
+  2. Add a **2D pocket** on the rectangle, 3 mm deep, and move it above the carving. Calculate all.
+  3. Simulate.
+- **Expected:** Step 1: the warning `cam.engrave.start_not_cleared`. Step 2: the warning is gone. Step 3: the shape has its drawn size on the floor of the pocket, and the carving ends 5 mm below the top of the sheet.
+- [ ] Pass

@@ -446,3 +446,12 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   1. Run `fluut sim` on both.
 - **Expected:** The line of the Setup has the same number of toolpaths, the same time and the same rest in both. No gouge and no holder collision in "Pocket".
 - [ ] Pass
+
+### UAT-SIM-48 The flat ground of raised letters
+
+- **Preconditions:** The project of UAT-TP-183 after step 2, calculated.
+- **Steps:**
+  1. Simulate. Look at the ground from the side, close to a wall and in a corner.
+  2. Play back the end mill alone, then the V tool.
+- **Expected:** Step 1: the tops of the letters are not cut and their edges are sharp. The ground is one level: you see no step between the part that the end mill cut and the part that the V tool cut, only fine ridges of about 0.1 mm, a little higher in the corners. No gouge and no hit is listed. Step 2: the end mill leaves a strip beside every wall, and the V tool takes it away.
+- [ ] Pass
