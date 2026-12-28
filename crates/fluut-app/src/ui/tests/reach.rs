@@ -2,9 +2,10 @@
 
 //! Every command where a user looks for it (#27): the ribbon's Selected
 //! group, the context menus of the Browser and the viewport, and the
-//! inspector's buttons, all the same commands.
+//! inspector's menu, all the same commands.
 
 use super::editing::{click_menu, newer};
+use super::inspector_menu::open_more;
 use super::*;
 use crate::session::ToolpathStatus;
 use egui::accesskit::Role;
@@ -73,7 +74,8 @@ fn a_row_menu_and_the_inspector_offer_the_same_commands() {
         .unwrap()
         .click_secondary();
     h.run_steps(3);
-    // Right click selects the row.
+    // Right click selects the row. That the inspector's menu has the same
+    // commands: `inspector_menu`.
     assert_eq!(app(&mut h).ui.selection, Selection::Toolpath("t3".into()));
     for label in [
         "Calculate selected",
@@ -82,11 +84,9 @@ fn a_row_menu_and_the_inspector_offer_the_same_commands() {
         "Duplicate",
         "Disable",
         "Delete",
+        "Move up",
+        "Move down",
     ] {
-        assert!(buttons(&h, label) >= 2, "{label} on the menu and inspector");
-    }
-    // Moving is for the menu and the ribbon: the inspector has no buttons.
-    for label in ["Move up", "Move down"] {
         assert!(buttons(&h, label) >= 1, "{label}");
     }
     // Move down is greyed out on the last toolpath, with its reason.
@@ -189,17 +189,19 @@ fn a_selected_edge_has_the_menu_and_the_inspector_of_a_pick() {
     };
     stage(&mut h, "MODEL");
     h.run_steps(2);
+    open_more(&mut h);
     assert!(h.query_all_by_label_contains("Add toolpath").count() >= 1);
     assert!(buttons(&h, "Calculate selected") >= 1);
 }
 
 #[test]
-fn the_model_row_selects_the_model_and_the_inspector_has_its_commands() {
+fn the_model_row_selects_the_model_and_the_inspector_lists_its_commands() {
     let mut h = block();
     stage(&mut h, "SETUP");
     h.get_by_label("Model").click();
     h.run_steps(3);
     assert_eq!(app(&mut h).ui.selection, Selection::Model);
+    open_more(&mut h);
     for label in ["Import model", "Re-import", "Update linked model"] {
         assert!(buttons(&h, label) >= 1, "{label}");
     }
@@ -273,6 +275,7 @@ fn unproven_picks_are_confirmed_where_the_toolpath_is() {
     };
     assert!(broken(&mut h));
     assert_eq!(buttons(&h, "Confirm picks"), 2, "ribbon and inspector");
+    // In sight under the name, not only in the menu (#227).
     h.get_all_by_label("Ring").next().unwrap().click_secondary();
     h.run_steps(3);
     assert_eq!(buttons(&h, "Confirm picks"), 3, "and the menu");

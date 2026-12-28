@@ -386,12 +386,12 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Preconditions:** UAT-TP-38 done, "Large diameter" selected.
 - **Steps:**
   1. In the ribbon's **Show** group, click **Machine axes**.
-  2. In the inspector, clear the **Machine axes** check box among the buttons under the toolpath's title.
+  2. In the menu **⋯** of the inspector, clear the **Machine axes** check box.
   3. Right-click "Large diameter" in the Browser and tick **Machine axes**.
   4. Right-click the viewport without dragging and clear **Machine axes**.
   5. Open the **Simulate** stage and look at the **Show** group.
   6. Select a toolpath of a 3-axis Setup (open `block`) and open the **Toolpaths** stage.
-- **Expected:** At step 1 the button looks pressed and the path is drawn as the machine moves: lines above the shaft in X and Z, with no turn round it; the inspector's check box is ticked. Steps 2 to 4 each switch the drawing back or again, and all four places always agree. Clicking the path still selects the toolpath in either drawing. At step 5 **Machine axes** is there too, with the same state. At step 6 there is no **Show** group, and no **Machine axes** in the inspector, on the Browser row's context menu or on the viewport's context menu.
+- **Expected:** At step 1 the button looks pressed and the path is drawn as the machine moves: lines above the shaft in X and Z, with no turn round it; the check box in the menu **⋯** of the inspector is ticked. Steps 2 to 4 each switch the drawing back or again, and all four places always agree. Clicking the path still selects the toolpath in either drawing. At step 5 **Machine axes** is there too, with the same state. At step 6 there is no **Show** group, and no **Machine axes** in the inspector, on the Browser row's context menu or on the viewport's context menu.
 - [ ] Pass
 
 ### UAT-TP-40 An indexed Setup's toolpath stays in its turned frame
@@ -644,7 +644,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Click the pocket floor in the viewport. On the Toolpaths stage click **2D pocket**.
   2. Click an edge of the pocket. Right-click it, choose **Add toolpath**, **2D**, **2D contour**.
-  3. Click the floor again and add **Drill** from the inspector's **Add toolpath**.
+  3. Click the floor again and add **Drill** from **Add toolpath** in the menu **⋯** of the inspector.
 - **Expected:** In step 1 the new toolpath's faces to machine hold the floor. In step 2 the viewport says "Picked edge", the edge is tinted, and the new contour's drive curves hold it. In step 3 the drill is added with no pick. Each is one undo step.
 - [ ] Pass
 
@@ -654,8 +654,8 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Click **Model** in the Browser.
   2. Right-click **Model** and look at the menu.
-  3. Select the second Setup and look at the inspector's buttons.
-- **Expected:** In step 1 the inspector shows **Import model**, **Re-import**, **Update linked model** and **Show all**, and lists each model file with its number of bodies. In step 2 the menu has the same commands. In step 3 the inspector has **Move up**, **Move down** and **Detach from parent**, greyed out with a reason where they cannot run.
+  3. Select the second Setup and click **⋯** in the inspector.
+- **Expected:** In step 1 the menu **⋯** of the inspector has **Import model**, **Re-import**, **Update linked model** and **Show all**, and the inspector lists each model file with its number of bodies. In step 2 the menu has the same commands. In step 3 the menu has **Move up**, **Move down** and **Detach from parent**, greyed out with a reason where they cannot run.
 - [ ] Pass
 
 ### UAT-TP-63 A rotary gap is crossed beside what the tool passes by
@@ -1362,7 +1362,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 
 - **Preconditions:** A copy of `block`, open.
 - **Steps:**
-  1. Select "Pocket" and look at its **Tool** tab. Then click **Add tool** in the inspector.
+  1. Select "Pocket" and look at its **Tool** tab. Then click **Add tool** under the list of tools there.
   2. Look at the list. In the list of tool 1 choose "Starter tools: Flat 12 mm, 12 mm flat end mill". In tool 2 choose the 6 mm tool of the project.
   3. Click **Reset to default** below the **Stepover** and the **Step down** of tool 1. Click **Calculate selected**.
   4. Click **Undo** until the toolpath has one tool again.
@@ -1373,7 +1373,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 
 - **Preconditions:** A copy of `block`, open.
 - **Steps:**
-  1. Select "Pocket". Look for **Add tool** and **Use one tool** in the ribbon (Toolpaths stage, **Selected**), on the right-click menu of the toolpath in the Browser, in the viewport and on the timeline, in the inspector, and in the command palette (Ctrl+K).
+  1. Select "Pocket". Look for **Add tool** and **Use one tool** in the ribbon (Toolpaths stage, **Selected**), on the right-click menu of the toolpath in the Browser, in the viewport and on the timeline, in the inspector (under the tool on the **Tool** tab, and in the menu **⋯**), and in the command palette (Ctrl+K).
   2. Use **Add tool** from the menu, then look for the two commands again.
   3. Use **Use one tool** from the ribbon.
   4. Select "Cut out" and hover over the two commands in the ribbon.

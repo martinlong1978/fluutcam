@@ -16,7 +16,7 @@ use crate::vm::inspector::{
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
-use crate::vm::ribbon::{Command, RibbonVm, Target};
+use crate::vm::ribbon::{Command, Target};
 use crate::vm::setup::{GroupVm, INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
@@ -65,8 +65,7 @@ fn body(
     p: &Palette,
 ) {
     let (jobs, state, dialogs) = run_with;
-    ui.heading(&b.title);
-    inspector_commands(ui, (jobs, state, dialogs));
+    title(ui, &b.title, (jobs, state, dialogs));
     let shown = if state.display.hidden.contains(&b.id) {
         "body-hidden"
     } else {
@@ -94,8 +93,7 @@ fn model(
     p: &Palette,
 ) {
     let (jobs, state, dialogs) = run_with;
-    ui.heading(tr("browser-model"));
-    inspector_commands(ui, (jobs, state, dialogs));
+    title(ui, &tr("browser-model"), (jobs, state, dialogs));
     ui.separator();
     egui::Grid::new("model_files")
         .num_columns(2)
@@ -120,8 +118,7 @@ fn tool_library(
     p: &Palette,
 ) {
     let (jobs, state, dialogs) = run_with;
-    ui.heading(&row.name);
-    inspector_commands(ui, (jobs, state, dialogs));
+    title(ui, &row.name, (jobs, state, dialogs));
     ui.label(egui::RichText::new(&row.reference).color(c(p.weak_text)));
     if let Some(why) = &row.problem {
         ui.label(egui::RichText::new(why).color(c(brand::AMBER)));
@@ -204,25 +201,87 @@ pub(super) fn section(ui: &mut egui::Ui, text: &str, p: &Palette) -> egui::Respo
     resp
 }
 
-/// The commands that change the selected object, as a row of buttons under
-/// its title: the ribbon's own, the same as on its context menu (#27).
-pub(super) fn inspector_commands(
+/// The line with the name of the selected object, with **⋯** at its right
+/// end: the menu of its commands (#227). A long name is cut short.
+pub(super) fn title(
     ui: &mut egui::Ui,
+    name: &str,
     run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
 ) {
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            more_commands(ui, run_with);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(name).heading()).truncate());
+            });
+        });
+    });
+}
+
+/// The size of the **⋯** button, and of one of its dots.
+const MORE: egui::Vec2 = egui::vec2(24.0, 20.0);
+const DOT: f32 = 1.75;
+
+/// **⋯**: the context menu that the object has in the Browser (#27, #227),
+/// from the same list and run by the same code.
+fn more_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
+    let (jobs, state, dialogs) = run_with;
+    let (_, rect) = ui.allocate_space(MORE);
+    // A fixed id, so the menu stays open whatever is drawn before it.
+    let id = egui::Id::new("inspector_more");
+    let r = ui.interact(rect, id, egui::Sense::click());
+    let name = tr("inspector-more");
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
+    let visuals = ui.style().interact(&r);
+    if r.hovered() || r.has_focus() {
+        ui.painter().rect(
+            rect,
+            visuals.corner_radius,
+            visuals.weak_bg_fill,
+            visuals.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
+    for i in [-1.0, 0.0, 1.0] {
+        let at = rect.center() + egui::vec2(i * 3.0 * DOT, 0.0);
+        ui.painter().circle_filled(at, DOT, visuals.fg_stroke.color);
+    }
+    // Opened with a key, the menu takes the keyboard.
+    let take = id.with("take_focus");
+    if r.clicked() {
+        let key = !r.clicked_by(egui::PointerButton::Primary);
+        ui.data_mut(|d| d.insert_temp(take, key));
+    }
+    let r = r.on_hover_text(name);
+    egui::Popup::menu(&r).show(|ui| {
+        let selection = state.selection.clone();
+        let vm = super::ribbon::vm_for(jobs, state, &selection);
+        let mut focus = ui.data(|d| d.get_temp(take)).unwrap_or(false);
+        let target = Target::of(&selection);
+        let run_with = (jobs, state, dialogs);
+        super::ribbon::context_menu(ui, &vm, target, false, &mut focus, run_with);
+        ui.data_mut(|d| d.insert_temp(take, focus));
+    });
+}
+
+/// Confirm picks in sight, beside its message, while there is something to
+/// confirm; it is in the menu of the object too.
+fn confirm_picks(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
     let (jobs, state, dialogs) = run_with;
     let selection = state.selection.clone();
     let vm = super::ribbon::vm_for(jobs, state, &selection);
-    // Confirm picks only while there is something to confirm: rare, and then
-    // the first thing to do.
-    let commands: Vec<Command> = RibbonVm::inspector_commands(Target::of(&selection))
-        .iter()
-        .copied()
-        .filter(|c| *c != Command::ConfirmPicks || !vm.unproven.is_empty())
-        // And one tool again only for a list.
-        .filter(|c| *c != Command::OneTool || vm.enabled(*c))
-        .collect();
-    super::ribbon::command_row(ui, &vm, &commands, (jobs, state, dialogs));
+    if !vm.unproven.is_empty() {
+        super::ribbon::command_row(ui, &vm, &[Command::ConfirmPicks], (jobs, state, dialogs));
+    }
+}
+
+/// Add tool under the picker of the one tool of toolpath `id`; a list of
+/// tools has its own.
+fn add_tool(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs), id: &str) {
+    let (jobs, state, dialogs) = run_with;
+    let selection = crate::vm::Selection::Toolpath(id.to_owned());
+    let vm = super::ribbon::vm_for(jobs, state, &selection);
+    super::ribbon::command_row(ui, &vm, &[Command::AddTool], (jobs, state, dialogs));
 }
 
 /// The Setup editor: one section per group, each a grid whose columns line
@@ -235,11 +294,11 @@ fn setup(
     p: &Palette,
 ) {
     let (jobs, state, dialogs) = run_with;
-    ui.heading(&s.title);
-    inspector_commands(ui, (jobs, state, dialogs));
+    title(ui, &s.title, (jobs, state, dialogs));
     for d in &s.diagnostics {
         diag(ui, d);
     }
+    confirm_picks(ui, (jobs, state, dialogs));
     ui.separator();
     egui::ScrollArea::vertical().show(ui, |ui| {
         let cols = Columns::of(ui, &s.groups, &s.info);
@@ -632,9 +691,8 @@ fn toolpath(
     p: &Palette,
 ) {
     let (jobs, state, dialogs) = run_with;
-    ui.heading(&t.title);
+    title(ui, &t.title, (jobs, state, dialogs));
     ui.label(egui::RichText::new(&t.subtitle).color(c(p.weak_text)));
-    inspector_commands(ui, (jobs, state, dialogs));
     super::linked::broken_banner(ui, jobs, state, &t.id);
     for d in &t.general {
         if d.places.is_empty() {
@@ -643,6 +701,7 @@ fn toolpath(
             super::places::link(ui, state, &t.id, diag_text(d), &d.places).on_hover_text(&d.code);
         }
     }
+    confirm_picks(ui, (jobs, state, dialogs));
     ui.separator();
     ui.horizontal_wrapped(|ui| {
         for (i, tab) in t.tabs.iter().enumerate() {
@@ -671,6 +730,9 @@ fn toolpath(
             "inspector-tool"
         });
         tool_row(ui, jobs, &t.id, &t.tool, &name);
+        if t.tools.is_none() {
+            add_tool(ui, (jobs, state, dialogs), &t.id);
+        }
         ui.separator();
     }
     egui::ScrollArea::vertical().show(ui, |ui| {

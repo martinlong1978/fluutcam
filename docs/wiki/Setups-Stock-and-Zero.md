@@ -112,7 +112,7 @@ Tell FluutCAM what holds the stock, and every toolpath of the Setup goes over it
 | **Chuck** | rotary and indexed Setups | A cylinder about the axis against the start of the stock |
 | **Tailstock** | rotary and indexed Setups | A cylinder or a cone about the axis against the end of the stock |
 
-**To add one,** click **Add fixture** on the Setup tab of the ribbon, in the menu of the Setup or in its inspector, or use the **Add** list of the **Fixtures** group. It starts at a size that fits the stock. Change the numbers to match yours.
+**To add one,** click **Add fixture** on the Setup tab of the ribbon, in the menu of the Setup or in the menu **⋯** of its inspector, or use the **Add** list of the **Fixtures** group. It starts at a size that fits the stock. Change the numbers to match yours.
 
 ![A 3-axis Setup held in a vise](images/setup-vise.png)
 

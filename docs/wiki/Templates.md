@@ -20,7 +20,7 @@ A toolpath or Setup made from a template is an ordinary one. Changing or deletin
 ## Save a template
 
 1. Select a Setup or a toolpath.
-2. Click **Save as template** in the ribbon (Setup and Toolpaths stages), on its right-click menu or in its inspector.
+2. Click **Save as template** in the ribbon (Setup and Toolpaths stages), on its right-click menu or in the menu **⋯** of its inspector.
 3. Type a name for the template and choose where to keep it:
    - **The project** keeps the file in the `templates` folder beside the project file, so it travels with the project.
    - **The user folder** keeps it for every project on this computer ([the user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects)). This choice is greyed out when there is no user folder.
@@ -30,7 +30,7 @@ The file is named after the template (`templates/<name>.template.toml`). If a te
 
 ## Make a Setup or toolpath from a template
 
-1. Click **New from template** in the ribbon (Setup and Toolpaths stages), on a right-click menu or in the inspector.
+1. Click **New from template** in the ribbon (Setup and Toolpaths stages), on a right-click menu or in the menu **⋯** of the inspector.
 2. The list shows every template the project can use, with its name, id and version, the kind (a Setup template, or a toolpath template and its type) and where it comes from: **Built-in**, **User folder** or **Project**. The details on the right give the file.
 3. Choose one. Click **Make Setup** for a Setup template, or **Add toolpath** for a toolpath template.
 

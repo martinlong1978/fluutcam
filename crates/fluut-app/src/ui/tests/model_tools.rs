@@ -64,15 +64,16 @@ fn a_body_has_a_menu_and_an_inspector_with_the_ribbon_commands() {
     h.get_all_by_label("Hide body").last().unwrap().click();
     h.run_steps(3);
     assert!(hidden(&mut h));
-    // The inspector says so, and its button shows the body again.
+    // The inspector says so, and its menu shows the body again.
     assert!(
         h.query_by_label_contains("Hidden in the viewport")
             .is_some()
     );
     assert!(h.query_by_label("Used by").is_some());
+    super::inspector_menu::open_more(&mut h);
     let shows: Vec<_> = h.get_all_by_label("Show body").collect();
     assert!(shows.len() >= 2, "the ribbon's and the inspector's");
-    shows.last().unwrap().click();
+    super::editing::click_menu(&mut h, "Show body");
     h.run_steps(2);
     assert!(!hidden(&mut h));
     // Show all, from the ribbon.

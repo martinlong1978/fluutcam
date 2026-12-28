@@ -637,8 +637,8 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "settings",
-        shows: "Settings: the update check, which is off until you turn it on",
-        crop: Some((400, 355, 480, 170)),
+        shows: "Settings: the update check, which is off until you turn it on, and the folder of the application data with the button that opens it",
+        crop: Some((400, 318, 480, 244)),
         run: |r| {
             // Drop the windows of the shots before.
             r.app().ui.library_posts.close();
@@ -1215,6 +1215,21 @@ enabled = false
             r.h.run_steps(3);
         },
     },
+    Shot {
+        name: "inspector-menu",
+        shows: "The menu ⋯ at the right of the name in the inspector: the commands of the toolpath, as on its context menu in the Browser",
+        crop: Some((830, 190, 450, 500)),
+        run: |r| {
+            r.open_sample("block");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            r.app().ui.selection = Selection::Toolpath("t2".into());
+            r.h.run_steps(3);
+            r.click("More commands");
+        },
+    },
 ];
 
 /// A small drawing, 50 × 30 in a unit that it does not name.
@@ -1466,6 +1481,9 @@ fn main() {
                 app.get_or_insert_with(|| {
                     let mut a = FluutApp::new(ui.ctx(), Some(shared.clone()), None, Instant::now());
                     a.ui.clock = clock;
+                    // A made-up data folder, the same on every computer; no
+                    // shot reads or opens it.
+                    a.jobs.user_dir = Some("/home/you/.local/share/fluutcam".into());
                     a
                 })
                 .frame(ui);

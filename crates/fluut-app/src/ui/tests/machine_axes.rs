@@ -45,7 +45,9 @@ fn the_ribbon_and_the_inspector_switch_the_drawing() {
         .click();
     h.run_steps(2);
     assert_eq!(frame(&mut h), PathFrame::Machine);
-    // The inspector's check box shows it, and turns it off again.
+    // The check box in the inspector's menu shows it, and turns it off
+    // again.
+    super::inspector_menu::open_more(&mut h);
     h.get_by_role_and_label(Role::CheckBox, "Machine axes")
         .click();
     h.run_steps(2);

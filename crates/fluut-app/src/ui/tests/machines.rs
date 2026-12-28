@@ -205,9 +205,9 @@ fn edit_machine_on_a_setup_opens_its_machine() {
         .unwrap()
         .click_secondary();
     h.run_steps(3);
-    // The menu's entry; the inspector of the Setup the right-click
-    // selected has one too (#80), and the menu comes last.
-    assert_eq!(h.get_all_by_label("Edit machine…").count(), 2);
+    // The menu's entry: the inspector of the Setup the right-click
+    // selected has its commands in a menu of its own (#227).
+    assert_eq!(h.get_all_by_label("Edit machine…").count(), 1);
     h.get_all_by_label("Edit machine…").last().unwrap().click();
     h.run_steps(4);
     let w = &app(&mut h).ui.machines;

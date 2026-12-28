@@ -8,7 +8,7 @@ You need a project with a Sheet that has its size: see [Add a Sheet](Add-a-Setup
 
 ## Bring a drawing in
 
-1. Click the Sheet, or something on it. Open the **Draw** stage and click **Place artwork**. The command is also in the **Model** stage, in the menu of the Sheet and at the top of its inspector.
+1. Click the Sheet, or something on it. Open the **Draw** stage and click **Place artwork**. The command is also in the **Model** stage, in the menu of the Sheet and in the menu **⋯** of its inspector.
 2. Choose the file in your system's file dialog.
 3. A window shows the drawing in the middle of the sheet, to scale. Nothing in the project has changed yet.
 
@@ -54,7 +54,7 @@ Or type the place. Select the artwork. The inspector has the group **Place**:
 
 Every number is one undo step, takes a sum such as `120/2+5`, and keeps its place when you change the size of the sheet.
 
-These commands are in the **Draw** stage, in the menu of the artwork (right-click it in the viewport or the Browser) and at the top of the inspector:
+These commands are in the **Draw** stage, in the menu of the artwork (right-click it in the viewport or the Browser) and in the menu **⋯** of the inspector:
 
 - **Centre on sheet**. A single artwork gets the anchor in the middle, with X and Y at 0. It then stays in the middle when you change the size of the sheet.
 - **Turn 90°**, counter-clockwise

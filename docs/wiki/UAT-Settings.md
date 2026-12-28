@@ -52,3 +52,14 @@ Tests of the Settings window's release channel. Part of the [user acceptance tes
   3. Click the (i) after **Releases:** and move the pointer away. Click it again.
 - **Expected:** Both settings have an (i). At step 2 a text says the check runs at most once a day and that **Check now** checks at once. At step 3 the release text stays open with the pointer away, and the second click closes it.
 - [ ] Pass
+
+### UAT-STG-06 Open application data
+
+- **Preconditions:** FluutCAM closed. The environment variable `FLUUT_DATA_DIR` names a folder that does not exist.
+- **Steps:**
+  1. Start FluutCAM, open no project, and click **Open application data** on the **Library** tab.
+  2. Close the file manager. Press **Ctrl+K**, type `application data` and press **Enter**.
+  3. Click **Settings** and look under **Application data**, then click **Open application data** there.
+  4. Start FluutCAM without the variable and do step 1 again. Repeat on Linux with the Flatpak.
+- **Expected:** Step 1: the folder is made, and the file manager of the system shows it. Step 2: the same folder opens. Step 3: the window shows the path of that folder, and the button opens it. Step 4: the usual data folder opens, on Linux the Flatpak's own (`~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam`). Where no file manager can be started, a message shows the path, and **Copy path** puts it on the clipboard.
+- [ ] Pass

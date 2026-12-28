@@ -11,7 +11,7 @@ The first Sheet that you select opens in the 2D view. After that the window keep
 These switch between the two:
 
 - **2D** and **3D** at the bottom right of the viewport
-- **2D view** (**D**) in the **Draw** stage, in the **Setup** stage while a Sheet is selected, in the menu of the viewport and in the inspector of the Sheet
+- **2D view** (**D**) in the **Draw** stage, in the **Setup** stage while a Sheet is selected, in the menu of the viewport and in the menu **⋯** of the Sheet's inspector
 - a drag of the view cube, a click on one of its other sides, or a drag with **Shift** and the middle button: these turn the view, so it goes to 3D
 
 | Mouse in the 2D view | Result |

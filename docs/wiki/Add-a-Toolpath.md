@@ -65,7 +65,7 @@ A template holds the type and the settings of a toolpath, without the faces and 
 A **2D pocket** can use a list of tools: a large one clears most of the pocket, and smaller ones cut what is left in corners and narrow places. In the program each tool is a toolpath of its own, with one tool change.
 
 1. Add a **2D pocket** and choose its tool, the largest one.
-2. Click **Add tool**. It is above the settings in the inspector, in the ribbon (Toolpaths stage, **Selected**), on the right-click menu of the toolpath and in the command palette.
+2. Click **Add tool**. It is under the list of tools on the **Tool** tab of the inspector, in the menu **⋯** of the inspector, in the ribbon (Toolpaths stage, **Selected**), on the right-click menu of the toolpath and in the command palette.
 3. The **Tool** tab now has a list. The tool you had is the first one. The next smaller tool of the same shape is added after it: pick another one in its list if you want.
 4. **Calculate**.
 
@@ -105,7 +105,7 @@ An **Engrave** toolpath carves closed curves with a V tool. The tool runs along 
 
 1. Select the curves and add **Engrave**. Choose the V tool on the **Tool** tab.
 2. Type the **Max depth** on the **Passes** tab. On a Sheet it must be given.
-3. Click **Add tool**, in the inspector or in the same places as for a pocket. The **Tool** tab now has the V tool, and below it **Tools for the flat areas** with a 6 mm end mill. Choose the end mill that you want. Add a smaller one for narrow places.
+3. Click **Add tool**, under the V tool on the **Tool** tab or in the same places as for a pocket. The **Tool** tab now has the V tool, and below it **Tools for the flat areas** with a 6 mm end mill. Choose the end mill that you want. Add a smaller one for narrow places.
 4. **Calculate**.
 
 ![A V-carving with raised letters: the V tool and the end mill for the flat areas in the inspector, and a row for each in the Browser](images/v-carve-tools.png)

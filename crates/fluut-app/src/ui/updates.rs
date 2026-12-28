@@ -13,6 +13,7 @@ use crate::text::{tr, tr_args};
 use crate::updates::{UpdateState, Updates};
 use eframe::egui;
 use fluut_core::update::Channel;
+use std::path::Path;
 
 /// "Check for updates automatically?" on first start. Escape, or a click
 /// outside the dialog, is a No.
@@ -53,12 +54,19 @@ pub const SETTINGS: [(&str, &str); 2] = [
 ];
 
 /// The Settings window: the automatic-check toggle, "Check now" and the
-/// result.
-pub fn settings(ctx: &egui::Context, state: &mut UiState, updates: &mut Updates) {
+/// result, and the data folder `data`. `true` when the user asks to open
+/// that folder (#228).
+pub fn settings(
+    ctx: &egui::Context,
+    state: &mut UiState,
+    updates: &mut Updates,
+    data: Option<&Path>,
+) -> bool {
     if !state.show_settings {
-        return;
+        return false;
     }
     let mut open = true;
+    let mut ask = false;
     egui::Window::new(tr("title-settings"))
         .open(&mut open)
         .collapsible(false)
@@ -108,8 +116,19 @@ pub fn settings(ctx: &egui::Context, state: &mut UiState, updates: &mut Updates)
                 link(ui, "update-download", &o.download_page);
                 ui.label(egui::RichText::new(tr("update-download-hint")).small());
             }
+            if let Some(dir) = data {
+                ui.separator();
+                ui.strong(tr("settings-data"));
+                ui.horizontal(|ui| {
+                    let path = dir.display().to_string();
+                    ui.add(egui::Label::new(path).wrap().selectable(true));
+                    let label = tr("ribbon-open-data");
+                    ask = ui.button(label).clicked();
+                });
+            }
         });
     state.show_settings = open;
+    ask
 }
 
 /// One line about the last check.

@@ -112,6 +112,7 @@ fn ids_are_pinned_and_unique() {
         (Command::LibraryTools, "library.tools"),
         (Command::LibraryMachines, "library.machines"),
         (Command::LibraryPosts, "library.posts"),
+        (Command::OpenDataFolder, "library.open_data"),
         (Command::RollClockwise, "view.roll_cw"),
         (Command::RollAnticlockwise, "view.roll_ccw"),
         (Command::MachineAxes, "view.machine_axes"),
@@ -310,6 +311,7 @@ fn stages_hold_their_commands() {
             "library.machines",
             "setup.edit_machine",
             "library.posts",
+            "library.open_data",
             "view.shortcuts",
             "edit.undo",
             "edit.redo",
@@ -709,7 +711,6 @@ fn machine_axes_is_a_toggle_for_rotary_setups() {
         assert_eq!(n, 1, "viewport {viewport}");
     }
     assert!(r.offered(Command::MachineAxes));
-    assert!(RibbonVm::inspector_commands(Target::Toolpath).contains(&Command::MachineAxes));
     let bg = vm_framed(&shaft, Stage::Model, &Selection::None, PathFrame::Part);
     assert!(
         bg.context_commands(Target::Background, true)
@@ -866,17 +867,6 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 c.id()
             );
         }
-        // The inspector offers part of the menu.
-        for c in RibbonVm::inspector_commands(*target)
-            .iter()
-            .filter(|c| r.offered(**c))
-        {
-            assert!(
-                on_menu.contains(c),
-                "{} is not on the {target:?} menu",
-                c.id()
-            );
-        }
     }
 }
 
@@ -932,7 +922,6 @@ fn toggling_a_toolpath_says_what_it_will_do() {
         r.context_commands(Target::Setup, false)
             .contains(&Command::Duplicate)
     );
-    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::Duplicate));
     // No toolpath selected: greyed out, and it says why.
     let t = r.item(Command::ToggleEnabled);
     assert!(!t.enabled);
@@ -1232,7 +1221,6 @@ fn the_list_of_posts_starts_with_the_machines() {
             "{t:?}"
         );
     }
-    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::ChoosePost));
 }
 
 #[test]
@@ -1264,8 +1252,8 @@ fn the_template_commands_need_a_project_and_save_needs_a_selected_row() {
     }
 }
 
-/// The objects of the audit's follow-ups (#72) have their menus and
-/// inspectors: an edge, the model and a tool library.
+/// The objects of the audit's follow-ups (#72) have their menus, which the
+/// inspector lists too: an edge, the model and a tool library.
 #[test]
 fn edges_the_model_and_tool_libraries_are_objects() {
     let j = opened("block");
@@ -1282,8 +1270,10 @@ fn edges_the_model_and_tool_libraries_are_objects() {
         r.context_commands(Target::Edge, true)
             .contains(&Command::AddToolpathMenu)
     );
-    assert!(RibbonVm::inspector_commands(Target::Edge).contains(&Command::AddToolpathMenu));
-    assert!(RibbonVm::inspector_commands(Target::Model).contains(&Command::ImportModel));
+    assert!(
+        r.context_commands(Target::Model, false)
+            .contains(&Command::ImportModel)
+    );
     let r = vm_with(&j, Stage::Library, &lib);
     let item = r.item(Command::RemoveToolLibrary);
     assert!(
@@ -1295,9 +1285,6 @@ fn edges_the_model_and_tool_libraries_are_objects() {
         r.context_commands(Target::ToolLibrary, false)
             .contains(&Command::RemoveToolLibrary)
     );
-    assert!(
-        RibbonVm::inspector_commands(Target::ToolLibrary).contains(&Command::RemoveToolLibrary)
-    );
     let none = vm_with(&j, Stage::Library, &Selection::None).item(Command::RemoveToolLibrary);
     assert!(!none.enabled);
     assert!(
@@ -1307,15 +1294,20 @@ fn edges_the_model_and_tool_libraries_are_objects() {
     );
 }
 
-/// Move up, Move down and Detach change the object, so its inspector has
-/// them (#72).
+/// Move up, Move down and Detach change the object, so its menu, which the
+/// inspector lists too, has them (#72).
 #[test]
-fn the_inspector_moves_and_detaches() {
+fn the_menu_moves_and_detaches() {
+    let j = opened("block");
+    let r = vm_with(&j, Stage::Setup, &Selection::Setup("s1".into()));
     for target in [Target::Setup, Target::Toolpath] {
-        let c = RibbonVm::inspector_commands(target);
+        let c = r.context_commands(target, false);
         assert!(c.contains(&Command::MoveUp) && c.contains(&Command::MoveDown));
     }
-    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::Detach));
+    assert!(
+        r.context_commands(Target::Setup, false)
+            .contains(&Command::Detach)
+    );
 }
 
 /// Add fixture (#129): a menu of the kinds the Setup can have, on the Setup
@@ -1342,7 +1334,10 @@ fn add_fixture_offers_the_kinds_the_setup_can_have() {
         "{}",
         chuck.tooltip
     );
-    assert!(RibbonVm::inspector_commands(Target::Setup).contains(&Command::AddFixtureMenu));
+    assert!(
+        r.context_commands(Target::Setup, false)
+            .contains(&Command::AddFixtureMenu)
+    );
     block.calculate(CalcTargets::All);
     let r = vm_with(&block, Stage::Setup, &sel);
     assert!(r.enabled(Command::AddFixture(F::Clamp)));
@@ -1397,9 +1392,6 @@ fn every_command_for_artwork_is_on_its_menu() {
             "{}",
             c.id()
         );
-    }
-    for c in RibbonVm::inspector_commands(Target::Artwork) {
-        assert!(on_menu.contains(c), "{}", c.id());
     }
 }
 

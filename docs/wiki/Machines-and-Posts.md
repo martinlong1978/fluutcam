@@ -75,7 +75,7 @@ A smaller program says nothing. It can still hit an end stop if you set the work
 
 ## The Machines window
 
-Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and click **Edit machine…** among the buttons under its name in the inspector (the window then opens at that Setup's machine). A project must be open: the window lists the machines it can use, and your machines live in its `machines/` folder or in the [user folder](#the-user-folder-definitions-shared-by-all-projects).
+Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and choose **Edit machine…** in the menu **⋯** at the right of its name in the inspector (the window then opens at that Setup's machine). A project must be open: the window lists the machines it can use, and your machines live in its `machines/` folder or in the [user folder](#the-user-folder-definitions-shared-by-all-projects).
 
 ![The Machines window](images/machines-window.png)
 
@@ -276,6 +276,8 @@ The user folder is FluutCAM's data folder, the one that also holds your settings
 | macOS | `~/Library/Application Support/FluutCAM` |
 | Linux | `~/.local/share/fluutcam` (or `$XDG_DATA_HOME/fluutcam`) |
 | Linux, Flatpak | `~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam` |
+
+**Open application data** opens the folder that is in use in your file manager, and makes it first if it does not exist yet. It is on the **Library** tab, in the command palette (**Ctrl+K**) and in the **Settings** window beside the folder's path. If no file manager can be started, a message shows the path with a **Copy path** button.
 
 Setting the environment variable `FLUUT_DATA_DIR` uses that folder instead. The folder does not have to exist: FluutCAM makes the `machines` folder when you save a machine there. For posts and tools, make the `posts` and `tools` folders yourself and put the files in them, for example `posts/my-controller.post.toml` and `tools/shop.toml`.
 

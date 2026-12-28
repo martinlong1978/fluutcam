@@ -183,6 +183,8 @@ pub enum Command {
     LibraryTools,
     LibraryMachines,
     LibraryPosts,
+    /// Open the data folder in the file manager (#228).
+    OpenDataFolder,
     /// Turn the view 90° clockwise about the line of sight (#30).
     RollClockwise,
     /// Turn the view 90° anticlockwise about the line of sight (#30).
@@ -353,6 +355,7 @@ impl Command {
             Command::LibraryTools,
             Command::LibraryMachines,
             Command::LibraryPosts,
+            Command::OpenDataFolder,
             Command::RollClockwise,
             Command::RollAnticlockwise,
             Command::MachineAxes,
@@ -543,6 +546,7 @@ impl Command {
             Command::LibraryTools => "library.tools",
             Command::LibraryMachines => "library.machines",
             Command::LibraryPosts => "library.posts",
+            Command::OpenDataFolder => "library.open_data",
             Command::RollClockwise => "view.roll_cw",
             Command::RollAnticlockwise => "view.roll_ccw",
             Command::MachineAxes => "view.machine_axes",
@@ -636,6 +640,7 @@ impl Command {
             Command::LibraryTools => "ribbon-library-tools",
             Command::LibraryMachines => "ribbon-library-machines",
             Command::LibraryPosts => "ribbon-library-posts",
+            Command::OpenDataFolder => "ribbon-open-data",
             Command::RollClockwise => "ribbon-roll-cw",
             Command::RollAnticlockwise => "ribbon-roll-ccw",
             Command::MachineAxes => "ribbon-machine-axes",
@@ -741,6 +746,7 @@ impl Command {
             Command::LibraryTools => "library-tools",
             Command::LibraryMachines => "library-machines",
             Command::LibraryPosts => "library-posts",
+            Command::OpenDataFolder => "open",
             Command::RollClockwise => "roll-cw",
             Command::RollAnticlockwise => "roll-ccw",
             Command::MachineAxes => "machine-axes",
@@ -1080,6 +1086,8 @@ pub struct RibbonVm {
     can_undo: bool,
     can_redo: bool,
     can_play: bool,
+    /// The data folder is known.
+    has_data_dir: bool,
     can_back: bool,
     can_forward: bool,
     /// Rotary toolpaths are drawn in machine space.
@@ -1231,6 +1239,7 @@ impl RibbonVm {
             can_undo: false,
             can_redo: false,
             can_play: false,
+            has_data_dir: jobs.user_dir.is_some(),
             can_back: false,
             can_forward: false,
             machine_axes: cx.path_frame == PathFrame::Machine,
@@ -1422,6 +1431,7 @@ impl RibbonVm {
                         C::LibraryMachines,
                         C::EditMachine,
                         C::LibraryPosts,
+                        C::OpenDataFolder,
                     ],
                 ),
                 (GroupId::Keyboard, vec![C::Shortcuts]),
@@ -1606,6 +1616,7 @@ impl RibbonVm {
         let artwork = self.open.then(|| self.why_not_artwork(c)).flatten();
         let specific = match c {
             _ if artwork.is_some() => artwork,
+            Command::OpenDataFolder => Some("why-no-data-folder"),
             Command::NewProject | Command::Open | Command::ImportTools | Command::ImportPost
                 if !self.open =>
             {
@@ -1689,6 +1700,7 @@ impl RibbonVm {
                 | Command::LibraryMachines
                 | Command::LibraryTools
                 | Command::LibraryPosts
+                | Command::OpenDataFolder
                 | Command::EditMachine
                 | Command::AddFixtureMenu
                 | Command::AddFixture(_)
@@ -1791,81 +1803,6 @@ impl RibbonVm {
                 Some(groups.collect())
             }
             _ => None,
-        }
-    }
-
-    /// The commands the inspector of an object offers: the ones that change
-    /// it, a part of its context menu (#27).
-    pub fn inspector_commands(target: Target) -> &'static [Command] {
-        use Command as C;
-        match target {
-            Target::Setup => &[
-                C::AddToolpathMenu,
-                C::CalculateSelected,
-                C::Simulate,
-                C::NewSetupBasedOn,
-                C::AddFixtureMenu,
-                C::NewFromTemplate,
-                C::SaveAsTemplate,
-                C::EditMachine,
-                C::ChoosePost,
-                C::Rename,
-                C::Duplicate,
-                C::MoveUp,
-                C::MoveDown,
-                C::Detach,
-                C::ConfirmPicks,
-                C::PlaceArtwork,
-                C::SelectArtwork,
-                C::FlatView,
-                C::Delete,
-            ],
-            Target::Toolpath => &[
-                C::CalculateSelected,
-                C::Simulate,
-                C::AddTool,
-                C::OneTool,
-                C::Duplicate,
-                C::NewFromTemplate,
-                C::SaveAsTemplate,
-                C::ToggleEnabled,
-                C::Rename,
-                C::MoveUp,
-                C::MoveDown,
-                C::ConfirmPicks,
-                C::Delete,
-                C::MachineAxes,
-            ],
-            Target::Face | Target::Edge => &[
-                C::AddToolpathMenu,
-                C::NewFromTemplate,
-                C::CalculateSelected,
-                C::Simulate,
-            ],
-            Target::Body => &[C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
-            Target::Artwork => &[
-                C::AddToolpathMenu,
-                C::CalculateSelected,
-                C::CentreArtwork,
-                C::TurnArtwork,
-                C::MirrorArtwork,
-                C::ToggleBody,
-                C::Rename,
-                C::Duplicate,
-                C::MoveUp,
-                C::MoveDown,
-                C::Reimport,
-                C::Delete,
-            ],
-            Target::Model => &[
-                C::ImportModel,
-                C::Reimport,
-                C::UpdateLinked,
-                C::NewSetupMenu,
-                C::ShowAllBodies,
-            ],
-            Target::ToolLibrary => &[C::RemoveToolLibrary, C::AddToolLibrary, C::LibraryTools],
-            Target::Background => &[],
         }
     }
 
@@ -2113,6 +2050,8 @@ impl RibbonVm {
             Command::ShowStock => self.open && self.simulated,
             // Looking needs no free worker; saving sends an edit.
             Command::LibraryMachines | Command::LibraryTools | Command::LibraryPosts => self.open,
+            // It needs no project and no worker.
+            Command::OpenDataFolder => self.has_data_dir,
             // View states: a job does not stop them.
             Command::ToggleBody => self.open && (self.body.is_some() || !self.artwork.is_empty()),
             Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,

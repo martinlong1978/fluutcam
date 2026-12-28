@@ -182,7 +182,7 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
 
 - **Preconditions:** UAT-SIM-17 done, the slider part way through a toolpath.
 - **Steps:**
-  1. Turn on **Machine axes** (ribbon **Show** group, the toolpath's inspector buttons, or the viewport's context menu).
+  1. Turn on **Machine axes** (ribbon **Show** group, the menu **⋯** of the toolpath's inspector, or the viewport's context menu).
   2. Move the slider a little; then turn **Machine axes** off.
 - **Expected:** With it on, the tool marker sits on the machine-axes drawing of the path (above the part, moving in X and Z only) and the stock does not turn. With it off, the marker is back on the wrapped path, on the stock. All three places show the same toggle state.
 - [ ] Pass

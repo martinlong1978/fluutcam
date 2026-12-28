@@ -5,6 +5,7 @@
 //! the Browser's context menu and the inspector's Based on row.
 
 use super::editing::newer;
+use super::inspector_menu::open_more;
 use super::*;
 use egui::accesskit::Role;
 use fluut_model::project::SetupKind;
@@ -148,9 +149,8 @@ fn the_inspector_makes_a_setup_based_on_this() {
     let mut h = flipside();
     app(&mut h).ui.selection = Selection::Setup("s1".into());
     h.run_steps(3);
-    h.get_all_by_label("New Setup based on selected")
-        .last()
-        .unwrap()
+    open_more(&mut h);
+    h.get_by_label_contains("New Setup based on selected")
         .click();
     h.run_steps(3);
     h.get_by_label("Rotary Setup").click();

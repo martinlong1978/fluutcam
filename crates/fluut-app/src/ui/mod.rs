@@ -12,6 +12,7 @@ mod arrange;
 mod artwork;
 mod browser;
 mod crash;
+pub mod data_folder;
 mod draw;
 mod flat;
 mod guide;
@@ -58,7 +59,7 @@ use crate::vm::guide::GuideState;
 use crate::vm::inspector::tool_edit;
 use crate::vm::pick::PickMode;
 use crate::vm::playback::{Playback, StockColour};
-use crate::vm::ribbon::Stage;
+use crate::vm::ribbon::{Command, Stage};
 use crate::vm::status::StatusVm;
 use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use eframe::egui_wgpu;
@@ -99,6 +100,8 @@ pub struct UiState {
     pub inspector_focus: Option<&'static str>,
     pub show_about: bool,
     pub show_settings: bool,
+    /// **Open application data** (#228).
+    pub data_folder: data_folder::DataFolder,
     /// Inspector tab per toolpath type (by group index).
     pub inspector_tab: usize,
     /// Text being typed into number fields, by field path, until it is
@@ -229,6 +232,7 @@ impl Default for UiState {
             inspector_focus: None,
             show_about: false,
             show_settings: false,
+            data_folder: data_folder::DataFolder::default(),
             inspector_tab: 3,
             entries: BTreeMap::new(),
             entry_error: None,
@@ -677,7 +681,13 @@ impl FluutApp {
         history::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         shortcuts::show(ui.ctx(), &mut self.ui);
         self.updates.set_shortcuts(self.ui.keys.to_settings());
-        updates::settings(ui.ctx(), &mut self.ui, &mut self.updates);
+        let data = self.jobs.user_dir.clone();
+        if updates::settings(ui.ctx(), &mut self.ui, &mut self.updates, data.as_deref()) {
+            let vm = ribbon::vm_for(&self.jobs, &self.ui, &self.ui.selection);
+            let (jobs, state) = (&mut self.jobs, &mut self.ui);
+            ribbon::run(Command::OpenDataFolder, &vm, jobs, state, &mut self.dialogs);
+        }
+        self.ui.data_folder.show(ui.ctx());
         updates::prompt(ui.ctx(), &mut self.updates);
         crash::show(ui.ctx(), &mut self.ui);
         self.leave_artwork(ui.ctx(), esc_is_free);

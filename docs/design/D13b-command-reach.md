@@ -6,7 +6,7 @@ Users look for a function in different places: the ribbon, the right-click menu 
 
 - Every command that acts on a selected object is on that object's context menu, in the Browser and, where the object can be right-clicked there, in the viewport.
 - Every command is in the ribbon.
-- The inspector offers the commands that change the selected object.
+- The inspector offers the commands that change the selected object, in one menu, **⋯** ("More commands") at the right end of the line with its name. It is the object's context menu (#227).
 - All three call one shared command: the same label, enabled state, undo step and shortcut text.
 
 This page lists every command and where it can be reached. `Y` means reachable; a dash means not offered; gap, filled (§5) marks a place the rule says should offer it.
@@ -153,13 +153,13 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 - **One command list.** `Command` gained `Rename`, `MoveUp`, `MoveDown`, `Duplicate`, `ToggleEnabled` (its label turns into Enable), `Delete`, `EditMachine`, `UpdateLinked` and `AddToolpathMenu`. `Command::targets()` says which objects (`Target`: model, Setup, toolpath, face, background) it acts on.
 - **Ribbon.** A **Selected** group (Setup and Toolpaths stages), **Edit machine…** (Setup stage) and **Update linked model** (Model stage). F2 and Del are now keys of the commands (`Command::plain_key`), so their tooltips show them.
 - **Context menus.** `RibbonVm::context_menu(target, viewport)` builds the groups for the Browser (Setup, toolpath, Model and bodies) and the viewport (face, toolpath, background). Both call `ui::ribbon::context_menu`, which runs the entries through `ribbon::run_action`, the ribbon's own code. Right-click selects the row; in the viewport it picks the face or toolpath under the pointer. Add toolpath is a submenu of galleries.
-- **Inspector.** A row of buttons under the heading of a Setup, toolpath or face (`RibbonVm::inspector_commands`), a subset of the object's menu.
+- **Inspector.** **⋯** at the right end of the line with the name of every object opens the menu of `RibbonVm::context_menu(Target::of(selection), false)`, the same list, groups, shortcuts and greyed commands as the Browser's context menu (#227; before that, a row of buttons with a list of its own). **Confirm picks** stays a button under the messages while there is something to confirm, and **Add tool** under the picker of the tool on the **Tool** tab. Opened with a key, the menu takes the keyboard.
 - **Greyed out.** `RibbonVm::why_not` gives the reason, which ends the tooltip of the ribbon button, the menu entry and the inspector button.
 - **View navigation is exempt from the ribbon.** The roll glyphs under the view cube (always drawn), the cube and Home are navigation, not ribbon commands. Roll stays on the viewport menu and runs through `ribbon::run_view`. The test that every selection command is on its menu skips them when checking the ribbon.
-- **Edit machine… in the inspector (#80).** The machine's tool change style is a field of the Machines window. The Setup inspector shows the style of its machine (an info row, **Tool change**) and has **Edit machine…** in its row of buttons, so the setting is reached from the ribbon (Library: Machines, Setup stage: Edit machine…), the Setup's context menu and the inspector, all through `Command::EditMachine`.
+- **Edit machine… in the inspector (#80).** The machine's tool change style is a field of the Machines window. The Setup inspector shows the style of its machine (an info row, **Tool change**) and has **Edit machine…** in its menu, so the setting is reached from the ribbon (Library: Machines, Setup stage: Edit machine…), the Setup's context menu and the inspector, all through `Command::EditMachine`.
 - **Duplicate Setup (#72).** `Command::Duplicate` (`selection.duplicate`) acts on a Setup as well as a toolpath. `Session::duplicate_setup` adds a copy with new ids after the original, with the same `based_on`; Setups based on the original stay with it.
 - **Model tools (#61).** Bodies are selectable (`Selection::Body`, `Target::Body`): a Browser row with an eye, a context menu and an inspector. `Command::ToggleBody` (Hide body, or Show body for a hidden one), `IsolateBody` and `ShowAllBodies` act on the selected body or the body of the selected face; they are in the Model stage's **Body visibility** group, on the body's and the face's menus (Show all also on the Model's and the viewport background's), in the body's inspector, and the eye runs `ToggleBody` too. `Measure` and `SectionView` are view toggles in the **Inspect** group and on the viewport's menu of every object, like Machine axes; they act on no object, so no inspector offers them. All five change `UiState::display` (D13 `DisplayOptions`) only: no edit, no undo step.
-- **Tests.** `every_command_acting_on_a_selection_is_on_its_context_menu` (vm) checks every command against the menu of every target, that every menu entry is in the ribbon, and that the inspector's commands are on the menu.
+- **Tests.** `every_command_acting_on_a_selection_is_on_its_context_menu` (vm) checks every command against the menu of every target, that every menu entry is in the ribbon. `ui::tests::inspector_menu` compares the inspector's menu with the context menu for each kind of object.
 
 Left as follow-ups (features, not wiring): add a toolpath from a picked face; selectable edges; tools, posts and tool libraries as selectable objects; the model as a selectable object with an inspector; fixtures (no such object); Move up and down and Detach in the inspector.
 
@@ -181,4 +181,5 @@ Left as follow-ups (features, not wiring): add a toolpath from a picked face; se
   **Selected** group, on the menu of the toolpath and of its rows for the tools, in the inspector and in
   the palette, all through `Change::Tools`. For other types they are greyed out with the reason. Move,
   remove, choose and the four values of a tool are fields of the list in the inspector, not commands.
+- **Open application data (#228).** `Command::OpenDataFolder` (**Open application data**) acts on no object: the Library stage, the palette and the Settings window, beside the folder's path.
 - **Still open:** fixtures as objects (select, drag, a menu of their own), which waits for #56.
