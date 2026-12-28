@@ -260,6 +260,54 @@ fn a_rounded_tip_is_refused() {
     assert!(d.iter().any(|d| d.code == "param.chamfer_2d.tip_shape"));
 }
 
+/// The outline of a V tool with a flat end of radius `rt` that a corner of
+/// radius `b` joins to the cone: how wide it is at height `z`. The corner is a
+/// circle that touches the flat and the side of the cone.
+fn width_of(t: &Tool, z: f64) -> f64 {
+    let (rt, b) = (t.tip_radius(), t.corner_radius.unwrap());
+    let a = t.v_angle().unwrap();
+    let mid = [rt, b];
+    // The circle ends where its outward direction is square to the side.
+    let (sin, cos) = libm::sincos(a);
+    let end = [mid[0] + b * cos, mid[1] - b * sin];
+    if z >= end[1] {
+        return end[0] + (z - end[1]) * sin / cos;
+    }
+    mid[0] + (b * b - (b - z) * (b - z)).max(0.0).sqrt()
+}
+
+/// The flat tip in the message is measured here on the outline of the round
+/// one: it is the smallest one whose cone holds the whole tool. With less the
+/// walls would be cut too far.
+#[test]
+fn the_flat_tip_for_a_rounded_one_holds_the_tool() {
+    for angle in [20.0, 30.0, 60.0, 90.0, 120.0] {
+        for tip in [0.0, 0.2, 1.0] {
+            for b in [0.1, 0.5, 1.0] {
+                let what = format!("{angle}° tip {tip} corner {b}");
+                let more = format!("tip_diameter = {tip:?}\ncorner_radius = {b:?}");
+                let t = v(angle, &more);
+                let cx = ValidateCx {
+                    material: Some("MDF"),
+                    ..ValidateCx::new(Some(&t))
+                };
+                let d = found(&project("", ""), &cx);
+                let m = &d.iter().find(|d| d.code.ends_with("tip_shape"));
+                let m = &m.unwrap_or_else(|| panic!("{what}: {d:?}")).message;
+                let said = m.split("a flat tip of ").nth(1).unwrap();
+                let said: f64 = said.split(' ').next().unwrap().parse().unwrap();
+                let tan = libm::tan(t.v_angle().unwrap());
+                // How wide the end of a cone has to be to hold the tool.
+                let flat = (0..=20_000)
+                    .map(|i| 3.0 * f64::from(i) / 20_000.0)
+                    .map(|z| 2.0 * (width_of(&t, z) - z * tan))
+                    .fold(0.0, f64::max);
+                assert!((said - flat).abs() < 6e-4, "{what}: {said}, not {flat}");
+            }
+        }
+    }
+}
+
 /// Which depth the curves need is known only when they are read, so one of
 /// the two is enough here.
 #[test]

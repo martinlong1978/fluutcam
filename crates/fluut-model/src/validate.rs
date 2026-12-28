@@ -1064,7 +1064,10 @@ impl V<'_, '_> {
         // the cone with this flat at every depth, and would cut the walls.
         if let Some(b) = self.tool.corner_radius.filter(|b| *b > 0.0) {
             let (sin, cos) = libm::sincos(a);
-            let flat = 2.0 * b * (1.0 - sin) / cos;
+            // The corner touches the cone at the width rt + b · cos α and the
+            // height b · (1 − sin α). From there the side goes down to this
+            // width at the end of the tool.
+            let flat = 2.0 * (rt + b * (1.0 - sin) / cos);
             self.e(
                 &format!("param.{}.tip_shape", self.ty()),
                 "tool",
