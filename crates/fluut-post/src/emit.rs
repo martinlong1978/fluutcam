@@ -35,7 +35,7 @@ use fluut_geom::{Aabb3, Point3};
 use fluut_model::machine::ToolChangeStyle;
 use fluut_path::{
     AxisPos, CompSide, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, Segment,
-    linearize, turned_length,
+    ToolpathResult, linearize, turned_length,
 };
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -170,9 +170,16 @@ fn no_number(job: &PostJob) -> Option<EmitError> {
     })
 }
 
-/// Whether `t` moves the tool: one of markers only has no tool of its own.
+/// Whether a toolpath with this result moves the tool. One that does not, of
+/// markers only or with nothing left to cut, has no tool in the program: the
+/// post writes no tool change for it, and the tool before it stays in the
+/// spindle. Whoever asks which tool that is asks here too (#224).
+pub fn moves_tool(result: &ToolpathResult) -> bool {
+    result.segments().any(|g| g.start().is_some())
+}
+
 fn moves(t: &ToolpathJob) -> bool {
-    t.result.segments().any(|g| g.start().is_some())
+    moves_tool(&t.result)
 }
 
 /// The most lines listed for one reason; the rest are counted.

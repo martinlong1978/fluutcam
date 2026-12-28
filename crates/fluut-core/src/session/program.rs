@@ -24,10 +24,11 @@
 use super::table::is_stop;
 use super::{JobReport, Session};
 use crate::frame::{Mount, SetupFrame};
+use crate::graph::NodeId;
 use crate::sim::{SimResult, SimSettings};
 use fluut_geom::Point3;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::{Setup, SetupKind, StockSpec, Toolpath};
+use fluut_model::project::{Project, Setup, SetupKind, StockSpec, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
 use fluut_model::{Diagnostic, Severity};
@@ -136,9 +137,24 @@ struct ZeroUse<'a> {
 /// point of a model file holds rounding errors.
 const ONE_ZERO: f64 = 0.01;
 
-/// A toolpath that moves a tool, when it is in the program.
-fn moves(t: &&Toolpath) -> bool {
+/// A toolpath that may move a tool: it is enabled, and of a type that cuts.
+/// Whether it does is in its result ([`Session::in_program`]).
+fn may_move(t: &Toolpath) -> bool {
     t.is_enabled() && t.kind() != ToolpathTypeId::ManualNc
+}
+
+/// The toolpath whose tool is in the spindle when Setup `si` of `project`
+/// starts, with the index of its Setup: the last one before it that the
+/// program moves. A Setup that cuts nothing leaves the tool of the one before.
+pub(super) fn last_before<'a>(
+    project: &'a Project,
+    si: usize,
+    in_program: &dyn Fn(&Toolpath) -> bool,
+) -> Option<(usize, &'a Toolpath)> {
+    let setups = project.setups[..si].iter().enumerate().rev();
+    setups
+        .flat_map(|(i, s)| s.toolpaths.iter().rev().map(move |t| (i, t)))
+        .find(|(_, t)| in_program(t))
 }
 
 /// Whether two definitions are one tool: the same but for the cutting data.
@@ -156,13 +172,27 @@ fn tool_name(t: &Tool) -> &str {
 }
 
 impl Session {
+    /// Which toolpaths move a tool in a program, as the post takes them: one
+    /// with nothing left to cut is not in it, nor is its tool (#224). One that
+    /// is not calculated yet counts, since nothing says that it cuts nothing.
+    pub(super) fn in_program(&self) -> impl Fn(&Toolpath) -> bool + '_ {
+        let graph = self.graph();
+        move |t| {
+            may_move(t) && {
+                let hash = graph.hash(&NodeId::Result(t.id.clone()));
+                let result = hash.and_then(|h| self.result_for(h));
+                result.is_none_or(|r| fluut_post::moves_tool(&r))
+            }
+        }
+    }
+
     /// The Setups that move the tool, in the order of the program, each with
     /// the state of its simulation.
     pub fn simulation_checks(&self, settings: &SimSettings) -> Vec<SetupCheck> {
         let divided = self.divided();
         let setups = divided.project().setups.iter();
         setups
-            .filter(|s| s.toolpaths.iter().any(|t| moves(&t)))
+            .filter(|s| s.toolpaths.iter().any(may_move))
             .map(|s| {
                 let of = |severity| {
                     move |r: &SimResult| {
@@ -197,15 +227,17 @@ impl Session {
             .map(|s| &**s)
             .filter(|s| chosen(&s.id))
             .collect();
-        let mut notes = self.missing_numbers(&setups);
-        notes.extend(self.shared_numbers(&setups));
-        notes.extend(self.turned_parts(&setups));
-        notes.extend(self.new_zeros(&setups).0);
+        let moves = self.in_program();
+        let mut notes = self.missing_numbers(&setups, &moves);
+        notes.extend(self.shared_numbers(&setups, &moves));
+        notes.extend(self.turned_parts(&setups, &moves));
+        notes.extend(self.new_zeros(&setups, &moves).0);
         notes
     }
 
     /// The findings that would stop a program of every Setup, as warnings on
-    /// their toolpaths. Quick: it needs no results.
+    /// their toolpaths. Quick: it calculates nothing, and takes the results
+    /// that are there.
     pub fn program_warnings(&self) -> Vec<Diagnostic> {
         let notes = self.program_notes(&|_| true);
         notes.iter().flat_map(ProgramNote::warnings).collect()
@@ -234,7 +266,11 @@ impl Session {
     /// not count: the controller may be set to pass it. Nor does another
     /// work offset, since FluutCAM cannot see whether a second part lies
     /// ready there.
-    fn turned_parts(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    fn turned_parts(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> Vec<ProgramNote> {
         let resolved = resolve_all(&self.project);
         let mount = |id: &str| {
             let r = resolved.iter().flatten().find(|r| r.id == id);
@@ -245,7 +281,7 @@ impl Session {
         let mut stopped = false;
         for s in setups {
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
-                if !moves(&t) {
+                if !moves(t) {
                     stopped |= is_stop(t);
                     continue;
                 }
@@ -280,7 +316,11 @@ impl Session {
     /// The Setups, by id, whose work zero must be set again in an offset that
     /// an earlier Setup used, and a finding for each of them that has no stop
     /// for it (#194).
-    fn new_zeros(&self, setups: &[&Setup]) -> (Vec<ProgramNote>, BTreeSet<String>) {
+    fn new_zeros(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> (Vec<ProgramNote>, BTreeSet<String>) {
         let resolved = resolve_all(&self.project);
         let mut out = Vec::new();
         let mut again = BTreeSet::new();
@@ -291,7 +331,7 @@ impl Session {
             };
             let mut first = true;
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
-                if !moves(&t) {
+                if !moves(t) {
                     if is_stop(t) {
                         uses.values_mut().for_each(|u| u.stopped = true);
                     }
@@ -339,7 +379,7 @@ impl Session {
         let divided = self.divided();
         let setups = divided.project().setups.iter().map(|s| &**s);
         let setups: Vec<&Setup> = setups.filter(|s| chosen(&s.id)).collect();
-        self.new_zeros(&setups).1
+        self.new_zeros(&setups, &self.in_program()).1
     }
 
     /// Whether the work zero of `to` is at another place on the machine than
@@ -385,9 +425,17 @@ impl Session {
 
     /// The toolpaths of each tool that has no number: every one of them, so
     /// that each shows the finding.
-    fn missing_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    fn missing_numbers(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> Vec<ProgramNote> {
         let mut out: Vec<(&Tool, ProgramNote)> = Vec::new();
-        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+        for t in setups
+            .iter()
+            .flat_map(|s| s.toolpaths.iter())
+            .filter(|t| moves(t))
+        {
             let Some(tool) = self.tools.get(t.tool_ref()).filter(|t| t.number == 0) else {
                 continue;
             };
@@ -412,9 +460,17 @@ impl Session {
 
     /// For each number that different tools have, the first toolpath of each
     /// of those tools.
-    fn shared_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    fn shared_numbers(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> Vec<ProgramNote> {
         let mut by_number: BTreeMap<u32, Vec<(&Tool, &Toolpath)>> = BTreeMap::new();
-        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+        for t in setups
+            .iter()
+            .flat_map(|s| s.toolpaths.iter())
+            .filter(|t| moves(t))
+        {
             let Some(tool) = self.tools.get(t.tool_ref()) else {
                 continue;
             };

@@ -24,7 +24,7 @@ pub mod text;
 
 pub use capability::{Capability, Fallback, PostWarning, Reason, WarningItem, WarningKind};
 pub use emit::{
-    DialectError, DialectGroup, DialectLine, EmitError, LineMapEntry, PostOutput, post,
+    DialectError, DialectGroup, DialectLine, EmitError, LineMapEntry, PostOutput, moves_tool, post,
 };
 pub use job::{
     Approach, Coolant, Feeds, MachineInfo, PostJob, Provenance, RotaryLetter, RotaryOut, SetupJob,

@@ -1609,3 +1609,22 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. Post the second.
 - **Expected:** Step 1: `T1 M6` for the end mill, then `T4 M6` for the V tool. The lowest Z of both is the same: 2 mm below the top of the drawing. Step 2: there is only `T4 M6`. The end mill is not in the program.
 - [ ] Pass
+
+### UAT-PST-135 The turn after a toolpath that cuts nothing
+
+- **Preconditions:** A copy of `flipside` in a work folder. In `tools/shop.toml`, give the tool `overall_length = 100`, and add a copy of it with the id `rest-6`, the number 2 and `overall_length = 20`. In the window, give "Top" a last toolpath that finds nothing left to cut: duplicate "Top pocket", move the copy to the end of "Top", set its tool to `shop#rest-6` and **Rest from** `previous`. In the machine, set the centre of the rotary axis to Z -100 and the Z travel to -1000 to 0.
+- **Steps:**
+  1. Calculate all and look at the copy.
+  2. Post the project.
+  3. Give the two tools each other's length and post again.
+- **Expected:** Step 1: the copy has no moves. Step 2: no program is written: `setup.clearance.index_travel` for "Bottom" names the tool `flat-6` with the gauge length 100, the tool of the last toolpath that cuts. Step 3: the program is written. It has `T1` only, and no error about the turn.
+- [ ] Pass
+
+### UAT-PST-136 A toolpath that cuts nothing brings no tool
+
+- **Preconditions:** The project of UAT-PST-135 after step 3.
+- **Steps:**
+  1. Change the number of `rest-6` to 1 and post the project.
+  2. Change the lengths back (`flat-6` 100, `rest-6` 20) and post again.
+- **Expected:** Step 1: the program is written, with no `cam.tool.number_shared`: the tool of the toolpath with no moves is not in it. Step 2: no program is written, with `setup.clearance.index_travel` for "Bottom" and the tool `flat-6`.
+- [ ] Pass

@@ -427,7 +427,8 @@ stock, the bodies and the fixtures that turn with A (§3.9.8; fixture bodies imp
 model are bodies), plus the clearance offset (the plane's `offset`, else 10 mm), the larger of
 the Setup's and the previous Setup's (05 §5.6, D08 §7). The user sets no radius. The machine's
 `travel.z` limits the spindle gauge line (02 §2.3), so with the tool in the spindle (the tool
-of the last toolpath before the Setup) the gauge line is at the turn clearance + the tool's
+of the last toolpath before the Setup that moves; one with nothing left to cut is not in the
+program) the gauge line is at the turn clearance + the tool's
 gauge length; above `travel.z[1] − centre.z` of the rotary axis it is an error,
 `setup.clearance.index_travel`, which gives the tip's Z and the gauge line's. Where the machine
 does not give `centre.z` (02 §2.3), nothing is said about the travel here. A tool with no
