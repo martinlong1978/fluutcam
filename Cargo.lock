@@ -1600,6 +1600,7 @@ dependencies = [
  "blake2",
  "crc32fast",
  "flate2",
+ "fluut-art",
  "fluut-cam",
  "fluut-geom",
  "fluut-io-2d",

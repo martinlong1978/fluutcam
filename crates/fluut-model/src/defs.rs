@@ -389,11 +389,15 @@ impl Resolved {
         if self.changed.is_empty() {
             return msg.to_owned();
         }
-        let words = msg.split(|c: char| !(c.is_alphanumeric() || "._-".contains(c)));
-        for w in words
+        // The TOML reader writes more than one line.
+        let msg = &*msg.split_whitespace().collect::<Vec<_>>().join(" ");
+        // A key is a path with a dot, or stands in backticks.
+        let quoted = msg.split('`').skip(1).step_by(2);
+        let dotted = msg.split(|c: char| !(c.is_alphanumeric() || "._-".contains(c)));
+        let dotted = dotted
             .map(|w| w.trim_matches('.'))
-            .filter(|w| w.contains('.'))
-        {
+            .filter(|w| w.contains('.'));
+        for w in quoted.chain(dotted) {
             let key = |(k, _): &(&String, &LayerId)| {
                 let below =
                     |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('.'));

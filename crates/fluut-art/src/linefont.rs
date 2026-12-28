@@ -28,8 +28,11 @@ use crate::MAX_LETTER_POINTS;
 use crate::path::{Contour, bounds, parse_path};
 use std::collections::BTreeMap;
 
-/// The single-line font that FluutCAM brings.
-pub(crate) const BUILTIN: &str = include_str!("../fonts/fluutcam-line.linefont");
+/// The id and the text of the single-line font that FluutCAM brings.
+pub const BUILTIN_FONT: (&str, &str) = (
+    "fluut/fluutcam-line",
+    include_str!("../fonts/fluutcam-line.linefont"),
+);
 
 /// The smallest capital height, x-height and line distance.
 const MIN_UNITS: f64 = 1e-3;
