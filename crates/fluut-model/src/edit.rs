@@ -8,8 +8,10 @@
 //! stores edits without serde on the model types.
 
 mod artwork;
+mod inlay;
 
 pub use artwork::ArtworkEdit;
+pub use inlay::{InlayEdit, half_field_text, inlay_field_text};
 
 use crate::library::check_tool_ref;
 use crate::params::ToolpathTypeId;
@@ -17,8 +19,8 @@ use crate::params::value::quote;
 use crate::picks::{PickKey, PickMove, PickPrint, picks};
 use crate::project::{
     AxisPick, Cx, DisplayUnit, GeometrySource, Orientation, Placed, Project, SETUP_KEYS, Setup,
-    StockSpec, TOOLPATH_KEYS, Toolpath, check_ids, placed_value, read, setup_value, write_setup,
-    write_source, write_toolpath, wrong_in_sheet,
+    StockSpec, TOOLPATH_KEYS, Toolpath, check_ids, check_rows, parse, placed_value, setup_value,
+    write_setup, write_source, write_toolpath, wrong_in_sheet,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -105,6 +107,7 @@ pub enum Edit {
     /// `None` for the machine's own.
     SetPost(Option<String>),
     Artwork(ArtworkEdit),
+    Inlay(InlayEdit),
 }
 
 impl Edit {
@@ -185,6 +188,7 @@ impl Edit {
             Edit::SetPrints(_) => "Confirm picks".into(),
             Edit::Group { label, .. } => label.clone(),
             Edit::Artwork(a) => a.label(),
+            Edit::Inlay(i) => i.label(),
         }
     }
 
@@ -194,6 +198,7 @@ impl Edit {
             Edit::SetSetupField { setup, key, .. } => Some((setup.clone(), key)),
             Edit::SetToolpathField { toolpath, key, .. } => Some((toolpath.clone(), key)),
             Edit::Artwork(a) => a.coalesce_key(),
+            Edit::Inlay(i) => i.coalesce_key(),
             // A pick with its fingerprint is still the edit of one field.
             Edit::Group { edits, .. } => match &edits[..] {
                 [e, Edit::SetPrints(_)] => e.coalesce_key(),
@@ -231,6 +236,7 @@ pub fn apply(p: &Project, edit: &Edit) -> R<(Project, Changed)> {
         }
     }
     check_ids(&q).map_err(|x| EditError(x.0))?;
+    check_rows(&q).map_err(|x| EditError(x.0))?;
     if chain_errors(&q) > chain_errors(p) {
         return e("the edit breaks a `based_on` chain: a parent must exist and come earlier");
     }
@@ -270,7 +276,7 @@ const HEADER: &str = "format = \"fluut.project/1\"\nmachine = \"fragment@1\"\n";
 /// Reads a fragment through the project reader. Unknown keys are errors
 /// in an edit.
 fn fragment(text: &str) -> R<Project> {
-    let l = read(&format!("{HEADER}{text}")).map_err(|x| EditError(x.0))?;
+    let l = parse(&format!("{HEADER}{text}")).map_err(|x| EditError(x.0))?;
     if let Some(w) = l.warnings.first() {
         return e(w.clone());
     }
@@ -339,7 +345,11 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
         }
         Edit::AddGeometry { at, text } => {
             let mut f = fragment(text)?;
-            if f.geometry.len() != 1 || !f.setups.is_empty() || !f.artwork.is_empty() {
+            if f.geometry.len() != 1
+                || !f.setups.is_empty()
+                || !f.artwork.is_empty()
+                || !f.inlays.is_empty()
+            {
                 return e("expected one [[geometry]] table");
             }
             let g = f.geometry.remove(0);
@@ -370,7 +380,11 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
         }
         Edit::AddSetup { at, text } => {
             let mut f = fragment(text)?;
-            if f.setups.len() != 1 || !f.geometry.is_empty() || !f.artwork.is_empty() {
+            if f.setups.len() != 1
+                || !f.geometry.is_empty()
+                || !f.artwork.is_empty()
+                || !f.inlays.is_empty()
+            {
                 return e("expected one [[setup]] table");
             }
             let s = f.setups.remove(0);
@@ -410,6 +424,7 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
             let s = p.setups.remove(i);
             ch.insert(id.clone());
             ch.extend(s.toolpaths.iter().map(|t| t.id.clone()));
+            inlay::off_setup(p, id, ch);
         }
         Edit::AddToolpath { setup, at, text } => {
             let f = fragment(&format!("[[setup]]\nid = {}\n{text}", quote(setup)))?;
@@ -456,6 +471,8 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
         Edit::MoveToolpath { id, setup, to } => {
             let from = setup_of(p, id)?;
             let dest = setup_at(p, setup)?;
+            // The halves of inlays stay where they are.
+            let rows = inlay::rows_with_halves(p, &p.setups[from].id);
             let s = Arc::make_mut(&mut p.setups[from]);
             let i = s.toolpaths.iter().position(|t| t.id == *id).unwrap_or(0);
             let t = s.toolpaths.remove(i);
@@ -464,13 +481,16 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
                 Some(*to),
                 t,
             )?;
+            inlay::without(p, rows, id);
             ch.insert(id.clone());
         }
         Edit::RemoveToolpath(id) => {
             let si = setup_of(p, id)?;
+            let rows = inlay::rows_with_halves(p, &p.setups[si].id);
             Arc::make_mut(&mut p.setups[si])
                 .toolpaths
                 .retain(|t| t.id != *id);
+            inlay::without(p, rows, id);
             ch.insert(id.clone());
         }
         Edit::DuplicateAs {
@@ -509,6 +529,7 @@ fn apply_in(p: &mut Project, edit: &Edit, ch: &mut Changed) -> R<()> {
             }
         }
         Edit::Artwork(a) => artwork::apply(p, a, ch)?,
+        Edit::Inlay(i) => inlay::apply(p, i, ch)?,
         Edit::Group { edits, .. } => {
             for x in edits {
                 apply_in(p, x, ch)?;

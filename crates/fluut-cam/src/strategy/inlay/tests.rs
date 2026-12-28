@@ -349,7 +349,11 @@ fn compare(case: u64) -> Found {
         0 => letter(d.pick(3), d.of(&[0.4, 0.7, 1.0])),
         _ => random_shape(&mut d),
     };
-    let tip = if case % 3 == 0 { 0.0 } else { d.at(0.05, 0.6) };
+    let tip = if case.is_multiple_of(3) {
+        0.0
+    } else {
+        d.at(0.05, 0.6)
+    };
     let half = d.of(&[10.0, 15.0, 30.0, 45.0, 60.0]);
     let deep = d.at(0.8, 5.0);
     let f = fit(half, tip, deep, d.at(0.0, 0.4) * deep);

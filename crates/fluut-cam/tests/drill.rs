@@ -283,6 +283,7 @@ fn a_hole_that_the_holder_or_the_shank_does_not_allow_is_left_out() {
             post: None,
             in_process: None,
             flat_of: None,
+            inlay: None,
             rotary: None,
             monitor: None,
         };

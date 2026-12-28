@@ -2168,6 +2168,7 @@ impl Session {
                     post,
                     in_process,
                     flat_of: divided.part(&t.id).and_then(|p| p.flat_of(&self.tools)),
+                    inlay: None,
                     rotary: fr.rotary_info().map(|i| RotaryInfo {
                         machine_axis: rotary_axis(&machine),
                         ..i

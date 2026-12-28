@@ -7,6 +7,7 @@
 //! at `max_depth`, and clears what no tool before it did. Lines are followed
 //! at one depth. What the curves mean is in [`super::vcarve`].
 
+use super::inlay::Step;
 use super::vcarve::{
     Carving, Walls, carving, flat_left, floor_left, floor_passes, start_not_cleared,
 };
@@ -16,7 +17,7 @@ use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::medial::{Edge, MedialAxis, medial_axis_monitored, overcut};
-use crate::region::{Region2, Seg2};
+use crate::region::{Loop2, Region2, Seg2};
 use crate::toolpath::{CamError, Generated, Near, Role, StrategyInput, ToolpathType, tag};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
@@ -43,8 +44,7 @@ impl Engrave {
 
 /// The walls and the floor of the shapes, after validation.
 fn walls(input: &StrategyInput) -> Result<Walls, CamError> {
-    Walls::of(input.toolpath, input.tool)
-        .ok_or_else(|| CamError::Unavailable("engrave needs a V tool".into()))
+    Walls::of_input(input).ok_or_else(|| CamError::Unavailable("engrave needs a V tool".into()))
 }
 
 impl ToolpathType for Engrave {
@@ -69,6 +69,9 @@ impl ToolpathType for Engrave {
         let Some(e) = s.prep.params.engrave().cloned() else {
             return Err(CamError::Unavailable("not an engrave toolpath".into()));
         };
+        // The ridge pass of an inlay cuts what is too high along the middle
+        // of the shape: right to the end of each corner, and past the edge.
+        let ridge = (input.inlay).filter(|i| i.step == Step::Ridge);
         let mut diags = s.prep.warnings.clone();
         diags.extend(start_not_cleared(input, &s, &w, e.line_depth));
         let fail = |m: String| {
@@ -86,15 +89,28 @@ impl ToolpathType for Engrave {
             let axis =
                 medial_axis_monitored(region, input.monitor).map_err(|e| fail(e.to_string()))?;
             input.check();
-            let mut paths = paths_of(&carve_runs(&axis, &w, e.corner_sharpening, s.tol));
+            let ends = match (ridge, e.corner_sharpening) {
+                (Some(_), _) => Ends::Whole,
+                (None, true) => Ends::Trimmed,
+                (None, false) => Ends::Blunt,
+            };
+            let mut paths = paths_of(&carve_runs(&axis, &w, ends, s.tol));
             for p in &mut paths {
                 split_at_tip(p, w.tip);
             }
             input.check();
-            if let Some(m) = too_deep(region, &paths, s.tol + 2.0 * axis.detail) {
+            if ridge.is_none()
+                && let Some(m) = too_deep(region, &paths, s.tol + 2.0 * axis.detail)
+            {
                 return Err(fail(m));
             }
             input.check();
+            if let Some(i) = ridge {
+                let cut = |pts: Vec<_>| Item::open(&pts, |rho| i.fit.ridge(rho));
+                let items = paths.into_iter().map(cut).collect();
+                plans.push((*top, order(items, input.near()), Vec::new()));
+                continue;
+            }
             let floor = w.floor(region);
             let mut first: Vec<Item> = Vec::new();
             let bottom = top - w.limit;
@@ -121,7 +137,12 @@ impl ToolpathType for Engrave {
                 .into_iter()
                 .map(|pts| Item::open(&pts, |rho| w.depth(rho)))
                 .collect();
-            items.extend(floor.loops.iter().map(|l| Item::Ring {
+            // Along the border of a plug there is no wall to cut.
+            let wall = |l: &&Loop2| match (&input.inlay, &s.artwork) {
+                (Some(i), Some(a)) if i.cleared => !i.is_border(a, l.verts[0].p),
+                _ => true,
+            };
+            items.extend(floor.loops.iter().filter(wall).map(|l| Item::Ring {
                 path: Path2::from_loop(l),
                 depth: w.limit,
                 area: None,
@@ -256,6 +277,17 @@ enum End {
     Free,
 }
 
+/// How far the tool goes into the corners.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+enum Ends {
+    /// As far as it cuts something.
+    Trimmed,
+    /// Not into the corners round a flat area.
+    Blunt,
+    /// To the very end.
+    Whole,
+}
+
 /// A piece of the axis to cut: points with their clearance radius.
 #[derive(Clone, Debug)]
 struct Run {
@@ -275,7 +307,7 @@ struct Sample {
 /// The parts of the axis the V tool follows: chains between branch nodes,
 /// sampled, with insignificant corner ends pruned, flat areas cut out and
 /// the ends shallower than the tip trimmed.
-fn carve_runs(axis: &MedialAxis, w: &Walls, sharpen: bool, tol: f64) -> Vec<Run> {
+fn carve_runs(axis: &MedialAxis, w: &Walls, how: Ends, tol: f64) -> Vec<Run> {
     let rmax = w.on_floor();
     let z_scale = 1.0 / w.tan;
     let mut out = Vec::new();
@@ -298,7 +330,7 @@ fn carve_runs(axis: &MedialAxis, w: &Walls, sharpen: bool, tol: f64) -> Vec<Run>
         if pts.len() < 2 {
             continue;
         }
-        let corner = |end: End| end == End::Corner;
+        let corner = |end: End| end == End::Corner && how != Ends::Whole;
         // Prune corner ends whose cut alone removes less than the
         // tolerance.
         let gap_ok = |q: &Sample| -> bool {
@@ -344,10 +376,15 @@ fn carve_runs(axis: &MedialAxis, w: &Walls, sharpen: bool, tol: f64) -> Vec<Run>
             }
         }
         for mut run in split_flat(&pts, ends, rmax) {
-            if !sharpen && run.ends.contains(&End::Flat) && run.ends.contains(&End::Corner) {
+            if how == Ends::Blunt
+                && run.ends.contains(&End::Flat)
+                && run.ends.contains(&End::Corner)
+            {
                 continue;
             }
-            trim_tip(&mut run, w.tip);
+            if how != Ends::Whole {
+                trim_tip(&mut run, w.tip);
+            }
             if run.pts.len() >= 2 {
                 out.push(run);
             }

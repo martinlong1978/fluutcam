@@ -377,6 +377,7 @@ fn run(
         post: None,
         in_process: None,
         flat_of: None,
+        inlay: None,
         rotary: None,
         monitor: None,
     };

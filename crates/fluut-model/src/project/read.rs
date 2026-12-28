@@ -78,6 +78,14 @@ const MIGRATIONS: &[fn(&mut Table)] = &[];
 
 /// Parses a project file.
 pub fn read(src: &str) -> R<Loaded> {
+    let l = parse(src)?;
+    super::inlay::check_rows(&l.project)?;
+    Ok(l)
+}
+
+/// [`read`] for a part of a file: an inlay may be on a Setup that the part
+/// does not have.
+pub(crate) fn parse(src: &str) -> R<Loaded> {
     let mut t: Table =
         toml::from_str(src).map_err(|e| LoadError(format!("not valid TOML: {e}")))?;
     let mut w = Vec::new();
@@ -97,6 +105,7 @@ pub fn read(src: &str) -> R<Loaded> {
             "tool_libraries",
             "geometry",
             "artwork",
+            "inlay",
             "setup",
             "pick",
             "view",
@@ -130,6 +139,12 @@ pub fn read(src: &str) -> R<Loaded> {
         .enumerate()
         .map(|(i, a)| cx.at(&format!("artwork[{i}]")).artwork(a))
         .collect::<R<_>>()?;
+    let inlays = cx
+        .tables(&t, "inlay")?
+        .iter()
+        .enumerate()
+        .map(|(i, a)| cx.at(&format!("inlay[{i}]")).inlay(a))
+        .collect::<R<_>>()?;
     let setups = cx
         .tables(&t, "setup")?
         .iter()
@@ -151,6 +166,7 @@ pub fn read(src: &str) -> R<Loaded> {
         tool_libraries,
         geometry,
         artwork,
+        inlays,
         setups,
         prints: Arc::new(prints),
         views,
@@ -353,7 +369,7 @@ impl<'a> Cx<'a> {
         }
     }
 
-    fn table_of<'t>(&self, k: &str, v: &'t Value) -> R<&'t Table> {
+    pub(super) fn table_of<'t>(&self, k: &str, v: &'t Value) -> R<&'t Table> {
         match v {
             Value::Table(x) => Ok(x),
             _ => self.bad(k, "a table", v),

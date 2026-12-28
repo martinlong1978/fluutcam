@@ -10,6 +10,7 @@
 //! byte.
 
 mod artwork;
+mod inlay;
 mod read;
 mod write;
 
@@ -17,11 +18,15 @@ mod write;
 mod tests;
 
 pub use artwork::{Artwork, ArtworkKind, Placed};
+pub use inlay::{Half, HalfSpec, Inlay, Row, half_id, half_of, rows};
 pub use read::{LoadError, Loaded, read};
 pub use write::write;
 
 pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, placed_value, write_artwork, write_placed};
-pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, wrong_in_sheet};
+pub(crate) use inlay::{
+    HALF_KEYS, INLAY_KEYS, check_rows, half_value, inlay_value, row_ids, set_rows, write_inlay,
+};
+pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, parse, wrong_in_sheet};
 pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,
 };
@@ -37,7 +42,7 @@ use std::sync::Arc;
 /// libraries (D06 §7.2.1), or `fluut.project/1.2` when it has a linked
 /// model or named picks (spec 02 §2.1), or `fluut.project/1.4` when it has
 /// fingerprints of picks (#178), or `fluut.project/1.5` when it has a Sheet
-/// (#136) or artwork (#137); the reader accepts minors up to
+/// (#136), artwork (#137) or an inlay (#147); the reader accepts minors up to
 /// [`PROJECT_MINOR`] and runs the migrations of older minors.
 pub const PROJECT_FORMAT: &str = "fluut.project";
 pub const PROJECT_MAJOR: u32 = 1;
@@ -61,6 +66,8 @@ pub struct Project {
     pub geometry: Vec<GeometrySource>,
     /// What Sheets place and their toolpaths pick (D19 §3.3).
     pub artwork: Vec<Artwork>,
+    /// Inlays, whose halves are on Sheets (D19 §3.9).
+    pub inlays: Vec<Inlay>,
     /// In machining order.
     pub setups: Vec<Arc<Setup>>,
     /// What each pick looked like when it was made (#178). A pick without an
@@ -81,6 +88,7 @@ impl Project {
             tool_libraries: Vec::new(),
             geometry: Vec::new(),
             artwork: Vec::new(),
+            inlays: Vec::new(),
             setups: Vec::new(),
             prints: Arc::default(),
             views: Vec::new(),
@@ -128,12 +136,17 @@ impl Project {
         self.artwork.iter().find(|a| a.id == id)
     }
 
-    /// Every id in the document: sources, artwork, Setups, toolpaths.
+    pub fn inlay(&self, id: &str) -> Option<&Inlay> {
+        self.inlays.iter().find(|i| i.id == id)
+    }
+
+    /// Every id in the document: sources, artwork, inlays, Setups, toolpaths.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.geometry
             .iter()
             .map(|g| g.id.as_str())
             .chain(self.artwork.iter().map(|a| a.id.as_str()))
+            .chain(self.inlays.iter().map(|i| i.id.as_str()))
             .chain(self.setups.iter().map(|s| s.id.as_str()))
             .chain(
                 self.setups

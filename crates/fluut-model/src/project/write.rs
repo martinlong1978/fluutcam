@@ -47,7 +47,7 @@ fn num3(n: &[Num; 3]) -> String {
 }
 
 /// `{ a = x, b = y }` from the parts that are present.
-fn inline(parts: &[(&str, Option<String>)]) -> String {
+pub(super) fn inline(parts: &[(&str, Option<String>)]) -> String {
     let p: Vec<String> = parts
         .iter()
         .filter_map(|(k, v)| v.as_ref().map(|v| format!("{k} = {v}")))
@@ -274,7 +274,7 @@ fn uses_minor_2(p: &Project) -> bool {
             .any(|t| t.params.has_pick_names())
 }
 
-/// Artwork, a Sheet, or a key that only a Sheet has (D19 §3.1, minor 5).
+/// Artwork, an inlay, a Sheet, or a key that only a Sheet has (D19 §3.1, minor 5).
 fn uses_minor_5(p: &Project) -> bool {
     let sheet = p.setups.iter().any(|s| {
         s.kind == Some(SetupKind::Sheet)
@@ -283,7 +283,7 @@ fn uses_minor_5(p: &Project) -> bool {
             || s.cut_through.is_some()
             || matches!(s.zero, Some(ZeroSpec::Sheet { .. }))
     });
-    sheet || !p.artwork.is_empty()
+    sheet || !p.artwork.is_empty() || !p.inlays.is_empty()
 }
 
 /// The project file text.
@@ -322,6 +322,9 @@ pub fn write(p: &Project) -> String {
     }
     for a in &p.artwork {
         write_artwork(&mut out, a);
+    }
+    for i in &p.inlays {
+        write_inlay(&mut out, i);
     }
     for s in &p.setups {
         setup(&mut out, s);

@@ -464,6 +464,7 @@ fn cleared(
     let (toolpath, tool) = of;
     let input = StrategyInput {
         flat_of: Some(FlatOf { toolpath, tool }),
+        inlay: None,
         ..input_of(g, t, mill, stock(), before)
     };
     calculate(&input).map_err(|e| e.diagnostics())

@@ -39,7 +39,7 @@ pub use drill::Drill;
 pub use engrave::Engrave;
 pub use face::Face;
 pub use horizontal::Horizontal;
-pub use inlay::Fit;
+pub use inlay::{Fit, InlayCut, Narrow, Step, narrow};
 pub use manual_nc::{ManualNc, manual_nc};
 pub use optimised_load_2d::OptimisedLoad2d;
 pub use optimised_load_3d::OptimisedLoad3d;

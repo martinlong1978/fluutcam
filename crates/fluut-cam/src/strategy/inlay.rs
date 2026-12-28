@@ -36,8 +36,11 @@
 //!    changes by no more than the distance. The pocket is at most ρ(q)/t deep
 //!    there. So no gap is deeper than 2·Rt/t.
 
+use super::pocket_2d::inside;
 use super::vcarve::Walls;
-use crate::region::Region2;
+use crate::drive::areas;
+use crate::region::{Inside, Region2, Seg2};
+use fluut_geom::Point2;
 
 /// The numbers of an inlay that its shape does not depend on, mm.
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -66,7 +69,6 @@ impl Fit {
     }
 
     /// The carving of S that makes the pocket.
-    #[expect(dead_code, reason = "the toolpaths follow")]
     pub(crate) fn pocket(&self) -> Walls {
         Walls {
             tan: self.tan,
@@ -77,13 +79,22 @@ impl Fit {
     }
 
     /// The carving of what is round S that makes the plug, from its face.
-    #[expect(dead_code, reason = "the toolpaths follow")]
     pub(crate) fn plug(&self) -> Walls {
         Walls {
             tan: self.tan,
             tip: self.tip,
             edge: self.face(),
             limit: self.plug_depth(),
+        }
+    }
+
+    /// The ridge pass as a carving of S that is cut upside down: its depth
+    /// below the face of the pocket is what the tip stays above the lowest
+    /// point of the pass.
+    pub(crate) fn pocket_to_face(&self) -> Walls {
+        Walls {
+            limit: self.face(),
+            ..self.pocket()
         }
     }
 
@@ -123,6 +134,124 @@ impl Fit {
     pub fn plug_at(&self, shape: &Region2, h: f64) -> Region2 {
         shape.offset(-h * self.tan)
     }
+}
+
+/// What a toolpath of an inlay cuts.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Step {
+    /// The hole, by the V tool; or its floor, by an end mill.
+    Pocket,
+    /// The walls and the floor round the plug, by the V tool; or the floor
+    /// alone, by an end mill.
+    Plug,
+    /// What stands too high on the plug, by the V tool.
+    Ridge,
+}
+
+/// The inlay that a toolpath is a part of. Its picked curves are the artwork,
+/// and this says what is made of them: the plug has them mirrored already.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct InlayCut {
+    pub fit: Fit,
+    pub step: Step,
+    /// How wide the floor round the plug is, from the artwork.
+    pub border: f64,
+    /// Other tools cleared the floor: the V tool need not go along the border.
+    pub cleared: bool,
+}
+
+impl InlayCut {
+    pub(crate) fn walls(&self) -> Walls {
+        match self.step {
+            Step::Pocket => self.fit.pocket(),
+            Step::Plug => self.fit.plug(),
+            Step::Ridge => self.fit.pocket_to_face(),
+        }
+    }
+
+    /// The region that the V tool carves for the `artwork`. Round a plug it
+    /// is larger than the border by the foot of its wall, so that the floor
+    /// is flat up to the border.
+    pub(crate) fn region(&self, artwork: &Region2) -> Region2 {
+        let shape = self.fit.shape(artwork);
+        match self.step {
+            Step::Pocket | Step::Ridge => shape,
+            Step::Plug => {
+                let out = self.border + self.walls().foot();
+                shape.offset(out).subtract(&shape)
+            }
+        }
+    }
+
+    /// Whether the way round the floor of `region` from `at` on is along the
+    /// border and not along the wall of the plug.
+    pub(crate) fn is_border(&self, artwork: &Region2, at: Point2) -> bool {
+        let wall = self.walls().on_floor();
+        let border = self.border - self.fit.tip;
+        self.step == Step::Plug
+            && self.fit.shape(artwork).boundary_distance(at) > 0.5 * (wall + border)
+    }
+}
+
+/// What an artwork is too narrow for.
+#[derive(Clone, Default, Debug)]
+pub struct Narrow {
+    /// Places that the pocket does not have: no wider than the tip.
+    pub lost: Vec<Point2>,
+    /// Shapes whose pocket ends in a V and has no floor.
+    pub shallow: Vec<Point2>,
+    /// Places where two shapes are one in both halves: they are closer
+    /// together than the tip is wide.
+    pub joined: Vec<Point2>,
+    /// How many shapes there are.
+    pub shapes: usize,
+}
+
+/// Looks for places of the `artwork` that are too narrow for `fit`.
+pub fn narrow(fit: &Fit, artwork: &Region2, tol: f64) -> Narrow {
+    let shape = fit.shape(artwork);
+    let whole = areas(&shape);
+    // A corner always loses a little to a flat tip, and so does the end of a
+    // strip. What is longer than the tip is wide is a detail.
+    let long = 2.0 * fit.tip + tol;
+    let far = |part: &Region2, from: &Region2| -> Option<Point2> {
+        let at = |s: Seg2| [s.a, s.point_at(0.5)];
+        let far = |p: Point2| match from.contains(p) {
+            Inside::Out if from.is_empty() => f64::INFINITY,
+            Inside::Out => from.boundary_distance(p),
+            _ => 0.0,
+        };
+        (part.segs().flat_map(at))
+            .map(|p| (far(p), p))
+            .filter(|f| f.0 > long)
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|f| f.1)
+    };
+    let mut out = Narrow {
+        shapes: whole.len(),
+        ..Narrow::default()
+    };
+    let hole = fit.hole_at(&shape, 0.0);
+    if fit.tip > 0.0 {
+        out.lost = (areas(&shape.subtract(&hole)).iter())
+            .filter_map(|a| far(a, &hole))
+            .collect();
+        // Material between two edges that is gone: a corner loses less than
+        // the square of the tip.
+        out.joined = (areas(&shape.subtract(artwork)).iter())
+            .filter(|a| {
+                let (lo, hi) = a.bbox();
+                lo.distance(hi) > 4.0 * fit.tip + tol
+            })
+            .map(inside)
+            .collect();
+    }
+    out.shallow = (whole.iter())
+        .filter(|a| !fit.hole_at(a, 0.0).is_empty())
+        .filter(|a| fit.pocket().floor(a).is_empty())
+        .map(inside)
+        .collect();
+    out
 }
 
 #[cfg(test)]

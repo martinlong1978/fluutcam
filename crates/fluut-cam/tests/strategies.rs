@@ -84,6 +84,7 @@ fn run(g: &SetupGeometry, t: &Toolpath, top: f64) -> Generated {
         post: None,
         in_process: None,
         flat_of: None,
+        inlay: None,
         rotary: None,
         monitor: None,
     };
@@ -105,6 +106,7 @@ fn run_err(g: &SetupGeometry, t: &Toolpath) -> Vec<String> {
         post: None,
         in_process: None,
         flat_of: None,
+        inlay: None,
         rotary: None,
         monitor: None,
     };

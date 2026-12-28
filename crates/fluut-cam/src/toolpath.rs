@@ -9,9 +9,9 @@ use crate::path2::Path2;
 use crate::region::RegionFailure;
 use crate::stock::{LayeredStock, StockFrame};
 use crate::strategy::{
-    Bore, Chamfer2d, Contour, Contour2d, Drill, Engrave, Face, FlatOf, Horizontal, ManualNc,
-    OptimisedLoad2d, OptimisedLoad3d, Parallel, Pocket2d, Pocket3d, RotaryAlongX, RotaryAroundA,
-    RotaryRough, RotarySpiral, Scallop, Spiral, SteepAndShallow, Trace,
+    Bore, Chamfer2d, Contour, Contour2d, Drill, Engrave, Face, FlatOf, Horizontal, InlayCut,
+    ManualNc, OptimisedLoad2d, OptimisedLoad3d, Parallel, Pocket2d, Pocket3d, RotaryAlongX,
+    RotaryAroundA, RotaryRough, RotarySpiral, Scallop, Spiral, SteepAndShallow, Trace,
 };
 use fluut_geom::{Aabb3, Affine, Point2, Point3};
 use fluut_model::params::{FieldMeta, ToolpathTypeId};
@@ -57,6 +57,9 @@ pub struct StrategyInput<'a> {
     /// The V-carving whose flat areas this `pocket_2d` clears (D19 §4.5):
     /// the shapes and the floor are those of its V tool.
     pub flat_of: Option<FlatOf<'a>>,
+    /// The inlay that this toolpath is a part of (D19 §4.6): it makes the
+    /// walls, and the region from the picked curves.
+    pub inlay: Option<InlayCut>,
     /// Where the calculation reports progress and learns of a cancel
     /// (`None`: it runs to the end, quietly).
     pub monitor: Option<&'a dyn Monitor>,

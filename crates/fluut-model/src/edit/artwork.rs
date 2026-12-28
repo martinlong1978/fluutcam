@@ -121,7 +121,11 @@ pub(super) fn apply(p: &mut Project, edit: &ArtworkEdit, ch: &mut Changed) -> R<
     match edit {
         ArtworkEdit::Add { at, text } => {
             let mut f = fragment(text)?;
-            if f.artwork.len() != 1 || !f.setups.is_empty() || !f.geometry.is_empty() {
+            if f.artwork.len() != 1
+                || !f.setups.is_empty()
+                || !f.geometry.is_empty()
+                || !f.inlays.is_empty()
+            {
                 return e("expected one [[artwork]] table");
             }
             let a = f.artwork.remove(0);
