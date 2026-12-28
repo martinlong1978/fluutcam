@@ -117,7 +117,8 @@ fn a_changed_post_changes_the_program_and_its_header() {
     );
     let old = post(&mut s, "fluut/linuxcnc@1").unwrap();
     assert_eq!(old.files, plain.files, "read before a reload");
-    s.reload_definitions();
+    assert!(s.refresh_built_in());
+    assert!(!s.refresh_built_in());
     let new = post(&mut s, "fluut/linuxcnc@1").unwrap();
     let line = "(Changed built-in post: fluut/gcode)";
     let has = |o: &PostOutput, l: &str| o.files[0].lines().filter(|x| *x == l).count();

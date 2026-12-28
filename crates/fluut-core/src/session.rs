@@ -17,7 +17,7 @@ use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodi
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use crate::unproven::{CHANGED, put_back};
-use crate::watch::LinkedFile;
+use crate::watch::{LinkedFile, Stamps};
 use fluut_cam::control::{Back, Moved};
 use fluut_cam::geometry::{SetupBody, SetupGeometry};
 use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
@@ -924,6 +924,18 @@ impl Session {
     /// The files of [`Session::built_in_files`] to look at for changes.
     pub fn built_in_watched(&self) -> &[LinkedFile] {
         &self.built_in.1
+    }
+
+    /// Reads the definitions again if a file of a shipped one is not what it
+    /// was when it was read, so that a program is made with what the files
+    /// say now. Returns whether it did.
+    pub fn refresh_built_in(&mut self) -> bool {
+        if Stamps::new().changed(&self.built_in.1, true).is_empty() {
+            return false;
+        }
+        self.reload_definitions();
+        self.reload_tool_libraries();
+        true
     }
 
     /// Loads the tool libraries again: the user folder's `tools/`, then the

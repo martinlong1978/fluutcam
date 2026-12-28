@@ -713,8 +713,10 @@ impl Builtins {
         let _lock = self.lock(true).map_err(failed)?;
         let name = o.name();
         let record = self.record();
-        let state = self.judge(o, &read(&self.path(&name)), record.files.get(&name));
-        if state.is_changed() {
+        let came = record.files.get(&name);
+        let state = self.judge(o, &read(&self.path(&name)), came);
+        // A newer FluutCAM's record stays: it knows a newer original.
+        if state.is_changed() && !came.is_some_and(|c| self.is_older_than(c)) {
             self.came_now(o).map_err(failed)?;
         }
         Ok(())

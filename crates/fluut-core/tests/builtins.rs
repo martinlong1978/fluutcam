@@ -326,6 +326,10 @@ fn keep_mine_ends_the_notice_until_the_next_new_original() {
     let next = of(&u, "1.2.0", "three");
     next.start();
     assert_eq!(file(&next, "fluut/mixin/a").state, CHANGED_NEWER);
+    // An older FluutCAM takes nothing back.
+    next.keep_mine("fluut/mixin/a").unwrap();
+    b.keep_mine("fluut/mixin/a").unwrap();
+    assert_eq!(file(&next, "fluut/mixin/a").state, CHANGED);
 }
 
 #[test]

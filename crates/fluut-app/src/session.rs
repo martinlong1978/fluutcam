@@ -751,6 +751,7 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::WriteProgram(cx, p, files, old) => {
+                self.refresh_built_in();
                 let outcome = if self.out_of_date(&p) {
                     Outcome::Stale
                 } else {
@@ -1415,6 +1416,15 @@ impl Worker {
         }
     }
 
+    /// A shipped definition may have changed in its file since the window
+    /// last looked (#226).
+    fn refresh_built_in(&mut self) {
+        let st = self.state.as_mut();
+        if st.is_some_and(|st| st.session.refresh_built_in()) {
+            self.snapshot();
+        }
+    }
+
     /// Whether the project, or a definition it uses, is no longer what `p`
     /// was made from.
     fn out_of_date(&self, p: &Program) -> bool {
@@ -1432,6 +1442,7 @@ impl Worker {
 
     /// Calculates what is stale (with progress and cancel), then posts.
     fn post(&mut self, cx: &JobCx, req: &PostRequest) -> Outcome {
+        self.refresh_built_in();
         // Decided here, from the project this program is made of (#127).
         let Some(st) = self.state.as_ref() else {
             return Outcome::Failed(vec![no_project()]);

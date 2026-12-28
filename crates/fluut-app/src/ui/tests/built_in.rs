@@ -67,7 +67,7 @@ fn a_changed_file_counts_in_the_open_window() {
 }
 
 /// A program that is made and not written yet is not written after a change
-/// of its post.
+/// of its post, also when the window has not looked at the file yet.
 #[test]
 fn a_program_is_not_written_when_its_post_has_changed() {
     let (mut h, dir, user) = opened_with_user("built-in-stale");
@@ -83,7 +83,6 @@ fn a_program_is_not_written_when_its_post_has_changed() {
     let program = jobs.program.take().unwrap();
     let text = std::fs::read_to_string(user.join(POST)).unwrap();
     std::fs::write(user.join(POST), format!("{text}# mine\n")).unwrap();
-    jobs.edit(crate::jobs::Edit::ReloadDefinitions);
     let out = dir.join("out.ngc");
     jobs.write_program(program, vec![out.clone()], Vec::new());
     assert_eq!(jobs.wait(), Some(Outcome::Stale));
