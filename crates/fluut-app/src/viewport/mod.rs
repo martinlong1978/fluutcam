@@ -108,12 +108,17 @@ mod tests {
             stock_colour: Default::default(),
             section: None,
         };
+        // Every buffer takes 64 KiB or more on some graphics cards, and the
+        // stock is some megabytes: its buffers are not cut as small.
+        const STOCK: u64 = 16 * 1024;
+        let large = blocks.iter().filter(|b| b.indices.len() as u64 * 4 > STOCK);
+        assert!(large.count() > 1);
         let shots = |limit: u64| {
             let mut r = Renderer::new(&device);
             r.limit_buffers(&device, limit);
             r.set_scene(&device, &scene.mesh, &scene.edges, scene.stock.as_ref());
             r.set_toolpaths(&device, &[s.paths.get("t1").map(|p| &p.lines)]);
-            r.set_section_lines(&device, &scene.edges.points[..40]);
+            r.set_section_lines(&device, &scene.edges.points[..200]);
             r.ensure_size(&device, w, h);
             let mut out = Vec::new();
             let mut picks = Vec::new();
@@ -136,6 +141,7 @@ mod tests {
                 hover_edges: vec![3, 5],
             });
             shoot(&mut r);
+            r.limit_buffers(&device, limit.max(STOCK));
             r.set_stock(&device, Some(&blocks));
             shoot(&mut r);
             (out, picks)
@@ -143,7 +149,7 @@ mod tests {
         let whole = shots(u64::MAX);
         assert!(whole.1.iter().any(|p| matches!(p, Pick::Face(_))));
         assert!(whole.1.iter().any(|p| matches!(p, Pick::Edge(_))));
-        for limit in [256, 4096] {
+        for limit in [1024, 4096] {
             let cut = shots(limit);
             for (k, (a, b)) in whole.0.iter().zip(&cut.0).enumerate() {
                 assert!(a == b, "picture {k} with buffers of {limit} bytes");
