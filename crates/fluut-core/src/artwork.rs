@@ -400,6 +400,43 @@ pub fn box_after(l: &Lying, m: &Affine) -> Option<Box2> {
     bounds(&round)
 }
 
+/// The curves of a shape or of plain curves about its own origin; none for a
+/// drawing.
+fn shape_curves(kind: &ArtworkKind) -> Vec<Vec<WireCurve>> {
+    (shape::bodies(kind).into_iter())
+        .filter_map(|b| match b.geom {
+            BodyGeom::Wire(w) => Some(w.curves),
+            BodyGeom::Brep(_) => None,
+        })
+        .collect()
+}
+
+/// The exact box of a shape about its own origin, as its place counts it.
+pub fn shape_box(kind: &ArtworkKind) -> Option<Box2> {
+    bounds(&shape_curves(kind).concat())
+}
+
+/// Points along each line and arc of a shape, about its own origin: for a
+/// picture of it while it is drawn.
+pub fn shape_lines(kind: &ArtworkKind) -> Vec<Vec<[f64; 2]>> {
+    const STEPS: u32 = 48;
+    let all = shape_curves(kind).into_iter().flatten();
+    all.map(|c| {
+        let n = match c.curve {
+            Curve3::Line { .. } => 1,
+            _ => STEPS,
+        };
+        (0..=n)
+            .map(|i| {
+                let t = c.range.lo + (c.range.hi - c.range.lo) * f64::from(i) / f64::from(n);
+                let p = c.curve.eval(t);
+                [p.x(), p.y()]
+            })
+            .collect()
+    })
+    .collect()
+}
+
 /// The `at` of artwork whose box is `b` on a sheet of `sheet`: the opposite of
 /// what [`on_sheet`] does with it.
 pub fn at_of(anchor: SheetAt, b: Box2, sheet: [f64; 2]) -> [f64; 2] {

@@ -55,6 +55,16 @@ fn mm_of(unit: &str) -> Option<f64> {
     fluut_io_2d::Unit::parse(unit).map(fluut_io_2d::Unit::mm)
 }
 
+/// An id for new artwork in `p`; see [`Session::free_artwork_id`].
+pub fn free_artwork_id(p: &Project) -> String {
+    let picks = (p.setups.iter())
+        .flat_map(|s| s.toolpaths.iter())
+        .flat_map(|t| t.params.selections());
+    let picked = picks.filter_map(|(_, s)| Some(s.in_artwork()?.0.to_owned()));
+    let ids = p.ids().map(str::to_owned);
+    next_id(&ids.chain(picked).collect(), "a")
+}
+
 impl DrawingLook {
     /// The units to choose from; none when the file says its own.
     pub fn units(&self) -> Vec<&'static str> {
@@ -224,12 +234,7 @@ impl Session {
     /// An id for new artwork. Not that of removed artwork which a toolpath
     /// still picks: that toolpath would cut the new one.
     pub fn free_artwork_id(&self) -> String {
-        let picks = (self.project.setups.iter())
-            .flat_map(|s| s.toolpaths.iter())
-            .flat_map(|t| t.params.selections());
-        let picked = picks.filter_map(|(_, s)| Some(s.in_artwork()?.0.to_owned()));
-        let ids = self.project.ids().map(str::to_owned);
-        next_id(&ids.chain(picked).collect(), "a")
+        free_artwork_id(&self.project)
     }
 
     /// Whether Setup `id` is a Sheet.

@@ -4,6 +4,7 @@
 //! and the edits of its place on a Sheet.
 
 pub mod drag;
+pub mod draw;
 pub mod edit;
 pub mod place;
 pub mod select;
@@ -197,8 +198,16 @@ pub struct ArtworksVm {
     pub names: Vec<String>,
 }
 
+/// The unit that a row of this kind shows.
+fn unit_of(kind: FieldKind, unit: DisplayUnit) -> Option<&'static str> {
+    display(kind, unit).0
+}
+
 fn plain(key: &str, label: String, widget: RowWidget, value: String) -> RowVm {
-    let id = format!("help-artwork-{}", key.split('.').next().unwrap_or(key));
+    let id = match key.strip_prefix("shape.") {
+        Some(shape) => format!("help-shape-{}", shape.replace('.', "-")),
+        None => format!("help-artwork-{}", key.split('.').next().unwrap_or(key)),
+    };
     let unit = match &widget {
         RowWidget::Number { unit } => *unit,
         _ => None,
@@ -228,7 +237,7 @@ fn settings(s: &Snapshot, id: &str) -> GroupVm {
         rows.push(plain(key, tr(label), RowWidget::ReadOnly, value));
     };
     if let Some(a) = s.project.artwork(id) {
-        let source = s.project.source(a.source());
+        let source = a.source().and_then(|id| s.project.source(id));
         if let Some(g) = source {
             read("file", "artwork-file", data(&g.path));
             // An SVG file says its size itself.
@@ -236,12 +245,23 @@ fn settings(s: &Snapshot, id: &str) -> GroupVm {
                 read("unit", "artwork-unit", data(u));
             }
         }
-        let ArtworkKind::File { layers, .. } = &a.kind;
-        if let Some(l) = layers {
+        if let ArtworkKind::File {
+            layers: Some(l), ..
+        } = &a.kind
+        {
             read("layers", "artwork-layers", data(l.join(", ")));
         }
     }
-    if let Some(sum) = s.artwork.get(id) {
+    let shape = s.project.artwork(id).map(|a| &a.kind);
+    let settings = shape.map_or_else(Vec::new, |k| draw::setting_rows(k, unit));
+    let parametric = !settings.is_empty();
+    rows.extend(settings);
+    let mut read = |key: &str, label: &str, value: String| {
+        rows.push(plain(key, tr(label), RowWidget::ReadOnly, value));
+    };
+    if let Some(sum) = s.artwork.get(id)
+        && !parametric
+    {
         let size = sum
             .size
             .map_or_else(|| tr("artwork-empty"), |x| size_text(x, unit));
@@ -300,6 +320,16 @@ fn place(s: &Snapshot, x: &Placed, lying: Option<&Lying>) -> GroupVm {
         check(KEEP, "artwork-keep", true),
         check("mirror", "artwork-mirror", x.mirror),
     ];
+    // A shape has its sizes in its settings; factors on top of them show here.
+    let shape = s.project.artwork(&x.artwork).is_some_and(|a| {
+        !matches!(
+            a.kind,
+            ArtworkKind::File { .. } | ArtworkKind::Curves { .. }
+        )
+    });
+    if shape && x.scale.iter().all(|f| f.v == 1.0) {
+        rows.retain(|r| !r.key.starts_with("size.") && r.key != KEEP);
+    }
     // Turned, it takes another room than its own width and height.
     if let Some(b) = lying.and_then(|l| l.bounds) {
         let room = size_text([b[2] - b[0], b[3] - b[1]], unit);

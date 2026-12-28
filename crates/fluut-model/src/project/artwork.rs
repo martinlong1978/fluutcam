@@ -196,7 +196,9 @@ fn curve_keys(c: &ShapeCurve) -> [(&'static str, Option<String>); 4] {
 }
 
 /// The file value of `k`, or `None` when absent.
-pub(crate) fn artwork_value(a: &Artwork, k: &str) -> Option<String> {
+/// The value of the key `k` of `a` as inline TOML; `None` when the key is not
+/// written.
+pub fn artwork_value(a: &Artwork, k: &str) -> Option<String> {
     use ArtworkKind as K;
     let num = |n: &Num| Some(n.to_toml());
     match (k, &a.kind) {
