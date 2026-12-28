@@ -491,7 +491,23 @@ The plug must be driven by S at depth u₀. It must not be driven by the smaller
 1. Both halves use S with its *inside* corners rounded by Rt. The outside of the plug cannot be cut sharper there.
 2. **Ridge pass.** The plug would have sharp edges and thin ridges where the pocket is not as deep. The same V tool follows the middle line of S inside the plug, with its tip at pocket depth (ρ − Rt)/t, and at 0 where ρ < Rt. This cuts off what does not fit.
 
-Without the ridge pass the plug stands too high by up to Rt/t, and in a corner of angle θ it is too long by up to Rt·(1/sin(θ/2) − 1). With a sharp inside corner of 90° it stands too high by 0.29·Rt/t. With both corrections the plug fits at every depth, and gaps of up to 2·Rt/t deep are left in those places only. The same grid check gave: strip 3 mm wide, 60° tool, Rt 0.25: 0.43 mm too high without, 0 within the grid with the ridge pass; an L shape with Rt 0.5: 0.25 mm too high if the inside corner stays sharp. #147 must repeat this with exact regions.
+Without the ridge pass the plug stands too high by up to Rt/t, and in a corner of angle θ it is too long by up to Rt·(1/sin(θ/2) − 1). With a sharp inside corner of 90° in the pocket it stands too high by (√2 − 1)·Rt/t = 0.41·Rt/t. With both corrections the plug fits at every depth, and gaps of up to 2·Rt/t deep are left in those places only.
+
+**Why it fits, for every shape** (checked for #147). Let S′ be S with its inside corners rounded by Rt.
+
+- *Pocket.* At h the tool cuts what a disc of radius Rt reaches in S′ made smaller by h·t. With a pointed tool that is S′ made smaller by h·t.
+- *Plug before the ridge pass.* The V tool round S′, with its tip at u₀ + (σ − Rt)/t at the distance σ from S′, leaves S′ made smaller by h·t. So a pointed tool gives the same region in both halves, and a flat tip leaves too much where no disc of radius Rt fits into it.
+- *Ridge pass.* A point p of the middle line with the clearance ρ holds a disc of radius ρ − h·t at h, and that is too much when ρ < Rt + h·t. The cone of the ridge pass has the radius 2·Rt + h·t − ρ there, or Rt + h·t where ρ < Rt. Both are at least ρ − h·t. So all that is too much goes. The pass has to follow the middle line right to the end of each corner.
+- *The gap.* What the ridge pass cuts at h has a clearance below 2·Rt + h·t, so the pocket is less than 2·Rt/t deeper there than the plug.
+
+**Checked with exact regions** (`fluut-cam/src/strategy/inlay/tests.rs`), in place of the grid of an earlier draft of this section:
+
+| Shape | Result |
+|---|---|
+| Strip 3 mm wide, 60° tool, Rt 0.25 | 0.433 mm too high without the ridge pass, 0 with it. Gaps at its corners of up to 0.61 mm; the limit 2·Rt/t is 0.87 mm |
+| L shape, 60° tool, Rt 0.5, inside corner sharp in the pocket | 0.357 mm too high (0.41·Rt/t). Only if the tip also climbs into the corner as far as the cone has room is it 0.252 mm (0.29·Rt/t), the number of the draft. 0 when the corner is round in both |
+| Wedge of 19°, pointed 60° tool, Dp 4, g 0.5 | gaps of up to 2.92 mm when driven by the outline of the face, which is u₀·(1 − sin(θ/2)). 0 when driven by S |
+| 400 random shapes and letters, half angles of 10° to 60°, Rt 0 to 0.6, Dp 0.8 to 5 the plug at most 0.000100 mm outside the hole (the arcs in the test stand for polygons that are up to 0.0003 mm off), 0.000000 mm of the hole not filled with a pointed tool, and the deepest gap 0.999 of 2·Rt/t |
 
 **Limits, checked before calculation:**
 
