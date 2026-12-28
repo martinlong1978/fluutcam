@@ -6,7 +6,8 @@ use fluut_model::defs::DefRef;
 use fluut_model::document::Document;
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::params::{Num, PValue};
-use fluut_model::project::{Project, Setup, SetupKind, write};
+use fluut_model::project::{Project, Setup, SetupKind, StockSpec, read, write};
+use fluut_model::setup::resolve_setup;
 use fluut_model::template::Target;
 use fluut_model::tools::{ToolLibrary, ToolStore};
 use std::sync::Arc;
@@ -580,4 +581,193 @@ fn a_template_keeps_a_list_of_tools() {
         .unwrap();
     let q = made(&l, "user/again@1");
     assert_eq!(q.toolpath("t1").unwrap().1.tool_list(), Some(list));
+}
+
+/// Saves Setup `id` of `p` as a template, makes a Setup from it in a project
+/// of its own, and compares what the two resolve to (#219).
+fn saved_again(p: &Project, id: &str) -> (String, Setup) {
+    let (_, tools) = setup();
+    let text = save_text(p, Source::Setup(id), "user/x", "X").unwrap();
+    assert!(!text.contains("based_on"), "{text}");
+    let mut l = Library::new();
+    l.add(DefKind::Template, LayerKind::User, "saved", &text)
+        .unwrap();
+    let target = Target::Setup {
+        at: None,
+        id: "new".into(),
+        name: None,
+        tool: String::new(),
+    };
+    let mut n = 0;
+    let e = l
+        .apply_template(&r("user/x"), &target, &tools, &mut || {
+            n += 1;
+            format!("n{n}")
+        })
+        .unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let mut d = Document::new(Project::new("T", &p.machine));
+    d.apply(e).unwrap_or_else(|e| panic!("{e:?}\n{text}"));
+    let was = resolve_setup(p, id).unwrap();
+    let got = resolve_setup(d.project(), "new").unwrap();
+    assert_eq!(got.diagnostics, Vec::new(), "{text}");
+    assert_eq!(got.kind, was.kind, "{text}");
+    assert_eq!(got.material, was.material, "{text}");
+    assert_eq!(got.work_offset, was.work_offset, "{text}");
+    assert_eq!(got.orientation, was.orientation, "{text}");
+    assert_eq!(got.index_angle, was.index_angle, "{text}");
+    // A template has no Setup before it: the stock carried over is its own.
+    let stock = match was.stock {
+        Some(StockSpec::FromPrevious) => was.carried_stock,
+        ref s => s.clone(),
+    };
+    assert_eq!(got.stock, stock, "{text}");
+    assert_eq!(got.zero, was.zero, "{text}");
+    assert_eq!(got.sheet, was.sheet, "{text}");
+    assert_eq!(got.cut_through, was.cut_through, "{text}");
+    assert_eq!(got.clearance, was.clearance, "{text}");
+    assert_eq!(got.fixtures, was.fixtures, "{text}");
+    (text, d.project().setup("new").unwrap().clone())
+}
+
+/// A project of the Setups in `setups`, TOML.
+fn chain(setups: &str) -> Project {
+    let text = format!(
+        "format = \"fluut.project/1\"\nname = \"T\"\nunits = \"mm\"\n\
+         machine = \"fluut/generic-4axis-router@1\"\n{setups}"
+    );
+    read(&text).unwrap().project
+}
+
+/// A template from a Setup that is based on another one holds what it takes
+/// from it, through a chain too (#219).
+#[test]
+fn a_template_of_a_three_axis_setup_holds_what_it_inherits() {
+    let p = chain(
+        r#"
+[[setup]]
+id = "s1"
+material = "MDF"
+work_offset = "G55"
+stock = { kind = "block", margin = [2, 2, 1] }
+zero = { method = "stock_top_centre" }
+fixtures = [{ kind = "vise", jaw_axis = "+Y", opens = "X", jaw_height = 30, width = 100, height = 40, thickness = 20, depth = 30 }]
+
+[[setup]]
+id = "s2"
+based_on = "s1"
+clearance = { kind = "plane", offset = 7 }
+
+[[setup]]
+id = "s3"
+based_on = "s2"
+material = "Beech"
+"#,
+    );
+    let (_, s) = saved_again(&p, "s3");
+    assert_eq!(s.work_offset.as_deref(), Some("G55"));
+    // What nobody set stays a default.
+    assert_eq!(s.kind, None);
+    assert_eq!(s.orientation, None);
+    assert_eq!(s.index_angle, None);
+    assert_eq!(s.cut_through, None);
+}
+
+#[test]
+fn a_template_of_an_indexed_setup_holds_what_it_inherits() {
+    let p = chain(
+        r#"
+[[setup]]
+id = "s1"
+kind = "indexed"
+material = "MDF"
+orientation = { rotary_axis = "+X" }
+index_angle = { mode = "absolute", value = 30 }
+stock = { kind = "block", margin = [5, 5, 1] }
+zero = { x = "stock_right" }
+
+[[setup]]
+id = "s2"
+based_on = "s1"
+index_angle = { mode = "relative", value = 90 }
+stock = { kind = "from_previous" }
+
+[[setup]]
+id = "s3"
+based_on = "s2"
+"#,
+    );
+    let (text, _) = saved_again(&p, "s2");
+    assert!(!text.contains("from_previous"), "{text}");
+    assert!(!text.contains("relative"), "{text}");
+    saved_again(&p, "s3");
+}
+
+#[test]
+fn a_template_of_a_rotary_setup_holds_what_it_inherits() {
+    let p = chain(
+        r#"
+[[setup]]
+id = "s1"
+kind = "rotary"
+material = "MDF"
+orientation = { rotary_axis = "-X" }
+stock = { kind = "cylinder", radius = 20, length = 100 }
+clearance = { kind = "cylinder", radius = 30 }
+
+[[setup]]
+id = "s2"
+based_on = "s1"
+work_offset = "G56"
+"#,
+    );
+    let (_, s) = saved_again(&p, "s2");
+    assert_eq!(s.zero, None);
+}
+
+#[test]
+fn a_template_of_a_sheet_holds_what_it_inherits() {
+    let p = chain(
+        r#"
+[[setup]]
+id = "s1"
+kind = "sheet"
+material = "MDF"
+sheet = { width = 600, length = 400, thickness = 18 }
+cut_through = 0.3
+zero = { method = "sheet", at = "centre", z = "top" }
+
+[[setup]]
+id = "s2"
+based_on = "s1"
+
+[[setup]]
+id = "s3"
+based_on = "s2"
+work_offset = "G55"
+"#,
+    );
+    let (_, s) = saved_again(&p, "s3");
+    assert_eq!(s.stock, None);
+    assert_eq!(s.orientation, None);
+}
+
+/// A Setup of another kind than the one it is based on takes what that one
+/// resolved to, a default of the other kind included.
+#[test]
+fn a_template_holds_a_default_that_came_from_a_parent_of_another_kind() {
+    let p = chain(
+        r#"
+[[setup]]
+id = "s1"
+
+[[setup]]
+id = "s2"
+based_on = "s1"
+kind = "indexed"
+orientation = { rotary_axis = "+X" }
+zero = { x = "stock_left" }
+stock = { kind = "block", margin = [1, 1, 1] }
+"#,
+    );
+    saved_again(&p, "s2");
 }

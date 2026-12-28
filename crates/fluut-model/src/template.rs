@@ -21,12 +21,17 @@
 //! `tool`.
 
 use crate::defs::{DefError, DefRef, LayerId, ModeMerger, Resolved, resolve};
+use crate::diag::Diagnostic;
 use crate::edit::Edit;
 use crate::expr::{eval, tool_names};
 use crate::library::{DefKind, LayerKind, Library};
 use crate::params::value::quote;
-use crate::params::{FieldKind, FieldMeta, Group, Params, ToolpathTypeId};
-use crate::project::{Cx, Project, Setup, TOOL_LIST, Toolpath, write_setup, write_toolpath};
+use crate::params::{FieldKind, FieldMeta, Group, Num, Params, ToolpathTypeId};
+use crate::project::{
+    AngleMode, Cx, IndexAngle, Project, Setup, SetupKind, StockSpec, TOOL_LIST, Toolpath,
+    write_setup, write_toolpath,
+};
+use crate::setup::{FieldOrigin, merge, resolve_setup};
 use crate::tools::ToolStore;
 use toml::{Table, Value};
 
@@ -101,7 +106,8 @@ pub enum Source<'a> {
 /// The text of a template file (`fluut.template/1`, version 1.0) made from
 /// a Setup or a toolpath of `project` (spec 03 §3.10.6). It holds the type
 /// and parameters, never the geometry selection: a Setup template has no
-/// `geometry`, no artwork, no `based_on` and no ids, and a toolpath template has no tool
+/// `geometry`, no artwork, no `based_on` and no ids (what the Setup takes from
+/// the one it is based on is written as its own), and a toolpath template has no tool
 /// (the tool is chosen when it is applied). The inline toolpaths of a Setup
 /// template keep their names and tools.
 ///
@@ -138,8 +144,9 @@ pub fn save_text(
             let s = project
                 .setup(sid)
                 .ok_or_else(|| fail(format!("Setup `{sid}` is not in the project")))?;
+            let s = standalone(project, s).map_err(|e| fail(e.message))?;
             let mut text = String::new();
-            write_setup(&mut text, s);
+            write_setup(&mut text, &s);
             let mut doc = file_table(&text, &fail)?;
             let mut setup = doc
                 .remove("setup")
@@ -170,6 +177,74 @@ pub fn save_text(
         }
     };
     finish(kind, id, name, body.into_iter().collect(), &fail)
+}
+
+/// `s` as it is without the Setups it is based on, for a template, which
+/// cannot name one (#219): what it takes from them is its own, and what
+/// nobody set stays a default.
+fn standalone(project: &Project, s: &Setup) -> Result<Setup, Diagnostic> {
+    let mut own = s.clone();
+    if s.based_on.is_none() {
+        return Ok(own);
+    }
+    let r = resolve_setup(project, &s.id)?;
+    own.based_on = None;
+    // The bodies and the artwork are of this project.
+    own.geometry = None;
+    own.artwork.clear();
+    let inherited = |f: &str| matches!(r.origin(f), FieldOrigin::Inherited(_));
+    let alone = |own: &Setup| merge(own, None, &project.machine);
+    // A field is written when it came from another Setup, or when the Setup
+    // alone would have another value: a default of another kind of Setup.
+    // The kind comes first, since the defaults depend on it.
+    if inherited("kind") || alone(&own).kind != r.kind {
+        own.kind = Some(r.kind);
+    }
+    let d = alone(&own);
+    if inherited("material") {
+        own.material.clone_from(&r.material);
+    }
+    if inherited("work_offset") || d.work_offset != r.work_offset {
+        own.work_offset = Some(r.work_offset.clone());
+    }
+    if inherited("zero") || d.zero != r.zero {
+        own.zero = Some(r.zero.clone());
+    }
+    if inherited("clearance") || d.clearance != r.clearance {
+        own.clearance.clone_from(&r.clearance);
+    }
+    if inherited("fixtures") {
+        own.fixtures = Some(r.fixtures.clone());
+    }
+    if r.kind == SetupKind::Sheet {
+        if inherited("sheet") {
+            own.sheet = r.sheet;
+        }
+        if inherited("cut_through") {
+            own.cut_through = Some(r.cut_through);
+        }
+        return Ok(own);
+    }
+    if inherited("orientation") || d.orientation != r.orientation {
+        own.orientation = Some(r.orientation.clone());
+    }
+    // An angle that adds to the parent's has nothing to add to.
+    let relative = own.index_angle.as_ref().map(|a| a.mode) == Some(AngleMode::Relative);
+    if relative || inherited("index_angle") || d.index_angle != r.index_angle {
+        own.index_angle = Some(IndexAngle {
+            mode: AngleMode::Absolute,
+            value: Num::float(r.index_angle),
+        });
+    }
+    // Nor is there a Setup to carry stock on from: its outline is the stock.
+    let (stock, carried) = match &r.stock {
+        Some(StockSpec::FromPrevious) => (&r.carried_stock, true),
+        stock => (stock, false),
+    };
+    if carried || inherited("stock") || d.stock != *stock {
+        own.stock.clone_from(stock);
+    }
+    Ok(own)
 }
 
 /// Takes the picks of faces, edges and bodies out of a toolpath's table: a

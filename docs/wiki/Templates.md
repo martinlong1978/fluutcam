@@ -5,7 +5,15 @@ A template is a Setup or a toolpath that you keep to use again. It holds the typ
 There are two kinds:
 
 - A **toolpath template** holds one toolpath: its type and its settings (passes, heights, linking, tool parameters and so on). It has no tool; a new toolpath takes the default tool of its type.
-- A **Setup template** holds the settings of a Setup (kind, material, stock, work zero, clearance and so on) and its toolpaths in order, with their names and tools. It does not hold the Setup's name, the model bodies it uses, or which Setup it is based on.
+- A **Setup template** holds the settings of a Setup (kind, material, stock, work zero, clearance and so on) and its toolpaths in order, with their names and tools. It does not hold the Setup's name, the model bodies it uses with their scale and mirroring, the artwork of a Sheet, or which Setup it is based on.
+
+## A Setup that is based on another one
+
+A template cannot name another Setup, so **Save as template** writes what the Setup takes from the one it is based on as its own values: the kind, material, work offset, orientation, index angle, stock, sheet, depth into the table, work zero, clearance and fixtures, also through a chain of several Setups. A new Setup from the template has the same values and is based on nothing. Settings that no Setup of the chain sets are left out, so they stay at their defaults.
+
+- An index angle that adds to the angle of the parent is saved as the whole angle.
+- **From previous** stock is saved as the size of the stock it carries on. To carry the stock on again, base the new Setup on the one before it and choose **From previous**.
+- A face or an edge picked for the orientation, and a body chosen as the stock, are saved by their names in the model. They fit only a project that has them.
 
 A toolpath or Setup made from a template is an ordinary one. Changing or deleting the template later does not change it.
 

@@ -663,6 +663,11 @@ template, and to save an ordered set of toolpaths as a Setup template. Templates
 in the definition library (02 §2.0), layered like other definitions (05 §5.2): a template MAY
 `extends` another template. **[DECIDED — OQ-18]** Toolpath and Setup templates are in v1.
 
+A Setup template names no other Setup. From a Setup with `based_on`, the values that it takes from
+the chain (§3.9.4) MUST be written as its own, so that a Setup made from the template resolves to
+the same values; an added index angle is written as the whole angle, and `from_previous` stock as
+the stock that it carries on. A setting that no Setup of the chain sets is left out.
+
 ### 3.10.7 Several tools in one toolpath
 
 A `pocket_2d` toolpath MAY have an ordered list of tools (`passes.tools`) in place of its one
