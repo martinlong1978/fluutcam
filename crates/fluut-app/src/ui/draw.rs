@@ -26,7 +26,7 @@ use fluut_model::project::{ArtworkKind, DisplayUnit};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// About how wide the window of the typed sizes is, points.
-const SIZES: f32 = 240.0;
+const SIZES: f32 = 350.0;
 /// How near the pointer must be to a place to catch at it, points.
 const REACH: f64 = 10.0;
 
