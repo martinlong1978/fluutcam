@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! `engrave` (D09 §2.6, D15b §2.4): V-carving along the exact medial axis
-//! of closed shapes. On a branch with clearance radius ρ the tip is at
-//! depth (ρ − Rt) / tan α, so the cone touches both walls. Where that
-//! would pass `max_depth` the area is left flat: the tool runs round it at
-//! `max_depth`, and the area is reported (`cam.engrave.flat_area`) for a
-//! clearing toolpath.
+//! `engrave` (D09 §2.6, D15b §2.4, D19 §4.5): V-carving along the exact
+//! medial axis of closed shapes. On a branch with clearance radius ρ the tip
+//! is at depth (ρ − Rt) / tan α, so the cone touches both walls. Where that
+//! would pass `max_depth` the area has a flat floor: the tool runs round it
+//! at `max_depth`, and clears what no tool before it did. Lines are followed
+//! at one depth. What the curves mean is in [`super::vcarve`].
 
-use super::contour::places;
-use super::contour_2d::selection_z;
-use super::depths::heights_at;
-use crate::chain::{chain_pieces, crossing};
-use crate::copies::{Use, distinct};
-use crate::drive::{areas, curve_pieces, nest};
+use super::vcarve::{
+    Carving, Walls, carving, flat_left, floor_left, floor_passes, start_not_cleared,
+};
 use crate::gouge::{self, Own};
 use crate::layout::levels;
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -20,134 +17,34 @@ use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::medial::{Edge, MedialAxis, medial_axis_monitored, overcut};
 use crate::region::{Region2, Seg2};
-use crate::toolpath::{CamError, Generated, Near, Role, StrategyInput, ToolpathType, prepare, tag};
+use crate::toolpath::{CamError, Generated, Near, Role, StrategyInput, ToolpathType, tag};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{LeadKind, resolve};
+use fluut_model::resolve::LeadKind;
 use fluut_path::ToolpathResult;
 
 #[derive(Debug)]
 pub struct Engrave;
 
-/// What the calculation needs, after validation.
-struct Setup {
-    /// The shapes by the top height they are cut from, each with its own.
-    shapes: Vec<(f64, Region2)>,
-    alpha: f64,
-    rt: f64,
-    max_depth: f64,
-    step_down: Option<f64>,
-    sharpen: bool,
-    tol: f64,
-    prep: crate::toolpath::Prepared,
-}
-
 impl Engrave {
-    /// The flat areas the V tool leaves at `max_depth` (D15b §2.4): the
-    /// shapes shrunk by Rt + `max_depth` · tan α. A command turns them into
-    /// a WireBody for a clearing toolpath (D15b §9, decision 9).
+    /// The flat areas of the shapes, where the tip of the V tool can go on
+    /// them (D15b §2.4): the shapes shrunk by Rt + `max_depth` · tan α.
     pub fn flat_areas(input: &StrategyInput) -> Result<Region2, CamError> {
-        let s = setup(input)?;
-        let rmax = rho_max(&s);
+        let c = carving(input)?;
+        let w = walls(input)?;
         Ok(Region2 {
-            loops: (s.shapes.iter())
-                .flat_map(|(_, r)| r.offset(-rmax).loops)
+            loops: (c.shapes.iter())
+                .flat_map(|(_, r)| w.floor(r).loops)
                 .collect(),
         })
     }
 }
 
-fn rho_max(s: &Setup) -> f64 {
-    s.rt + s.max_depth * libm::tan(s.alpha)
-}
-
-fn setup(input: &StrategyInput) -> Result<Setup, CamError> {
-    let tp = input.toolpath;
-    let fail = |d: Vec<Diagnostic>| CamError::Invalid(tag(d, tp));
-    let r0 = resolve(&tp.params, input.tool, input.material);
-    let tol = r0.passes.machining_tolerance.max(1e-4);
-    let g = input.geometry;
-    let chains = chain_pieces(
-        curve_pieces(
-            g,
-            &r0.geometry.drive_curves,
-            tol / 4.0,
-            "geometry.drive_curves",
-        )
-        .map_err(|d| fail(vec![d]))?,
-        g.tol_model().max(1e-5),
-    );
-    let prep = prepare(input, selection_z(&chains)).map_err(|e| match e {
-        CamError::Invalid(d) => fail(d),
-        e => e,
-    })?;
-    let mut errors = Vec::new();
-    if chains.is_empty() {
-        errors.push(Diagnostic::error(
-            "cam.geometry.drive.empty",
-            "the drive selection gives no curves to engrave",
-        ));
-    }
-    errors.extend(crossing(&chains, 0.5 * tol));
-    for ch in &chains {
-        if !ch.path.closed {
-            errors.push(Diagnostic::error(
-                "cam.pocket_2d.region.open",
-                format!(
-                    "a drive chain is not closed and cannot bound a shape: it stops at {}",
-                    places(&[ch.stop()])
-                ),
-            ));
-        } else if ch.self_intersects() {
-            errors.push(Diagnostic::error(
-                "cam.geometry.chain_self_intersects",
-                "a drive chain intersects itself",
-            ));
-        }
-    }
-    if !errors.is_empty() {
-        let mut d = prep.warnings;
-        d.extend(errors);
-        return Err(fail(d));
-    }
-    let Some(e) = prep.params.engrave().cloned() else {
-        return Err(CamError::Unavailable("not an engrave toolpath".into()));
-    };
-    let (Some(alpha), Some(max_depth)) = (input.tool.v_angle(), e.max_depth) else {
-        return Err(CamError::Unavailable("engrave needs a V tool".into()));
-    };
-    let chains = distinct(chains, 0.5 * tol, Use::Nest).chains;
-    let region = nest(chains.iter().map(|c| c.ccw_loop()).collect());
-    // Each shape has its own top height, that of its outer loop; `nest` keeps
-    // the order of the loops, and `areas` that of the outer ones.
-    let outer = (region.loops.iter().zip(&chains)).filter(|(l, _)| l.is_ccw());
-    let mut tops = Vec::new();
-    for (_, c) in outer {
-        let h = heights_at(input, &prep.params, c.z).map_err(|d| fail(vec![d]))?;
-        tops.push(h.top);
-    }
-    let mut shapes: Vec<(f64, Region2)> = Vec::new();
-    if tops.iter().all(|t| *t == prep.heights.top) {
-        shapes.push((prep.heights.top, region));
-    } else {
-        for (a, top) in areas(&region).into_iter().zip(tops) {
-            match shapes.iter_mut().find(|s| s.0 == top) {
-                Some(s) => s.1.loops.extend(a.loops),
-                None => shapes.push((top, a)),
-            }
-        }
-    }
-    Ok(Setup {
-        shapes,
-        alpha,
-        rt: input.tool.tip_radius(),
-        max_depth,
-        step_down: e.step_down,
-        sharpen: e.corner_sharpening,
-        tol: prep.params.passes.machining_tolerance.max(1e-4),
-        prep,
-    })
+/// The walls and the floor of the shapes, after validation.
+fn walls(input: &StrategyInput) -> Result<Walls, CamError> {
+    Walls::of(input.toolpath, input.tool)
+        .ok_or_else(|| CamError::Unavailable("engrave needs a V tool".into()))
 }
 
 impl ToolpathType for Engrave {
@@ -161,60 +58,101 @@ impl ToolpathType for Engrave {
 
     fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {
         let tp = input.toolpath;
-        let s = setup(input)?;
+        let s = carving(input)?;
+        let w = walls(input)?;
+        if tp.tool_list().is_some() {
+            // The session divides these before it calculates anything.
+            return Err(CamError::Unavailable(
+                "engrave with tools for its flat areas".into(),
+            ));
+        }
+        let Some(e) = s.prep.params.engrave().cloned() else {
+            return Err(CamError::Unavailable("not an engrave toolpath".into()));
+        };
         let mut diags = s.prep.warnings.clone();
+        diags.extend(start_not_cleared(input, &s, &w, e.line_depth));
         let fail = |m: String| {
             CamError::Invalid(tag(
                 vec![Diagnostic::error("cam.engrave.medial_axis", m)],
                 tp,
             ))
         };
-        let tan = libm::tan(s.alpha);
-        let rmax = rho_max(&s);
-        let depth = |rho: f64| ((rho - s.rt) / tan).clamp(0.0, s.max_depth);
-        let mut left_flat = false;
-        // What to cut of the shapes of each top height, and the levels.
+        // Where the tip may go on the floor, for links that stay down.
+        let mut safe: Vec<Region2> = Vec::new();
+        let mut floors: Vec<(f64, Region2)> = Vec::new();
+        // What to cut from each top height, and the levels.
         let mut plans: Vec<(f64, Vec<Item>, Vec<f64>)> = Vec::new();
         for (top, region) in &s.shapes {
             let axis =
                 medial_axis_monitored(region, input.monitor).map_err(|e| fail(e.to_string()))?;
             input.check();
-            let mut paths = paths_of(&carve_runs(&axis, &s, tan, rmax));
+            let mut paths = paths_of(&carve_runs(&axis, &w, e.corner_sharpening, s.tol));
             for p in &mut paths {
-                split_at_tip(p, s.rt);
+                split_at_tip(p, w.tip);
             }
             input.check();
             if let Some(m) = too_deep(region, &paths, s.tol + 2.0 * axis.detail) {
                 return Err(fail(m));
             }
             input.check();
-            let flat = region.offset(-rmax);
-            left_flat |= !flat.is_empty();
+            let floor = w.floor(region);
+            let mut first: Vec<Item> = Vec::new();
+            let bottom = top - w.limit;
+            let todo = if floor.is_empty() {
+                Region2::empty()
+            } else {
+                let foot = region.offset(-w.foot());
+                floor_left(input, &floor, &foot, (*top, bottom), s.tol)
+            };
+            if e.clear_flat {
+                let on = floor_passes(input, &floor, &todo, e.stepover, s.tol)
+                    .map_err(|d| CamError::Invalid(tag(vec![d], tp)))?;
+                for (a, rings) in on.areas {
+                    safe.push(a);
+                    let area = Some(safe.len() - 1);
+                    first.extend(rings.into_iter().map(|path| Item::Ring {
+                        path,
+                        depth: w.limit,
+                        area,
+                    }));
+                }
+            }
             let mut items: Vec<Item> = paths
                 .into_iter()
-                .map(|pts| Item::open(&pts, depth))
+                .map(|pts| Item::open(&pts, |rho| w.depth(rho)))
                 .collect();
-            items.extend(flat.loops.iter().map(|l| Item::Ring(Path2::from_loop(l))));
-            let deepest = items
-                .iter()
-                .map(|it| match it {
-                    Item::Open { depth, .. } => depth.iter().copied().fold(0.0, f64::max),
-                    Item::Ring(_) => s.max_depth,
-                })
-                .fold(0.0, f64::max);
+            items.extend(floor.loops.iter().map(|l| Item::Ring {
+                path: Path2::from_loop(l),
+                depth: w.limit,
+                area: None,
+            }));
+            floors.push((bottom, todo));
+            first.extend(order(items, input.near()));
+            plans.push((*top, first, Vec::new()));
+        }
+        for (top, items) in line_items(&s, e.line_depth) {
+            let items = order(items, input.near());
+            match plans.iter_mut().find(|p| p.0 == top) {
+                Some(p) => p.1.extend(items),
+                None => plans.push((top, items, Vec::new())),
+            }
+        }
+        for (top, items, zs) in &mut plans {
+            let deepest = items.iter().map(Item::deepest).fold(0.0, f64::max);
             // Levels stop at the deepest point of the path: deeper levels
             // would repeat the last one.
-            let zs = levels(*top, top - deepest, s.step_down, None);
-            plans.push((*top, order(items, input.near()), zs));
+            *zs = levels(*top, *top - deepest, e.step_down, None);
         }
-        if left_flat {
+        if !e.clear_flat {
+            diags.extend(flat_left(&floors, w.limit));
+        }
+        let lowest = (plans.iter())
+            .filter_map(|p| p.2.last())
+            .fold(f64::INFINITY, |a, z| a.min(*z));
+        if lowest < input.env.stock_bottom - 1e-9 && !input.on_sheet() {
             diags.push(Diagnostic::warning(
-                "cam.engrave.flat_area",
-                format!(
-                    "areas wider than the V cuts at max depth {} are left flat; add a clearing \
-                     toolpath for them",
-                    s.max_depth
-                ),
+                "cam.engrave.below_stock",
+                "the path goes below the stock bottom",
             ));
         }
         let top = plans.iter().map(|p| p.0).fold(s.prep.heights.top, f64::max);
@@ -223,11 +161,14 @@ impl ToolpathType for Engrave {
         let steps =
             input.steps(plans.iter().map(|p| p.2.len()).sum::<usize>() as u64 + 1 + gouge::STEPS);
         for (top, items, zs) in &plans {
+            let mut from = *top;
             for &z in zs {
                 steps.tick();
-                for it in items {
+                // Not again what is at its full depth.
+                for it in items.iter().filter(|it| top - it.deepest() < from - 1e-9) {
                     cuts.push(it.cut(*top, z));
                 }
+                from = z;
             }
         }
         let mut linking = s.prep.params.linking.clone();
@@ -239,7 +180,7 @@ impl ToolpathType for Engrave {
             linking: &linking,
             tool_diameter: input.tool.diameter,
             tol: s.tol,
-            safe: &[],
+            safe: &safe,
             curves: &[],
             model: None,
             offset_by: None,
@@ -260,6 +201,32 @@ impl ToolpathType for Engrave {
             diagnostics: tag(diags, tp),
         })
     }
+}
+
+/// The lines by the height of their surface, each at the depth `deep`.
+fn line_items(c: &Carving, deep: Option<f64>) -> Vec<(f64, Vec<Item>)> {
+    let mut out: Vec<(f64, Vec<Item>)> = Vec::new();
+    let Some(deep) = deep else {
+        return out;
+    };
+    for (top, line) in &c.lines {
+        let path = line.path.clone();
+        let item = if path.closed {
+            Item::Ring {
+                path,
+                depth: deep,
+                area: None,
+            }
+        } else {
+            let depth = vec![deep; path.segs.len() + 1];
+            Item::Open { path, depth }
+        };
+        match out.iter_mut().find(|p| p.0 == *top) {
+            Some(p) => p.1.push(item),
+            None => out.push((*top, vec![item])),
+        }
+    }
+    out
 }
 
 /// The message for paths that would cut into the walls, further than
@@ -308,9 +275,9 @@ struct Sample {
 /// The parts of the axis the V tool follows: chains between branch nodes,
 /// sampled, with insignificant corner ends pruned, flat areas cut out and
 /// the ends shallower than the tip trimmed.
-fn carve_runs(axis: &MedialAxis, s: &Setup, tan: f64, rmax: f64) -> Vec<Run> {
-    let tol = s.tol;
-    let z_scale = 1.0 / tan;
+fn carve_runs(axis: &MedialAxis, w: &Walls, sharpen: bool, tol: f64) -> Vec<Run> {
+    let rmax = w.on_floor();
+    let z_scale = 1.0 / w.tan;
     let mut out = Vec::new();
     for (chain, ends) in chains(axis) {
         let mut pts: Vec<Sample> = Vec::new();
@@ -377,10 +344,10 @@ fn carve_runs(axis: &MedialAxis, s: &Setup, tan: f64, rmax: f64) -> Vec<Run> {
             }
         }
         for mut run in split_flat(&pts, ends, rmax) {
-            if !s.sharpen && run.ends.contains(&End::Flat) && run.ends.contains(&End::Corner) {
+            if !sharpen && run.ends.contains(&End::Flat) && run.ends.contains(&End::Corner) {
                 continue;
             }
-            trim_tip(&mut run, s.rt);
+            trim_tip(&mut run, w.tip);
             if run.pts.len() >= 2 {
                 out.push(run);
             }
@@ -617,12 +584,20 @@ fn paths_of(runs: &[Run]) -> Vec<Vec<(Point2, f64)>> {
     out
 }
 
-/// A path to cut at every level: open along the axis with a depth at each
-/// point, or a closed ring round a flat area at `max_depth`.
+/// A path to cut at every level: open with a depth at each point, along the
+/// axis or a line, or a closed ring at one depth.
 #[derive(Clone, Debug)]
 enum Item {
-    Open { path: Path2, depth: Vec<f64> },
-    Ring(Path2),
+    Open {
+        path: Path2,
+        depth: Vec<f64>,
+    },
+    Ring {
+        path: Path2,
+        depth: f64,
+        /// The part of the floor that it clears, where links stay down.
+        area: Option<usize>,
+    },
 }
 
 impl Item {
@@ -638,6 +613,14 @@ impl Item {
         Item::Open {
             path: Path2::open(segs),
             depth: pts.iter().map(|q| depth(q.1)).collect(),
+        }
+    }
+
+    /// The largest depth.
+    fn deepest(&self) -> f64 {
+        match self {
+            Item::Open { depth, .. } => depth.iter().copied().fold(0.0, f64::max),
+            Item::Ring { depth, .. } => *depth,
         }
     }
 
@@ -657,7 +640,10 @@ impl Item {
     /// The cut at level `z`: depths clipped to it.
     fn cut(&self, top: f64, z: f64) -> Cut {
         match self {
-            Item::Ring(path) => Cut::flat(path.clone(), z, Turn::Left, top),
+            Item::Ring { path, depth, area } => Cut {
+                area: *area,
+                ..Cut::flat(path.clone(), (top - depth).max(z), Turn::Left, top)
+            },
             Item::Open { path, depth } => {
                 let mut acc = 0.0;
                 let mut profile = Vec::with_capacity(depth.len());
@@ -692,7 +678,7 @@ fn order(items: Vec<Item>, near: Near) -> Vec<Item> {
                     (h.distance(path.start()), false),
                     (h.distance(path.end()), true),
                 ],
-                (Item::Ring(path), Some(h)) => {
+                (Item::Ring { path, .. }, Some(h)) => {
                     vec![(path.at(near(path, h).0).0.distance(h), false)]
                 }
             };
@@ -711,12 +697,11 @@ fn order(items: Vec<Item>, near: Near) -> Vec<Item> {
         if rev {
             it = it.reversed();
         }
-        if let (Item::Ring(path), Some(h)) = (&it, here) {
-            it = Item::Ring(path.rotated(near(path, h).0, 1e-9));
+        if let (Item::Ring { path, .. }, Some(h)) = (&mut it, here) {
+            *path = path.rotated(near(path, h).0, 1e-9);
         }
         here = Some(match &it {
-            Item::Open { path, .. } => path.end(),
-            Item::Ring(path) => path.end(),
+            Item::Open { path, .. } | Item::Ring { path, .. } => path.end(),
         });
         out.push(it);
     }

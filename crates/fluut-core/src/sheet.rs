@@ -23,8 +23,11 @@ use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
 use fluut_cam::stock::Profile;
 use fluut_geom::{Aabb3, Affine, Point3, Vec3};
 use fluut_model::Diagnostic;
+use fluut_model::project::Toolpath;
 use fluut_model::project::{ClearanceSpec, Corner, SetupKind, SheetAt, SheetZ, ZeroSpec};
+use fluut_model::resolve::{Lines, resolve};
 use fluut_model::setup::ResolvedSetup;
+use fluut_model::tools::Tool;
 use fluut_path::{Segment, ToolpathResult};
 
 /// Slack for the rounding of the arithmetic, mm, as for the travel of the
@@ -263,6 +266,65 @@ pub fn check(s: &ResolvedSetup, r: &ToolpathResult) -> Option<Diagnostic> {
             format!("the tool cuts {below:.3} mm into the table, as this Sheet allows"),
         )
     })
+}
+
+/// The depths that are typed for the V-carving `t`, against what the Sheet `s`
+/// allows: known before the calculation, which can take long. [`check`] looks
+/// at the finished path all the same. Empty for the other types and kinds of
+/// Setup, and where the surface is not known yet.
+pub fn carving_too_deep(s: &ResolvedSetup, t: &Toolpath, tool: &Tool) -> Vec<Diagnostic> {
+    let r = resolve(&t.params, tool, s.material.as_deref());
+    let Some(e) = r.engrave() else {
+        return Vec::new();
+    };
+    let (Some(floor), Some(under), Some(([_, _, thick], ..))) =
+        (lowest_allowed(s), underside(s), placed(s))
+    else {
+        return Vec::new();
+    };
+    let h = &r.heights.top;
+    let top = match h.reference.as_str() {
+        // A drawing lies on the sheet.
+        "stock_top" | "selection" => under + thick,
+        "stock_bottom" => under,
+        _ => return Vec::new(),
+    } + h.offset.map_or(0.0, |o| o.v);
+    let below = |d: f64| (top - d < floor - SLACK).then_some(under - top + d);
+    let allowed = s.cut_through.v;
+    let mut out = Vec::new();
+    let deep = e.max_depth.filter(|_| t.params.is_set("passes.max_depth"));
+    let deep = deep.filter(|_| e.lines == Lines::Open);
+    if let Some(b) = deep.and_then(below) {
+        let d = Diagnostic::error(
+            "param.engrave.max_depth.sheet",
+            format!(
+                "the max depth goes {b:.3} mm below the sheet. This Sheet allows {allowed} mm \
+                 (`cut_through`)"
+            ),
+        );
+        out.push(d.at("passes.max_depth").on(&t.id));
+    }
+    let line = e.line_depth.and_then(below);
+    if let Some(b) = line.filter(|_| t.params.is_set("passes.line_width")) {
+        let d = Diagnostic::error(
+            "param.engrave.line_width.sheet",
+            format!(
+                "the depth for this line width goes {b:.3} mm below the sheet. This Sheet allows \
+                 {allowed} mm (`cut_through`)"
+            ),
+        );
+        out.push(d.at("passes.line_width").on(&t.id));
+    } else if let Some(b) = line {
+        let d = Diagnostic::error(
+            "param.engrave.line_depth.sheet",
+            format!(
+                "the line depth goes {b:.3} mm below the sheet. This Sheet allows {allowed} mm \
+                 (`cut_through`)"
+            ),
+        );
+        out.push(d.at("passes.line_depth").on(&t.id));
+    }
+    out
 }
 
 /// A warning for each edge of the Sheet `s` past which the tool cuts on the

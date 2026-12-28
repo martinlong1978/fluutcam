@@ -170,7 +170,7 @@ t.passes.tools = [
 ];
 ```
 
-`t.calculate()` then gives the sums of all the tools, and `parts` has the report of each one. `state`, `result_summary` and `diagnostics` are about all the tools together.
+`t.calculate()` then gives the sums of all the tools, and `parts` has the report of each one. A **V-carving** keeps its V tool in `tool`, and has the tools for its [flat areas](Add-a-Toolpath#a-v-carving-with-flat-areas) in `t.passes.flat_tools`, a list of the same kind. `state`, `result_summary` and `diagnostics` are about all the tools together.
 
 `t.calculate()` calculates that toolpath. `t.state` is `"not_calculated"`, `"done"`, `"stale"` or `"error"`. `t.result_summary` has `cut_length`, `rapid_length`, `min_z`, `max_z`, `min` and `max` when the state is `"done"`. `t.diagnostics` lists the last calculation's messages, each with `code`, `severity`, `message` and `field`. `t.remove()` deletes the toolpath.
 

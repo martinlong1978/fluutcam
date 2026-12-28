@@ -136,6 +136,7 @@ fn with_tool(g: &SetupGeometry, t: &Toolpath, tool: &Tool) -> Generated {
         machine: None,
         post: None,
         in_process: None,
+        flat_of: None,
         rotary: None,
         monitor: None,
     })

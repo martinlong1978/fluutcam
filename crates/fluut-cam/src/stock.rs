@@ -351,8 +351,9 @@ impl LayeredStock {
         self.less_cleared(r, lo.max(self.bottom))
     }
 
-    /// As [`LayeredStock::between`], from the layers alone.
-    fn layers_between(&self, lo: f64, hi: f64) -> Region2 {
+    /// As [`LayeredStock::between`], from the layers alone, which do not know
+    /// what a tool that is not flat cut below its full width.
+    pub(crate) fn layers_between(&self, lo: f64, hi: f64) -> Region2 {
         let lo = lo.max(self.bottom);
         if let Some(p) = &self.carried.prisms {
             return self.prisms_between(p, lo, hi);

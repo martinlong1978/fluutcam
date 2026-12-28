@@ -49,9 +49,9 @@ ribbon-move-down = Move down
 ribbon-duplicate = Duplicate
 ribbon-disable = Disable
 ribbon-add-tool = Add tool
-ribbon-add-tool-tooltip = Cuts the pocket with several tools, one after the other: the first takes the pocket, and each next one cuts what is left. Put the larger ones first.
+ribbon-add-tool-tooltip = Cuts with several tools, one after the other: the first takes the pocket, and each next one cuts what is left. For a V-carving it adds an end mill that clears the flat areas before the V tool. Put the larger ones first.
 ribbon-one-tool = Use one tool
-ribbon-one-tool-tooltip = Keeps the first tool of the list with its values, and takes the others out.
+ribbon-one-tool-tooltip = Keeps the first tool of the list with its values, and takes the others out. A V-carving keeps its V tool alone.
 ribbon-enable = Enable
 ribbon-delete = Delete
 ribbon-edit-machine = Edit machine…
@@ -587,6 +587,8 @@ broken-pick-again = Pick again
 # Inspector
 inspector-empty = Select a Setup or a toolpath.
 inspector-tool = Tool
+# The tool of a V-carving beside the list of tools for its flat areas
+inspector-v-tool = V tool
 inspector-tool-option = { $library }: { $shape } { $diameter }, { $name }
 tool-shape-flat = Flat
 tool-shape-ball = Ball
@@ -603,6 +605,8 @@ tools-remove = Remove tool { $number }
 # After a toolpath got a list of tools: feeds that were typed for its one tool
 tools-lost-feeds = These were typed for the one tool and are not used now, because in a list of tools they come from the cutting data of each tool: { $names }.
 tools-count = { $count } tools
+tools-flat = Tools for the flat areas: { $count }
+inspector-ridges = Ridges on a flat area: up to { $height } high, and higher in its corners.
 inspector-type = Type
 inspector-default = Default: { $value }
 inspector-default-none = Default: not set

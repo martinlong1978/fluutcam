@@ -362,3 +362,53 @@ fn the_places_left_are_marked_in_the_2d_view() {
         looks_at(&mut h, *p);
     }
 }
+
+/// The tools for the flat areas of a V-carving come with the same button, and
+/// the V tool stays (#146).
+#[test]
+fn a_v_carving_gets_an_end_mill_beside_its_v_tool() {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("vcarve"));
+    h.run_steps(2);
+    row(&h, "V-carve lettering").click();
+    h.run_steps(3);
+    let before = snapshot(&mut h).project.clone();
+    press(&mut h, "Add tool");
+    let first = "{ tool = \"fluut/starter#flat-6\" }";
+    assert_eq!(list(&mut h), [first]);
+    h.get_by_label("Tools for the flat areas: 1");
+    h.get_by_role_and_label(Role::ComboBox, "V tool");
+    h.get_by_role_and_label(Role::ComboBox, "Tool 1");
+    let r = snapshot(&mut h).revision;
+    enter(&mut h, "Stepover of tool 1", "tool.diameter/4");
+    newer(&mut h, r);
+    assert_eq!(
+        list(&mut h),
+        ["{ tool = \"fluut/starter#flat-6\", stepover = 1.5 }"]
+    );
+    // The way back leaves the V tool alone.
+    press(&mut h, "Remove tool 1");
+    assert_eq!(snapshot(&mut h).project, before);
+    h.get_by_role_and_label(Role::ComboBox, "Tool");
+}
+
+/// The ridges that the stepover of the V tool leaves stand under it.
+#[test]
+fn the_ridges_of_a_v_tool_stand_under_its_stepover() {
+    let mut h = harness();
+    h.step();
+    open(&mut h, project("vcarve"));
+    h.run_steps(2);
+    row(&h, "V-carve lettering").click();
+    h.run_steps(3);
+    app(&mut h).ui.inspector_tab = (fluut_model::Group::ALL.iter())
+        .position(|g| *g == fluut_model::Group::Passes)
+        .unwrap();
+    h.run_steps(2);
+    let r = snapshot(&mut h).revision;
+    enter(&mut h, "Stepover", "0.6");
+    newer(&mut h, r);
+    h.run_steps(3);
+    h.get_by_label_contains("Ridges on a flat area: up to 0.2 mm high");
+}

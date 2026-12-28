@@ -463,7 +463,7 @@ run in `three_axis`, `indexed` and `sheet` Setups.
 | `pocket_2d` | rough | Offset or raster pocket clearing in Z steps | 2D Pocket | v1 |
 | `contour_2d` | finish | Profile along curves or walls; multiple depths, finishing passes, tabs, lead-in/out | 2D Contour | v1 |
 | `trace` | finish | Follow curves at their Z or a set depth; optional side offset | Trace | v1 |
-| `engrave` | finish | V-carving: V tool, depth varies with curve width (medial axis) | Engrave | v1 |
+| `engrave` | finish | V-carving: V tool, depth varies with curve width (medial axis); flat areas cleared by end mills or by the V tool; raised shapes inside a border; open curves as lines | Engrave | v1 |
 | `chamfer_2d` | finish | Chamfer along edges with a V or chamfer tool | 2D Chamfer | v1 |
 | `bore` | finish | Helical milling of a cylindrical hole or boss (HelixSegments, 03 §3.4) | Bore | v1 |
 | `slot` | finish | Slot along its centre line | Slot | later |
@@ -538,7 +538,7 @@ Passes-group parameters per v1 type. Common groups are in 03 §3.10.2. Every typ
 | `pocket_2d` | pattern (offset/raster), stepover, step-down, stock to leave, direction |
 | `contour_2d` | side (auto, inside/outside for closed chains, left/right for open, on), finish every level, compensation (computer / control / wear), multiple depths (count, step), finishing passes (count, stepover), last pass (allowance, direction), skin (thickness, cut off or not), tabs (positions, width, height, ramp angle), start point per curve |
 | `trace` | depth (curve Z or set depth), side offset, multiple depths |
-| `engrave` | max depth; flat-bottom area left for a separate clearing toolpath; corner sharpening. V tool required |
+| `engrave` | max depth, step-down, corner sharpening; flat areas: list of clearing tools, clearing by the V tool, its stepover; border (curves or distance); lines (open curves or all), line depth or line width. V tool with a sharp or a flat tip required. One toolpath in the project; with clearing tools it is calculated and posted as one toolpath for each tool, the V tool last |
 | `chamfer_2d` | chamfer width, tip offset, side |
 | `bore` | pitch per turn, direction, finishing pass, bottom clean-up circle |
 | `drill` | cycle (drill, spot, dwell, peck, chip-break, tap, ream, bore), peck depth, dwell, retract mode, hole order |

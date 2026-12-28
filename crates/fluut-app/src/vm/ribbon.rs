@@ -22,8 +22,8 @@ use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
 use crate::vm::artwork::edit::why_not_centre;
 use fluut_core::artwork::users;
-use fluut_model::project::{SetupKind, TOOL_LIST, Toolpath};
-use fluut_model::{Params, ToolpathTypeId};
+use fluut_model::ToolpathTypeId;
+use fluut_model::project::{SetupKind, TOOL_LIST, Toolpath, tool_list_field};
 
 /// A workflow stage: one ribbon tab (D13 §2).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
@@ -940,11 +940,12 @@ enum ToolsOf {
 
 impl ToolsOf {
     fn new(t: &Toolpath) -> ToolsOf {
-        if Params::meta(t.kind(), TOOL_LIST).is_none() {
+        let field = tool_list_field(t.kind());
+        if field.is_none() {
             ToolsOf::OnlyOne
         } else if t.tool_list().is_some() {
             ToolsOf::List
-        } else if t.tool.is_empty() {
+        } else if t.tool.is_empty() && field == Some(TOOL_LIST) {
             ToolsOf::None
         } else {
             ToolsOf::One

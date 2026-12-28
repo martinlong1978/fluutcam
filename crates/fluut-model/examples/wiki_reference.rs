@@ -580,7 +580,7 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
 
 fn index_page(cat: &BTreeMap<String, String>) -> String {
     let mut s = format!("{MARK}\n\n# Toolpath types\n\n");
-    s.push_str("A toolpath is one cutting job, with one tool or, for a pocket, with several: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
+    s.push_str("A toolpath is one cutting job, with one tool or, for a pocket and a V-carving, with several: for example a pocket, a contour or a finishing pass over a 3-D surface. This page lists every type FluutCAM has. Each type has its own page with every setting, its unit and its default.\n\n");
     s.push_str("To add one to a Setup, see [Add a toolpath](Add-a-Toolpath). 3-D types do not need curves picked; 2-D types cut along curves or faces you select, which the app cannot pick yet (see [Known limits](Known-Limits)).\n\n");
     s.push_str("Every type keeps the tool's holder and shank off the model, and warns where they would meet the stock, while it calculates, when the tool has an overall length and a holder, a flute length, or a shank wider than the cutter (see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).\n\n");
     for c in [

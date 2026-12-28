@@ -43,7 +43,8 @@ pub fn tool_r_text(tool: Option<&Tool>, material: Option<&str>) -> String {
          tool.parts = {:?}\n",
         t.shape,
         t.diameter,
-        t.corner_radius(),
+        // Of a V tool it only decides whether the tool may be used.
+        t.corner_radius.unwrap_or(t.corner_radius()),
         opt(t.flute_length),
         t.centre_cutting,
         opt(t.half_angle_deg),

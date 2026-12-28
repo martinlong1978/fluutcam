@@ -15,10 +15,15 @@
 //! [`parts`] is the only place that knows how a type is divided.
 
 use fluut_cam::StrategyInput;
-use fluut_cam::strategy::{Reach, pocket_left};
-use fluut_model::params::{Num, PValue, ParamMap, ToolpathTypeId};
-use fluut_model::project::{PART, Project, TOOL_LIST, Toolpath, plan_id};
+use fluut_cam::strategy::{FlatOf, Reach, flat_depth, pocket_left};
+use fluut_model::hash::toolpath_r_text;
+use fluut_model::params::{Group, HeightSpec, Num, PValue, ParamMap, Params, ToolpathTypeId};
+use fluut_model::project::{
+    FLAT_TOOLS, PART, Project, TOOL_LIST, Toolpath, plan_id, tool_list_field,
+};
+use fluut_model::resolve::{Lines, resolve};
 use fluut_model::tools::{Tool, ToolStore};
+use fluut_model::validate::ValidateCx;
 use fluut_model::{Diagnostic, validate};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -36,6 +41,9 @@ pub struct Part {
     /// How near each tool of the plan comes to the walls. Only the last part
     /// of a pocket has it: its calculation says what no tool reaches.
     pub reach: Vec<Reach>,
+    /// Of a tool that clears the flat areas of a V-carving: the part of the
+    /// V tool, whose floor it is.
+    pub flat_of: Option<Toolpath>,
     /// What is not as usual about the plan here.
     pub notes: Vec<Diagnostic>,
 }
@@ -46,14 +54,37 @@ impl Part {
     }
 
     /// What the result of the part has from the rest of the plan, for its
-    /// hash: all that [`Part::told`] looks at.
-    pub(crate) fn text(&self) -> String {
-        format!("last = {} {:?}", self.is_last(), self.reach)
+    /// hash: all that [`Part::told`] looks at, and the V-carving whose floor
+    /// it clears.
+    pub(crate) fn text(&self, tools: &ToolStore, material: Option<&str>) -> String {
+        let mut s = format!("last = {} {:?}", self.is_last(), self.reach);
+        if let Some(v) = &self.flat_of {
+            let v = toolpath_r_text(v, tools.get(v.tool_ref()), material);
+            s.push_str(&format!("\nflat areas of:\n{v}"));
+        }
+        s
+    }
+
+    /// The V-carving for the calculation of the part.
+    pub(crate) fn flat_of<'a>(&'a self, tools: &'a ToolStore) -> Option<FlatOf<'a>> {
+        let toolpath = self.flat_of.as_ref()?;
+        let tool = tools.get(toolpath.tool_ref())?;
+        Some(FlatOf { toolpath, tool })
     }
 
     /// The messages of the part's calculation as those of the plan: what one
     /// tool does not do is no news when another one does it.
     pub(crate) fn told(&self, input: &StrategyInput, diags: &mut Vec<Diagnostic>) {
+        if self.flat_of.is_some() {
+            // The V tool clears what is too narrow for this one.
+            diags.retain(|d| d.code != "cam.pocket_2d.region.unreachable");
+            for d in diags {
+                if d.code == "cam.pocket_2d.start_not_cleared" {
+                    d.code = "cam.engrave.start_not_cleared".into();
+                }
+            }
+            return;
+        }
         diags.retain(|d| match d.code.as_str() {
             // `cam.pocket_2d.left` says it for all the tools together.
             "cam.pocket_2d.region.unreachable" => false,
@@ -110,6 +141,13 @@ impl<'a> Divided<'a> {
         self.parts.get(id)
     }
 
+    /// The toolpath whose picks the calculation of `t` gets: `t`, or the
+    /// V-carving whose flat areas it clears.
+    pub fn picks_of<'b>(&'b self, t: &'b Toolpath) -> &'b Toolpath {
+        let v = self.part(&t.id).and_then(|p| p.flat_of.as_ref());
+        v.unwrap_or(t)
+    }
+
     /// The toolpaths that `id` of the project is calculated as, in their
     /// order: itself when it is no plan. For the id of a part, that part.
     pub fn parts_of(&self, id: &str) -> Vec<&Toolpath> {
@@ -138,10 +176,14 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
         .collect();
     let made: Vec<Toolpath> = match t.kind() {
         ToolpathTypeId::Pocket2d => pocket(t, list, tools),
+        ToolpathTypeId::Engrave => carving(t, list, tools),
         // No other type has a list.
         _ => return Vec::new(),
     };
     let of = made.len();
+    // The last part of a V-carving is the V tool.
+    let v = (t.kind() == ToolpathTypeId::Engrave).then(|| made.last().cloned());
+    let v = v.flatten();
     let reach: Vec<Reach> = (made.iter().zip(list).zip(&sizes))
         .filter_map(|((tp, _), d)| {
             Some(Reach {
@@ -164,17 +206,27 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
                     i + 1
                 ),
             );
-            notes.push(d.at(TOOL_LIST).on(&tp.id));
+            notes.push(
+                d.at(tool_list_field(t.kind()).unwrap_or(TOOL_LIST))
+                    .on(&tp.id),
+            );
+        }
+        if of == 1 && v.is_some() {
+            // Only the whole toolpath still has the list that is not used.
+            let all = validate::validate(t, &ValidateCx::new(tools.get(t.tool_ref())));
+            let unused = |d: &Diagnostic| d.code == "param.engrave.lines.unused";
+            notes.extend(all.into_iter().filter(unused).map(|d| d.on(&tp.id)));
         }
         let p = Part {
             plan: t.id.clone(),
             number: i + 1,
             of,
-            reach: if i + 1 == of {
+            reach: if i + 1 == of && v.is_none() {
                 reach.clone()
             } else {
                 Vec::new()
             },
+            flat_of: v.clone().filter(|_| i + 1 < of),
             notes,
         };
         (tp, p)
@@ -281,4 +333,80 @@ fn pocket(t: &Toolpath, list: &[ParamMap], tools: &ToolStore) -> Vec<Toolpath> {
         tp
     };
     list.iter().enumerate().map(one).collect()
+}
+
+/// The V-carving `t`: a pocket for each tool that clears its flat areas, and
+/// then the V tool, which takes the walls and what the others left. Nothing
+/// when the V tool or its depth is not right: the validation says so.
+fn carving(t: &Toolpath, list: &[ParamMap], tools: &ToolStore) -> Vec<Toolpath> {
+    let Some(tool) = tools.get(t.tool_ref()) else {
+        return Vec::new();
+    };
+    let Some((deep, foot)) = flat_depth(t, tool) else {
+        return Vec::new();
+    };
+    let lines = resolve(&t.params, tool, None).engrave().map(|e| e.lines);
+    // Lines have no flat areas.
+    let list = if lines == Some(Lines::All) { &[] } else { list };
+    let previous = || Some(PValue::Enum("previous".into()));
+    let base = clearing(t, deep, foot);
+    let mut made: Vec<Toolpath> = (list.iter().enumerate())
+        .map(|(i, e)| {
+            let mut tp = with_tool(&base, e, i + 1, tools);
+            if i > 0 {
+                set(&mut tp, "geometry.rest_from", previous());
+            }
+            tp
+        })
+        .collect();
+    let n = made.len() + 1;
+    let mut v = Toolpath {
+        id: format!("{}{PART}{n}", t.id),
+        name: format!("{}, {}", t.name, tool_name(tool)),
+        ..t.clone()
+    };
+    set(&mut v, FLAT_TOOLS, None);
+    if n > 1 {
+        set(&mut v, "geometry.rest_from", previous());
+    }
+    made.push(v);
+    made
+}
+
+/// The flat areas of the V-carving `t` as a pocket, `deep` below the surface
+/// and `foot` inside the edge, without a tool. It has all settings of `t`
+/// that are not about the V tool itself.
+fn clearing(t: &Toolpath, deep: f64, foot: f64) -> Toolpath {
+    let kind = ToolpathTypeId::Pocket2d;
+    let mut tp = Toolpath {
+        params: Params::new(kind),
+        ..t.clone()
+    };
+    for group in Group::ALL {
+        for m in kind.group_fields(group) {
+            let path = format!("{}.{}", group.key(), m.key);
+            let of_v = matches!(
+                path.as_str(),
+                "tool_params.spindle_rpm"
+                    | "tool_params.feed"
+                    | "geometry.rest_from"
+                    | "passes.stepover"
+                    | "passes.step_down"
+                    | "linking.ramp"
+            );
+            if !of_v && let Some(v) = t.params.get(&path) {
+                set(&mut tp, &path, Some(v.clone()));
+            }
+        }
+    }
+    let (reference, offset) = match t.params.get("heights.top") {
+        Some(PValue::Height(h)) => (h.reference.as_str(), h.offset.map_or(0.0, |o| o.v)),
+        _ => ("stock_top", 0.0),
+    };
+    let bottom = HeightSpec::new(reference, offset - deep);
+    let num = |x| Some(PValue::Num(Num::float(x)));
+    set(&mut tp, "heights.bottom", Some(PValue::Height(bottom)));
+    set(&mut tp, "passes.stock_to_leave", num(foot));
+    set(&mut tp, "passes.stock_to_leave_axial", num(0.0));
+    tp
 }

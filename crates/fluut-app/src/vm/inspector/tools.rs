@@ -2,16 +2,19 @@
 
 //! The list of tools of a toolpath (#144) as the inspector shows it, in the
 //! place of its one tool: each tool with its state and time and with what it
-//! has in place of its presets.
+//! has in place of its presets. The tools that clear the flat areas of a
+//! V-carving (#146) are a list beside its V tool.
 
 use super::*;
 use crate::vm::playback::clock;
-use crate::vm::tool_list::{VALUES, is_of_one_tool, tool_of};
+use crate::vm::tool_list::{VALUES, is_of_one_tool, list_meta, tool_of};
 use crate::vm::tree::PartRow;
-use fluut_model::project::{TOOL_LIST, part_of};
+use fluut_model::project::{FLAT_TOOLS, part_of, tool_list_field};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ToolListVm {
+    /// The toolpath has a tool of its own beside the list, which cuts last.
+    pub beside: bool,
     /// "3 tools", and the time of all of them once it is known.
     pub summary: String,
     pub help: String,
@@ -46,13 +49,18 @@ enum At<'a> {
 /// Where `d` belongs in the list of `tp`; `None` when it belongs somewhere
 /// else, or there is no list.
 fn at(tp: &Toolpath, d: &Diagnostic) -> Option<At<'static>> {
-    tp.tool_list()?;
+    let list = tp.tool_list()?;
+    let of_list = tool_list_field(tp.kind())?;
     let field = d.field.as_deref()?;
     let part = d.toolpath.as_deref().and_then(part_of);
     let number = part.and_then(|(_, n)| n.checked_sub(1));
+    // What is not about a tool of the list is about the tool beside it.
+    if of_list == FLAT_TOOLS && field != of_list && number.is_none_or(|n| n >= list.len()) {
+        return None;
+    }
     if d.code.starts_with("param.tools.") {
         // `param.tools.value` names the field that is wrong beside a list.
-        return match (field == "tool" || field == TOOL_LIST, number) {
+        return match (field == "tool" || field == of_list, number) {
             (true, Some(n)) => Some(At::Tool(Some(n), "tool")),
             (true, None) => Some(At::List),
             (false, _) => None,
@@ -80,7 +88,8 @@ impl ToolListVm {
         diags: &[Diagnostic],
     ) -> Option<ToolListVm> {
         let list = cx.tp.tool_list()?;
-        let m = cx.meta(TOOL_LIST)?;
+        let (field, m) = list_meta(cx.tp.kind())?;
+        let beside = field == FLAT_TOOLS;
         let of = |want: &dyn Fn(At) -> bool| {
             let here = diags.iter().filter(|d| at(cx.tp, d).is_some_and(want));
             here.map(DiagVm::of).collect::<Vec<_>>()
@@ -100,13 +109,9 @@ impl ToolListVm {
                 .filter(|f| f.key != "tool")
                 .map(|f| FieldVm {
                     diagnostics: here(f.key),
-                    label: field_label_of(
-                        cx.tp.kind().as_str(),
-                        &format!("{TOOL_LIST}.{}", f.key),
-                        f,
-                    ),
+                    label: field_label_of(cx.tp.kind().as_str(), &format!("{field}.{}", f.key), f),
                     ..own.field_of(
-                        format!("{TOOL_LIST}.{i}.{}", f.key),
+                        format!("{field}.{i}.{}", f.key),
                         f,
                         e.get(f.key),
                         &format!("help-passes-tools-{}", f.key),
@@ -124,11 +129,19 @@ impl ToolListVm {
                 can_move_down: i + 1 < list.len(),
             });
         }
-        let count = tools_text(list.len());
-        let time = s.times.get(&cx.tp.id).map(|t| clock(*t));
+        let summary = if beside {
+            // The time of the toolpath is not that of the list.
+            tr_args("tools-flat", &[("count", &list.len().to_string())])
+        } else {
+            let count = tools_text(list.len());
+            let time = s.times.get(&cx.tp.id).map(|t| clock(*t));
+            time.map_or(count.clone(), |t| format!("{count}, {t}"))
+        };
+        let help = format!("help-{}", field.replace('.', "-"));
         Some(ToolListVm {
-            summary: time.map_or(count.clone(), |t| format!("{count}, {t}")),
-            help: help_text("help-passes-tools", None).unwrap_or_default(),
+            beside,
+            summary,
+            help: help_text(&help, None).unwrap_or_default(),
             entries,
             diagnostics: of(&|a| a == At::List),
         })

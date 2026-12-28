@@ -99,6 +99,45 @@ In the project file the list is `tools` in the passes, in place of the `tool` of
     wall_allowance = 0.2
 ```
 
+## A V-carving with flat areas
+
+An **Engrave** toolpath carves closed curves with a V tool. The tool runs along the middle of each shape and goes deeper where the shape is wider, so that the walls meet the surface on the drawing. **Max depth** (Passes tab) is the limit. Where a shape is wider than the V tool cuts at that depth, it gets a flat area. The V tool can clear that area itself, but an end mill is much faster and leaves no ridges.
+
+1. Select the curves and add **Engrave**. Choose the V tool on the **Tool** tab.
+2. Type the **Max depth** on the **Passes** tab. On a Sheet it must be given.
+3. Click **Add tool**, in the inspector or in the same places as for a pocket. The **Tool** tab now has the V tool, and below it **Tools for the flat areas** with a 6 mm end mill. Choose the end mill that you want. Add a smaller one for narrow places.
+4. **Calculate**.
+
+![A V-carving with raised letters: the V tool and the end mill for the flat areas in the inspector, and a row for each in the Browser](images/v-carve-tools.png)
+
+**The tools.** The end mills cut first, in the order of the list, and the V tool comes last. An end mill stays clear of the sloping wall, also at its foot. The V tool cuts the walls, and clears what the end mills could not reach: corners, and places that are too narrow. All of them go down to the same floor. The list works like that of a pocket, with one difference: the speeds, the **Step down** and the **Stepover** in the other tabs are those of the V tool. **Use one tool** takes the end mills out and leaves the V tool. An end mill that fits nowhere has a row without a path, and the program has no tool change for it.
+
+**Ridges.** Where the V tool clears a flat area, it leaves a low ridge between two passes. The line below its **Stepover** says how high they are. Without a value the ridges between straight passes are at most 0.1 mm high; in the corners of a flat area they are higher. With a sharp V tool this takes a very small stepover, so look at the time before you let it clear a large area alone: the letters in the picture take 4 minutes with the end mill, and 43 minutes without it.
+
+**V tool clears flat areas** (Passes tab): turn this off and the V tool only goes round the flat areas. What is then left is named by a warning. Click it to go to the places.
+
+**Raised letters.** Give a **Border** on the Geometry tab: a distance from the shapes, or closed curves that go round all of them. The area between the border and the shapes is cut, and the shapes stay. An end mill fits only where the border is wide enough: it needs its own width and the foot of the slope on both sides.
+
+![The simulation of raised letters: the ground round them is flat, and the walls slope](images/v-carve-raised.png)
+
+**Start depth** (Heights tab): to carve in the floor of a pocket, give it the depth of that floor. The shapes have their size at the start depth, and **Max depth** counts from there. A V tool is wider higher up, so the pocket must be larger than the drawing. A warning says when there is still material in the way.
+
+**Lines.** An open curve is cut as one line. Give a **Line depth** or a **Line width**. Shapes and lines can be in one toolpath. For text in a single-line font set **Curves cut as lines** to `all`, since letters like O are closed. A warning tells you when a line is nearly closed: it is probably an outline with a gap.
+
+**The tip of the V tool** can be sharp or flat (**Tip diameter** in the tool library). A tool with a corner radius is refused, because the calculation would cut the walls too far. The message gives the flat tip to enter in its place.
+
+In the project file:
+
+```toml
+    [setup.toolpath.geometry]
+    drive_curves = [{ artwork = "a1" }]
+    border = { distance = 12 }
+
+    [setup.toolpath.passes]
+    max_depth = 2
+    flat_tools = [{ tool = "shop#flat-6" }, { tool = "shop#flat-2", stepover = 0.8 }]
+```
+
 ## Change a setting
 
 Select the toolpath. The browser also lets you rename, duplicate, reorder, disable and delete it: see the [Interface tour](Interface-Tour). The inspector has five tabs: **Tool**, **Geometry**, **Heights**, **Passes** and **Linking**.

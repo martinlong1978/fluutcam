@@ -31,10 +31,12 @@ fn filters_follow_the_field() {
     assert_eq!(f(T::Drill, "geometry.drive_faces"), PickFilter::Cylinders);
     assert_eq!(f(T::Bore, "geometry.drive_faces"), PickFilter::Cylinders);
     assert_eq!(f(T::Drill, "geometry.drive_curves"), PickFilter::Curves);
-    assert_eq!(
-        f(T::Parallel, "geometry.boundary.curves"),
-        PickFilter::Curves
-    );
+    for (kind, path) in [
+        (T::Parallel, "geometry.boundary.curves"),
+        (T::Engrave, "geometry.border.curves"),
+    ] {
+        assert_eq!(f(kind, path), PickFilter::Curves, "{path}");
+    }
 }
 
 #[test]

@@ -25,7 +25,17 @@ pub fn depth_field(p: &Params) -> Option<&'static str> {
             Some(PValue::Enum(m)) if m == "curve" => Some("passes.curve_depth"),
             _ => Some("heights.bottom"),
         },
-        T::Engrave => Some("passes.max_depth"),
+        // Shapes have the one, lines one of the others. Without a word about
+        // lines there are shapes.
+        T::Engrave => {
+            let all = matches!(p.get("passes.lines"), Some(PValue::Enum(m)) if m == "all");
+            let line = ["passes.line_width", "passes.line_depth"];
+            match line.into_iter().find(|f| p.is_set(f)) {
+                Some(f) if all || !p.is_set("passes.max_depth") => Some(f),
+                None if all => Some("passes.line_depth"),
+                _ => Some("passes.max_depth"),
+            }
+        }
         // The width of the chamfer and the angle of the tool give the depth.
         T::Chamfer2d => Some("passes.chamfer_width"),
         T::ManualNc => None,

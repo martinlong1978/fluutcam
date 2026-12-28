@@ -9,7 +9,7 @@ use crate::drive::curve_pieces;
 use crate::path2::seg_closest;
 use crate::region::Seg2;
 use crate::strategy::places;
-use crate::strategy::{chamfer_2d, contour_2d};
+use crate::strategy::{chamfer_2d, contour_2d, vcarve};
 use crate::toolpath::StrategyInput;
 use fluut_geom::{Interval, Point2, Point3};
 use fluut_model::Diagnostic;
@@ -129,10 +129,10 @@ pub(crate) fn warnings(input: &StrategyInput) -> Vec<Diagnostic> {
     let g = input.geometry;
     let field = "geometry.drive_curves";
     let drive = match kind {
-        T::Pocket2d | T::OptimisedLoad2d | T::Engrave => {
+        T::Pocket2d | T::OptimisedLoad2d => {
             curve_pieces(g, &p.geometry.drive_curves, tol / 4.0, field).map(|v| (v, Use::Nest))
         }
-        T::Trace => {
+        T::Trace | T::Engrave => {
             curve_pieces(g, &p.geometry.drive_curves, tol / 4.0, field).map(|v| (v, Use::Follow))
         }
         T::Contour2d => contour_2d::drive_pieces(g, &p.geometry, tol).map(|v| (v, Use::Follow)),
@@ -142,11 +142,27 @@ pub(crate) fn warnings(input: &StrategyInput) -> Vec<Diagnostic> {
     let field_b = "geometry.boundary.curves";
     let boundary = (p.geometry.boundary.as_ref())
         .map(|b| curve_pieces(g, &b.curves, tol / 4.0, field_b).map(|v| (v, Use::Nest)));
-    let mut out = Vec::new();
+    let border = (p.geometry.border.as_ref())
+        .map(|b| curve_pieces(g, &b.curves, tol / 4.0, vcarve::BORDER).map(|v| (v, Use::Nest)));
+    let mut picked = Vec::new();
     // A pick that cannot be read is an error of the type itself.
-    for (r, field) in [(Some(drive), field), (boundary, field_b)] {
+    for (r, field) in [
+        (Some(drive), field),
+        (boundary, field_b),
+        (border, vcarve::BORDER),
+    ] {
         let Some(Ok((pieces, how))) = r else { continue };
         let chains = chain_pieces(pieces, g.tol_model().max(1e-5));
+        match p.engrave() {
+            Some(e) if how == Use::Follow => {
+                let (shapes, lines) = vcarve::sorted(chains, e.lines);
+                picked.extend([(shapes, Use::Nest, field), (lines, Use::Follow, field)]);
+            }
+            _ => picked.push((chains, how, field)),
+        }
+    }
+    let mut out = Vec::new();
+    for (chains, how, field) in picked {
         let d = distinct(chains, 0.5 * tol, how);
         if let Some(first) = d.copies.first() {
             let (n, are) = match d.copies.len() {

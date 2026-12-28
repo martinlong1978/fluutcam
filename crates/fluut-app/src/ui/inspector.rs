@@ -664,8 +664,13 @@ fn toolpath(
         return;
     };
     let tools = tab.group == Group::ToolParams;
-    if tools && t.tools.is_none() {
-        tool_row(ui, jobs, &t.id, &t.tool);
+    if tools && t.tools.as_ref().is_none_or(|l| l.beside) {
+        let name = tr(if t.tools.is_some() {
+            "inspector-v-tool"
+        } else {
+            "inspector-tool"
+        });
+        tool_row(ui, jobs, &t.id, &t.tool, &name);
         ui.separator();
     }
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -686,10 +691,10 @@ fn toolpath(
 }
 
 /// The tool dropdown, with why the tool does not suit under it.
-fn tool_row(ui: &mut egui::Ui, jobs: &mut Jobs, tp: &str, v: &ToolChoiceVm) {
+fn tool_row(ui: &mut egui::Ui, jobs: &mut Jobs, tp: &str, v: &ToolChoiceVm, name: &str) {
     let chosen = ui
         .horizontal(|ui| {
-            let label = ui.label(tr("inspector-tool"));
+            let label = ui.label(name);
             help::mark(ui, ("tool", tp), &v.help);
             tool_picker(ui, ("tool", tp), v, label.id)
         })
@@ -832,6 +837,10 @@ fn field(
                     .small()
                     .color(c(p.weak_text)),
             );
+        }
+        if let Some(note) = &f.note {
+            let text = egui::RichText::new(note).small().color(c(p.weak_text));
+            ui.add(egui::Label::new(text).wrap());
         }
         entry_message(ui, state, &f.path);
         for d in &f.diagnostics {

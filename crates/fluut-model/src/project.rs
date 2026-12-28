@@ -919,15 +919,31 @@ impl Toolpath {
     /// (D19 §4.2): it is divided into a toolpath for each before anything
     /// is calculated. `None` for a toolpath with one tool.
     pub fn tool_list(&self) -> Option<&[ParamMap]> {
-        match self.params.get(TOOL_LIST) {
+        let field = tool_list_field(self.kind())?;
+        match self.params.get(field) {
+            // Without tools for its flat areas `engrave` has its own only.
+            Some(PValue::Tables(l)) if l.is_empty() && field == FLAT_TOOLS => None,
             Some(PValue::Tables(l)) => Some(l),
             _ => None,
         }
     }
 }
 
-/// The field with the list of tools.
+/// The list of tools of `pocket_2d`, in the place of its one tool.
 pub const TOOL_LIST: &str = "passes.tools";
+
+/// The list of tools that clear the flat areas of `engrave`, before the tool
+/// of the toolpath.
+pub const FLAT_TOOLS: &str = "passes.flat_tools";
+
+/// The field with the list of tools of a type that has one.
+pub fn tool_list_field(kind: ToolpathTypeId) -> Option<&'static str> {
+    match kind {
+        ToolpathTypeId::Pocket2d => Some(TOOL_LIST),
+        ToolpathTypeId::Engrave => Some(FLAT_TOOLS),
+        _ => None,
+    }
+}
 
 /// What stands between the id of a plan and the number of a part of it,
 /// `t5~2`. No id in a file may have it.

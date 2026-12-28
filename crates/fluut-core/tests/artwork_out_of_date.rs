@@ -99,6 +99,35 @@ flute_length = 20
   plunge = 300
   stepover = 0.5
   step_down = 1.0
+
+[[tool]]
+id = "vee"
+name = "60 degree V"
+number = 6
+shape = "v"
+diameter = 12.0
+half_angle_deg = 30
+tip_diameter = 0.2
+flute_length = 21
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 16000
+  feed = 1200
+  plunge = 500
+
+[[tool]]
+id = "wide"
+name = "90 degree V"
+number = 7
+shape = "v"
+diameter = 12.0
+half_angle_deg = 45
+flute_length = 22
+  [[tool.preset]]
+  material = "MDF"
+  rpm = 16000
+  feed = 1300
+  plunge = 500
 "#;
 
 /// The curves of `one.dxf`: layer, then the lines of the entity.
@@ -142,8 +171,9 @@ const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" heigh
 /// depends on what those before it on the same Setup left of the stock.
 /// `t8` is on a 3-axis Setup and cuts the drawing itself. That Setup has the
 /// bodies of all files, so every new version of a file changes it. `t9` has a
-/// list of tools.
-const PATHS: [(&str, &str, &str); 9] = [
+/// list of tools. `t10` is a V-carving inside a border, with tools for its
+/// flat areas.
+const PATHS: [(&str, &str, &str); 10] = [
     ("t1", "trace", "drive_curves = [{ artwork = \"a1\" }]"),
     (
         "t2",
@@ -162,14 +192,22 @@ const PATHS: [(&str, &str, &str); 9] = [
     ),
     ("t8", "trace", "drive_curves = [{ body = \"b-g1.1\" }]"),
     ("t9", "pocket_2d", "drive_curves = [{ artwork = \"a2\" }]"),
+    (
+        "t10",
+        "engrave",
+        "drive_curves = [{ artwork = \"a2\" }]\n    \
+         border = { curves = [{ artwork = \"a4\" }] }",
+    ),
 ];
 
 /// What is calculated: the toolpaths, and the parts of the one with a list.
-const NODES: [&str; 11] = [
-    "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9~1", "t9~2", "t9~3",
+const NODES: [&str; 14] = [
+    "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9~1", "t9~2", "t9~3", "t10~1", "t10~2",
+    "t10~3",
 ];
 
 const LIST: [&str; 3] = ["shop#big", "shop#flat", "shop#small"];
+const FLAT: [&str; 2] = ["shop#big", "shop#small"];
 
 /// The file text of a list, of `tool` or `tool, stepover = 1`.
 fn list_text(tools: &[&str]) -> String {
@@ -223,13 +261,20 @@ fn text(hidden: &str) -> String {
             }
         }
         let list = *t == "t9";
-        let tool = if list { "" } else { "tool = \"shop#flat\"" };
+        let carving = *t == "t10";
+        let tool = match *t {
+            "t9" => "",
+            "t10" => "tool = \"shop#vee\"",
+            _ => "tool = \"shop#flat\"",
+        };
+        let bottom =
+            "[setup.toolpath.heights]\n    bottom = { ref = \"stock_top\", offset = -2 }\n";
         write!(
             s,
             "\n  [[setup.toolpath]]\n  id = \"{t}\"\n  name = \"{t}\"\n  type = \"{ty}\"\n  \
-             {tool}\n    [setup.toolpath.geometry]\n    {}\n    \
-             [setup.toolpath.heights]\n    bottom = {{ ref = \"stock_top\", offset = -2 }}\n",
-            geometry.replace("HIDDEN", hidden)
+             {tool}\n    [setup.toolpath.geometry]\n    {}\n    {}",
+            geometry.replace("HIDDEN", hidden),
+            if carving { "" } else { bottom }
         )
         .unwrap();
         if list {
@@ -237,6 +282,14 @@ fn text(hidden: &str) -> String {
                 s,
                 "    [setup.toolpath.passes]\n    tools = {}\n    wall_allowance = 0.2\n",
                 list_text(&LIST)
+            )
+            .unwrap();
+        }
+        if carving {
+            write!(
+                s,
+                "[setup.toolpath.passes]\n    max_depth = 1.5\n    flat_tools = {}\n",
+                list_text(&FLAT)
             )
             .unwrap();
         }
@@ -380,8 +433,21 @@ fn sheet(s: &mut Session, key: &str, v: &str) {
 
 fn param(s: &mut Session, key: &str, v: &str) {
     for (t, ..) in PATHS {
-        s.apply(Edit::set_toolpath_field(t, key, Some(v))).unwrap();
+        // A V-carving has no bottom height.
+        if t != "t10" {
+            s.apply(Edit::set_toolpath_field(t, key, Some(v))).unwrap();
+        }
     }
+}
+
+/// Sets `key` of the V-carving.
+fn carve(s: &mut Session, key: &str, v: &str) {
+    s.apply(Edit::set_toolpath_field("t10", key, Some(v)))
+        .unwrap();
+}
+
+fn flat<const N: usize>(s: &mut Session, tools: [&str; N]) {
+    carve(s, "passes.flat_tools", &list_text(&tools));
 }
 
 /// Sets `key` of the toolpath with the list.
@@ -426,40 +492,40 @@ type Change = fn(&mut Session, &Path);
 /// done. `x` is out of date, `.` stays current.
 const TABLE: &[(&str, &str, Change)] = &[
     // The place of artwork.
-    ("a1 at", "xx...... ...", |s, _| {
+    ("a1 at", "xx...... ... ...", |s, _| {
         place(s, "a1", "at", "[1, 0]")
     }),
-    ("a1 anchor", "xx...... ...", |s, _| {
+    ("a1 anchor", "xx...... ... ...", |s, _| {
         place(s, "a1", "anchor", "\"left\"")
     }),
-    ("a1 turn", "xx...... ...", |s, _| {
+    ("a1 turn", "xx...... ... ...", |s, _| {
         place(s, "a1", "turn", "10")
     }),
-    ("a1 scale", "xx...... ...", |s, _| {
+    ("a1 scale", "xx...... ... ...", |s, _| {
         place(s, "a1", "scale", "[0.5, 0.5]")
     }),
-    ("a1 mirror", "xx...... ...", |s, _| {
+    ("a1 mirror", "xx...... ... ...", |s, _| {
         place(s, "a1", "mirror", "true")
     }),
-    ("a1 hidden", "........ ...", |s, _| {
+    ("a1 hidden", "........ ... ...", |s, _| {
         place(s, "a1", "hidden", "true")
     }),
-    ("a1 locked", "........ ...", |s, _| {
+    ("a1 locked", "........ ... ...", |s, _| {
         place(s, "a1", "locked", "true")
     }),
-    ("a2 at", "..x..... xxx", |s, _| {
+    ("a2 at", "..x..... xxx xxx", |s, _| {
         place(s, "a2", "at", "[0, 1]")
     }),
-    ("a3 at", "...xx.x. ...", |s, _| {
+    ("a3 at", "...xx.x. ... ...", |s, _| {
         place(s, "a3", "at", "[1, 1]")
     }),
-    ("a4 at", "......x. ...", |s, _| {
+    ("a4 at", "......x. ... xxx", |s, _| {
         place(s, "a4", "at", "[2, 0]")
     }),
-    ("a5 at", "........ ...", |s, _| {
+    ("a5 at", "........ ... ...", |s, _| {
         place(s, "a5", "at", "[2, 0]")
     }),
-    ("drawing order", "........ ...", |s, _| {
+    ("drawing order", "........ ... ...", |s, _| {
         for setup in sheets(s) {
             s.apply(Edit::Artwork(ArtworkEdit::MovePlace {
                 setup,
@@ -470,7 +536,7 @@ const TABLE: &[(&str, &str, Change)] = &[
         }
     }),
     // Not there any more.
-    ("a1 off the Sheet", "xx...... ...", |s, _| {
+    ("a1 off the Sheet", "xx...... ... ...", |s, _| {
         for setup in sheets(s) {
             s.apply(Edit::Artwork(ArtworkEdit::Unplace {
                 setup,
@@ -479,35 +545,37 @@ const TABLE: &[(&str, &str, Change)] = &[
             .unwrap();
         }
     }),
-    ("a3 removed", "...xx.x. ...", |s, _| {
+    ("a3 removed", "...xx.x. ... ...", |s, _| {
         s.apply(Edit::Artwork(ArtworkEdit::Remove("a3".into())))
             .unwrap();
     }),
-    ("a5 removed", "........ ...", |s, _| {
+    ("a5 removed", "........ ... ...", |s, _| {
         s.apply(Edit::Artwork(ArtworkEdit::Remove("a5".into())))
             .unwrap();
     }),
     // What an artwork is.
-    ("a1 name", "........ ...", |s, _| {
+    ("a1 name", "........ ... ...", |s, _| {
         set(s, "a1", "name", "\"New\"")
     }),
     // The holes are in the frame, so the box and the picked line stay.
-    ("a1 layers, one less", "x....... ...", |s, _| {
+    ("a1 layers, one less", "x....... ... ...", |s, _| {
         set(s, "a1", "layers", "[\"Frame\"]")
     }),
-    ("a1 layers, not the picked one", "xx...... ...", |s, _| {
-        set(s, "a1", "layers", "[\"Holes\"]")
-    }),
-    ("a1 layers, all by name", "........ ...", |s, _| {
+    (
+        "a1 layers, not the picked one",
+        "xx...... ... ...",
+        |s, _| set(s, "a1", "layers", "[\"Holes\"]"),
+    ),
+    ("a1 layers, all by name", "........ ... ...", |s, _| {
         set(s, "a1", "layers", "[\"Frame\", \"Holes\"]")
     }),
-    ("a1 source", "xx...... ...", |s, _| {
+    ("a1 source", "xx...... ... ...", |s, _| {
         set(s, "a1", "source", "\"g2\"")
     }),
-    ("a2 layers", "..x..... xxx", |s, _| {
+    ("a2 layers", "..x..... xxx xxx", |s, _| {
         set(s, "a2", "layers", "[\"Frame\", \"Holes\"]")
     }),
-    ("more artwork", "........ ...", |s, _| {
+    ("more artwork", "........ ... ...", |s, _| {
         s.apply(Edit::Artwork(ArtworkEdit::Add {
             at: Some(0),
             text: "[[artwork]]\nid = \"a6\"\nkind = \"file\"\nsource = \"g1\"\n".into(),
@@ -524,84 +592,86 @@ const TABLE: &[(&str, &str, Change)] = &[
         }
     }),
     // The files.
-    ("the picked line moves", "xx....xx ...", |s, d| {
+    ("the picked line moves", "xx....xx ... xxx", |s, d| {
         file(s, d, "g1", &with(0, line("Frame", [0, -5], [60, 0])))
     }),
-    ("another line moves, in the box", "x.....xx ...", |s, d| {
-        file(s, d, "g1", &with(2, line("Frame", [60, 40], [0, 39])))
-    }),
-    ("a hole gets larger", "x.x....x xxx", |s, d| {
+    (
+        "another line moves, in the box",
+        "x.....xx ... xxx",
+        |s, d| file(s, d, "g1", &with(2, line("Frame", [60, 40], [0, 39]))),
+    ),
+    ("a hole gets larger", "x.x....x xxx xxx", |s, d| {
         file(s, d, "g1", &with(4, circle("Holes", 15, 20, 6)))
     }),
-    ("a hole more", "x.x....x xxx", |s, d| {
+    ("a hole more", "x.x....x xxx xxx", |s, d| {
         let mut c = curves();
         c.push(circle("Holes", 30, 20, 2));
         file(s, d, "g1", &dxf(&c));
     }),
-    ("a curve that cannot be read", "x.x....x xxx", |s, d| {
+    ("a curve that cannot be read", "x.x....x xxx xxx", |s, d| {
         let mut c = curves();
         c.push("0\nCIRCLE\n8\nHoles\n10\n30\n20\n20\n40\nx\n".into());
         file(s, d, "g1", &dxf(&c));
     }),
-    ("a layer more, in the box", "x......x ...", |s, d| {
+    ("a layer more, in the box", "x......x ... ...", |s, d| {
         let mut c = curves();
         c.push(line("Notes", [10, 10], [12, 10]));
         file(s, d, "g1", &dxf(&c));
     }),
-    ("only the text of the file", ".......x ...", |s, d| {
+    ("only the text of the file", ".......x ... ...", |s, d| {
         file(s, d, "g1", &format!("999\nA note\n{}", dxf(&curves())))
     }),
-    ("a colour", ".......x ...", |s, d| {
+    ("a colour", ".......x ... ...", |s, d| {
         file(s, d, "g2", &svg("#ff0000", "#00ff00"))
     }),
-    ("the name of a shape", ".......x ...", |s, d| {
+    ("the name of a shape", ".......x ... ...", |s, d| {
         file(s, d, "g2", &svg("plate", "panel"))
     }),
-    ("the shown curve grows", "...xx.xx ...", |s, d| {
+    ("the shown curve grows", "...xx.xx ... ...", |s, d| {
         file(s, d, "g2", &svg("width=\"30\"", "width=\"31\""))
     }),
     // It is all that the drawing shows, so its middle, and with it the whole
     // of it, is still at the same place of the sheet. The hidden one is not.
-    ("the shown curve moves", "....x..x ...", |s, d| {
+    ("the shown curve moves", "....x..x ... ...", |s, d| {
         file(s, d, "g2", &svg("x=\"15\"", "x=\"14\""))
     }),
-    ("the hidden curve moves", "....x..x ...", |s, d| {
+    ("the hidden curve moves", "....x..x ... ...", |s, d| {
         file(s, d, "g2", &svg("cx=\"30\"", "cx=\"31\""))
     }),
-    ("the hidden curve is shown", "...xx.xx ...", |s, d| {
+    ("the hidden curve is shown", "...xx.xx ... ...", |s, d| {
         file(s, d, "g2", &svg("display=\"none\" ", ""))
     }),
     // The Sheet.
-    ("width", "xxxxxxx. xxx", |s, _| {
+    ("width", "xxxxxxx. xxx xxx", |s, _| {
         sheet(s, "sheet", "{ width = 101, length = 80, thickness = 6 }")
     }),
-    ("length", "xxxxxxx. xxx", |s, _| {
+    ("length", "xxxxxxx. xxx xxx", |s, _| {
         sheet(s, "sheet", "{ width = 100, length = 81, thickness = 6 }")
     }),
-    ("thickness", "xxxxxxx. xxx", |s, _| {
+    ("thickness", "xxxxxxx. xxx xxx", |s, _| {
         sheet(s, "sheet", "{ width = 100, length = 80, thickness = 5 }")
     }),
-    ("work zero, place", "xxxxxxx. xxx", |s, _| {
+    ("work zero, place", "xxxxxxx. xxx xxx", |s, _| {
         sheet(
             s,
             "zero",
             "{ method = \"sheet\", at = \"front_left\", z = \"top\" }",
         )
     }),
-    ("work zero, height", "xxxxxxx. xxx", |s, _| {
+    ("work zero, height", "xxxxxxx. xxx xxx", |s, _| {
         sheet(
             s,
             "zero",
             "{ method = \"sheet\", at = \"centre\", z = \"table\" }",
         )
     }),
-    ("cut_through", "xxxxxxx. xxx", |s, _| {
+    ("cut_through", "xxxxxxx. xxx xxx", |s, _| {
         sheet(s, "cut_through", "0.5")
     }),
-    ("clearance", "xxxxxxx. xxx", |s, _| {
+    ("clearance", "xxxxxxx. xxx xxx", |s, _| {
         sheet(s, "clearance", "{ kind = \"plane\", offset = 25 }")
     }),
-    ("fixtures", "xxxxxxx. xxx", |s, _| {
+    ("fixtures", "xxxxxxx. xxx xxx", |s, _| {
         sheet(
             s,
             "fixtures",
@@ -609,10 +679,11 @@ const TABLE: &[(&str, &str, Change)] = &[
         )
     }),
     // The toolpath and its tool.
-    ("depth", "xxxxxxxx xxx", |s, _| {
-        param(s, "heights.bottom", "{ ref = \"stock_top\", offset = -3 }")
+    ("depth", "xxxxxxxx xxx xxx", |s, _| {
+        param(s, "heights.bottom", "{ ref = \"stock_top\", offset = -3 }");
+        carve(s, "passes.max_depth", "1.8");
     }),
-    ("the picks", "x....... ...", |s, _| {
+    ("the picks", "x....... ... ...", |s, _| {
         let p = "[{ artwork = \"a5\" }]";
         s.apply(Edit::set_toolpath_field(
             "t1",
@@ -621,59 +692,61 @@ const TABLE: &[(&str, &str, Change)] = &[
         ))
         .unwrap();
     }),
-    ("the tool", "xxxxxxxx .xx", |s, d| {
+    ("the tool", "xxxxxxxx .xx ...", |s, d| {
         let t = TOOLS.replace("diameter = 3.0", "diameter = 2.5");
         std::fs::write(d.join("tools/shop.toml"), t).unwrap();
         s.reload_tool_libraries();
     }),
     // A list of tools (#144): its parts are calculated, each with its own.
-    ("a tool only in the list", "........ xxx", |s, d| {
+    ("a tool only in the list", "........ xxx xxx", |s, d| {
         library(s, d, "diameter = 6.0", "diameter = 5.5")
     }),
-    ("the last tool of the list", "........ ..x", |s, d| {
+    ("the last tool of the list", "........ ..x .xx", |s, d| {
         library(s, d, "diameter = 2.0", "diameter = 1.9")
     }),
-    ("its stepover in the library", "........ ..x", |s, d| {
+    ("its stepover in the library", "........ ..x .xx", |s, d| {
         library(s, d, "stepover = 0.8", "stepover = 0.7")
     }),
-    ("its step-down in the library", "........ ..x", |s, d| {
-        library(s, d, "step_down = 1.5", "step_down = 1.4")
-    }),
-    ("its feed in the library", "........ ...", |s, d| {
+    (
+        "its step-down in the library",
+        "........ ..x .xx",
+        |s, d| library(s, d, "step_down = 1.5", "step_down = 1.4"),
+    ),
+    ("its feed in the library", "........ ... ...", |s, d| {
         library(s, d, "feed = 900", "feed = 800")
     }),
-    ("the first entry, tool", "........ xxx", |s, _| {
+    ("the first entry, tool", "........ xxx ...", |s, _| {
         list(s, ["shop#mid", "shop#flat", "shop#small"])
     }),
-    ("the second entry, tool", "........ .xx", |s, _| {
+    ("the second entry, tool", "........ .xx ...", |s, _| {
         list(s, ["shop#big", "shop#mid", "shop#small"])
     }),
-    ("the last entry, tool", "........ ..x", |s, _| {
+    ("the last entry, tool", "........ ..x ...", |s, _| {
         list(s, ["shop#big", "shop#flat", "shop#tiny"])
     }),
-    ("two entries change places", "........ .xx", |s, _| {
+    ("two entries change places", "........ .xx ...", |s, _| {
         list(s, ["shop#big", "shop#small", "shop#flat"])
     }),
-    ("an entry less", "........ .xx", |s, _| {
+    ("an entry less", "........ .xx ...", |s, _| {
         list(s, ["shop#big", "shop#flat"])
     }),
     // The last tool goes along the wall and says what is left.
-    ("an entry more", "........ ..x", |s, _| {
+    ("an entry more", "........ ..x ...", |s, _| {
         list(s, ["shop#big", "shop#flat", "shop#small", "shop#tiny"])
     }),
-    ("the first entry, stepover", "........ xxx", |s, _| {
+    ("the first entry, stepover", "........ xxx ...", |s, _| {
         list(s, ["shop#big, stepover = 2.1", "shop#flat", "shop#small"])
     }),
-    ("the second entry, stepover", "........ .xx", |s, _| {
+    ("the second entry, stepover", "........ .xx ...", |s, _| {
         list(s, ["shop#big", "shop#flat, stepover = 1.1", "shop#small"])
     }),
-    ("the last entry, stepover", "........ ..x", |s, _| {
+    ("the last entry, stepover", "........ ..x ...", |s, _| {
         list(s, ["shop#big", "shop#flat", "shop#small, stepover = 0.6"])
     }),
-    ("the second entry, step_down", "........ .xx", |s, _| {
+    ("the second entry, step_down", "........ .xx ...", |s, _| {
         list(s, ["shop#big", "shop#flat, step_down = 1", "shop#small"])
     }),
-    ("the entries, feed and speed", "........ ...", |s, _| {
+    ("the entries, feed and speed", "........ ... ...", |s, _| {
         list(
             s,
             [
@@ -683,24 +756,131 @@ const TABLE: &[(&str, &str, Change)] = &[
             ],
         )
     }),
-    ("wall_allowance", "........ xxx", |s, _| {
+    ("wall_allowance", "........ xxx ...", |s, _| {
         pocket(s, "passes.wall_allowance", "0.3")
     }),
-    ("wall_pass", "........ ..x", |s, _| {
+    ("wall_pass", "........ ..x ...", |s, _| {
         pocket(s, "passes.wall_pass", "\"first\"")
     }),
-    ("pocket_order", "........ xxx", |s, _| {
+    ("pocket_order", "........ xxx ...", |s, _| {
         pocket(s, "passes.pocket_order", "\"shortest\"")
     }),
-    ("stock_to_leave", "........ xxx", |s, _| {
+    ("stock_to_leave", "........ xxx ...", |s, _| {
         pocket(s, "passes.stock_to_leave", "0.1")
     }),
-    ("the plan's name", "........ ...", |s, _| {
+    ("the plan's name", "........ ... ...", |s, _| {
         pocket(s, "name", "\"New\"")
     }),
-    ("coolant", "........ ...", |s, _| {
+    ("coolant", "........ ... ...", |s, _| {
         pocket(s, "tool_params.coolant", "\"mist\"")
     }),
+    // A V-carving (#146): the tools for its flat areas clear the floor that
+    // the V tool gives them, so all that is about it changes them too.
+    ("the V tool's angle", "........ ... xxx", |s, d| {
+        library(s, d, "half_angle_deg = 30", "half_angle_deg = 31")
+    }),
+    ("the V tool's tip", "........ ... xxx", |s, d| {
+        library(s, d, "tip_diameter = 0.2", "tip_diameter = 0.3")
+    }),
+    ("the V tool's corner radius", "........ ... xxx", |s, d| {
+        library(s, d, "tip_diameter = 0.2", "corner_radius = 0.2")
+    }),
+    ("the V tool's flute", "........ ... xxx", |s, d| {
+        library(s, d, "flute_length = 21", "flute_length = 1")
+    }),
+    ("the V tool's feed", "........ ... ...", |s, d| {
+        library(s, d, "feed = 1200", "feed = 1100")
+    }),
+    ("another V tool", "........ ... xxx", |s, _| {
+        carve(s, "tool", "\"shop#wide\"")
+    }),
+    ("the first flat tool", "........ ... xxx", |s, _| {
+        flat(s, ["shop#mid", "shop#small"])
+    }),
+    ("the second flat tool", "........ ... .xx", |s, _| {
+        flat(s, ["shop#big", "shop#mid"])
+    }),
+    (
+        "two flat tools change places",
+        "........ ... xxx",
+        |s, _| flat(s, ["shop#small", "shop#big"]),
+    ),
+    ("a flat tool less", "........ ... .xx", |s, _| {
+        flat(s, ["shop#big"])
+    }),
+    ("a flat tool more", "........ ... ..x", |s, _| {
+        flat(s, ["shop#big", "shop#small", "shop#tiny"])
+    }),
+    ("no flat tool", "........ ... xxx", |s, _| {
+        carve(s, "passes.flat_tools", "[]")
+    }),
+    (
+        "the first flat tool, stepover",
+        "........ ... xxx",
+        |s, _| flat(s, ["shop#big, stepover = 2.1", "shop#small"]),
+    ),
+    (
+        "the second flat tool, step_down",
+        "........ ... .xx",
+        |s, _| flat(s, ["shop#big", "shop#small, step_down = 0.7"]),
+    ),
+    (
+        "the flat tools, feed and speed",
+        "........ ... ...",
+        |s, _| flat(s, ["shop#big, feed = 77", "shop#small, spindle_rpm = 7777"]),
+    ),
+    ("the border, a distance", "........ ... xxx", |s, _| {
+        carve(s, "geometry.border", "{ distance = 6 }")
+    }),
+    ("the border, another artwork", "........ ... xxx", |s, _| {
+        carve(
+            s,
+            "geometry.border",
+            "{ curves = [{ artwork = \"a1\", curve = \"e-g1.1.0\" }] }",
+        )
+    }),
+    ("the shapes", "........ ... xxx", |s, _| {
+        carve(s, "geometry.drive_curves", "[{ artwork = \"a3\" }]")
+    }),
+    ("the start depth", "........ ... xxx", |s, _| {
+        carve(s, "heights.top", "{ ref = \"stock_top\", offset = -1 }")
+    }),
+    ("the largest depth", "........ ... xxx", |s, _| {
+        carve(s, "passes.max_depth", "1.4")
+    }),
+    ("the V tool's step_down", "........ ... xxx", |s, _| {
+        carve(s, "passes.step_down", "0.5")
+    }),
+    ("the V tool's stepover", "........ ... xxx", |s, _| {
+        carve(s, "passes.stepover", "0.4")
+    }),
+    ("corner_sharpening", "........ ... xxx", |s, _| {
+        carve(s, "passes.corner_sharpening", "false")
+    }),
+    ("clear_flat", "........ ... xxx", |s, _| {
+        carve(s, "passes.clear_flat", "false")
+    }),
+    ("lines", "........ ... xxx", |s, _| {
+        carve(s, "passes.line_depth", "0.5");
+        carve(s, "passes.lines", "\"all\"")
+    }),
+    ("line_depth", "........ ... xxx", |s, _| {
+        carve(s, "passes.line_depth", "0.5")
+    }),
+    ("line_width", "........ ... xxx", |s, _| {
+        carve(s, "passes.line_width", "0.9")
+    }),
+    ("the tolerance", "........ ... xxx", |s, _| {
+        carve(s, "passes.machining_tolerance", "0.02")
+    }),
+    (
+        "the V-carving's name and coolant",
+        "........ ... ...",
+        |s, _| {
+            carve(s, "name", "\"New\"");
+            carve(s, "tool_params.coolant", "\"mist\"")
+        },
+    ),
 ];
 
 /// What the table says against the graph.

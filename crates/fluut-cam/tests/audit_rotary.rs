@@ -91,6 +91,7 @@ impl Job<'_> {
             machine: None,
             post: None,
             in_process: None,
+            flat_of: None,
             rotary: Some(RotaryInfo {
                 stock_radius: self.stock_r,
                 stock_x: self.stock_x,

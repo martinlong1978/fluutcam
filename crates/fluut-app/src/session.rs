@@ -1830,6 +1830,9 @@ impl State {
                     for d in self.session.wrong_picks(r, whole) {
                         push_unique(&mut diags, d.on(&t.id));
                     }
+                    for d in self.session.carving_too_deep(r, &divided, t) {
+                        push_unique(&mut diags, d);
+                    }
                 }
                 let hash = graph
                     .hash(&NodeId::Result(t.id.clone()))

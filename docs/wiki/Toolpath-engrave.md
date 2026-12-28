@@ -4,7 +4,7 @@
 
 Type id `engrave` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
-V-carves closed shapes. The V tool runs along the middle of each shape and cuts deeper where the shape is wider. A finishing type.
+V-carves closed shapes. The V tool runs along the middle of each shape and cuts deeper where the shape is wider. Where a shape is wider than the largest depth allows, end mills or the V tool itself clear a flat area. It also cuts lines of one depth along open curves, and raises letters inside a border. A finishing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -32,6 +32,10 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 | Setting | File key | Value | Default | What it does |
 |---|---|---|---|---|
 | Drive curves | `geometry.drive_curves` | selection of bodies, faces or edges | not set | The curves this toolpath follows or fills. 2-D types need curves or faces. In the app, click Pick, then click edges, wire curves or flat faces on the model. After an edge, the inspector offers its closed loop as one button. Allowed: edges, wire curves, planar faces. Depends on: Setup `geometry`. |
+| Border | `geometry.border` | group of settings (below) |  | Raises the shapes: what lies between them and a border round them is cut, and the shapes stay. |
+| Border curves | `geometry.border.curves` | selection of bodies, faces or edges | not set | Closed curves that go round all the shapes. Give these or a border distance. Allowed: closed curves round all the shapes. |
+| Border distance | `geometry.border.distance` | mm | not set | How far the cut goes outward from the shapes. Give this or border curves. Allowed: > 0. |
+| Rest from | `geometry.rest_from` | `off`, `previous` | `off` | `previous` starts from the material left after the earlier toolpaths in the Setup (rest machining). `off` starts from the full stock. Depends on: earlier toolpaths in the Setup. |
 
 ## Heights
 
@@ -42,7 +46,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Clearance | `heights.clearance` | height: a `ref` and an `offset` in mm | `setup_clearance` | The height the tool rises to for the longest moves, above everything including clamps. If it is not above the material, the tool goes over the material instead, and a warning says so. In the app, choose the reference from the list and type the offset; it may be negative. Allowed: ≥ `retract`. Depends on: Setup clearance. |
 | Retract | `heights.retract` | height: a `ref` and an `offset` in mm | `stock_top` + 5 | The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so. Allowed: ≥ `feed`. Depends on: stock. |
 | Feed | `heights.feed` | height: a `ref` and an `offset` in mm | `top` + 2 | The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height". Allowed: ≥ `top`. Depends on: `top`. |
-| Top | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | The top of the material this toolpath cuts. The first cut starts here. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
+| Start depth | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | Where the carving starts: the shapes have their size at this height. For a carving in the floor of a pocket, give the depth of that floor. An earlier toolpath must have cleared the material above; a warning says so if there is some left. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
 
 ## Passes
 
@@ -51,9 +55,20 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Machining tolerance | `passes.machining_tolerance` | mm | 0.01 | How far the calculated path may stray from the ideal path. A smaller number gives a smoother path and a longer program. Allowed: ≥ 1e-4. |
 | Max segment length | `passes.max_segment_length` | mm | not set | Longest straight move in the path. Left empty, there is no limit. Allowed: > 0. |
 | Output arcs | `passes.output_arcs` | yes or no | yes | Write arcs as arc moves (G2 and G3) where the path has them. Off writes only straight moves. Depends on: post arc support. |
-| Max depth | `passes.max_depth` | mm | calculated from cone height of the tool | The deepest the V tool may go. Left empty, the height of the tool's cone. Allowed: (0, cone height]. Depends on: tool. |
-| Step down | `passes.step_down` | mm | not set | How deep each level cuts. Allowed: > 0. |
-| Corner sharpening | `passes.corner_sharpening` | yes or no | no | Add small moves into the corners so they come out sharp. |
+| Max depth | `passes.max_depth` | mm | calculated from cone height of the tool | How deep the carving goes, from the start depth. Where a shape is so wide that the V tool would go deeper, it gets a flat area at this depth. Left empty, the height of the tool's cone. On a Sheet it must be given. Allowed: (0, cone height]. Depends on: tool. |
+| Step down | `passes.step_down` | mm | not set | How deep each level of the V tool cuts. The tools for the flat areas have their own. Allowed: > 0. |
+| Corner sharpening | `passes.corner_sharpening` | yes or no | yes | Moves up into the sharp corners, so that they come out sharp. Off, each corner is as round as the tool is wide at that depth. |
+| Tools for the flat areas | `passes.flat_tools` | list; each item has the settings below | not set | End mills that clear the flat areas before the V tool, in the order in which they cut: put the larger ones first. They stay clear of the sloping walls, and the V tool cuts the walls and what is left at their foot. Spindle speed, feed, step down and stepover come from the cutting data of each tool, unless a value is given for the tool in the list. Without a list the V tool clears the flat areas itself. |
+| Tool | `passes.flat_tools[].tool` | text | not set | The tool of this entry. |
+| Spindle speed | `passes.flat_tools[].spindle_rpm` | rev/min | from the tool's cutting data (`rpm`) | Spindle speed of this tool, in place of the one in its cutting data. |
+| Cut feed | `passes.flat_tools[].feed` | mm/min | from the tool's cutting data (`feed`) | Cut feed of this tool, in place of the one in its cutting data. |
+| Step down | `passes.flat_tools[].step_down` | mm | from the tool's cutting data (`step_down`) | Step down of this tool, in place of the one in its cutting data. |
+| Stepover | `passes.flat_tools[].stepover` | mm | from the tool's cutting data (`stepover`) | Stepover of this tool, in place of the one in its cutting data. |
+| V tool clears flat areas | `passes.clear_flat` | yes or no | yes | The V tool clears what the tools before it left on the flat areas. Off, that stays, and a message shows where. |
+| Stepover | `passes.stepover` | mm | calculated from ridges of at most 0.1 mm | How far apart the passes are with which the V tool clears a flat area. It leaves a ridge between two passes, which is lower with a smaller stepover. Left empty, the ridges between straight passes are at most 0.1 mm high. Allowed: (0, 2·(Rt + `max_depth`·tan α)]. Depends on: tool. |
+| Curves cut as lines | `passes.lines` | `open`, `all` | `open` | Which curves are cut as one line along the curve, and not as a shape: only the open ones, or all of them. Text in a single-line font needs `all` where its letters are closed, like an O. |
+| Line depth | `passes.line_depth` | mm | not set | How deep the lines are cut. Give this or the line width. Allowed: (0, cone height]. Depends on: tool. |
+| Line width | `passes.line_width` | mm | not set | How wide the lines are at the surface. The tool goes as deep as that takes. Give this or the line depth. Allowed: > 2·Rt. Depends on: tool. |
 
 ## Linking
 

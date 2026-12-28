@@ -1039,6 +1039,52 @@ fn calc_shows_each_tool_of_a_list() {
     );
 }
 
+/// A V-carving with a tool for its flat areas has a line for each, and the V
+/// tool comes last (D19 §4.5). A tool that fits nowhere has nothing in the
+/// program, and the V tool clears the flat areas alone.
+#[test]
+fn a_v_carving_has_a_line_for_each_of_its_tools() {
+    let d = tmp("v-carving-tools");
+    let from = here("projects/vcarve");
+    std::fs::create_dir_all(d.join("tools")).unwrap();
+    std::fs::copy(from.join("vcarve.dxf"), d.join("vcarve.dxf")).unwrap();
+    // Its V tool has the number of the starter tool that clears.
+    let tools = std::fs::read_to_string(from.join("tools/shop.toml")).unwrap();
+    let own = "number         = 1\n";
+    assert!(tools.contains(own));
+    let tools = tools.replace(own, "number         = 7\n");
+    std::fs::write(d.join("tools/shop.toml"), tools).unwrap();
+    let text = std::fs::read_to_string(from.join("vcarve.fluut")).unwrap();
+    let p = d.join("vcarve.fluut");
+    let picks = "drive_curves = [{ body = \"b-g1.1\" }]\n";
+    let deep = "    max_depth         = 2\n";
+    assert!(text.contains(picks) && text.contains(deep));
+    let flat = format!("{deep}    flat_tools = [{{ tool = \"fluut/starter#flat-6\" }}]\n");
+    let border = format!("{picks}    border = {{ distance = 8 }}\n");
+    for (raised, mills) in [(true, 1), (false, 0)] {
+        let mut text = text.replacen(deep, &flat, 1);
+        if raised {
+            text = text.replacen(picks, &border, 1);
+        }
+        std::fs::write(&p, text).unwrap();
+        let o = fluut(&["calc", p.to_str().unwrap()]);
+        let out = String::from_utf8_lossy(&o.stdout);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let lines: Vec<&str> = (out.lines())
+            .filter(|l| l.contains(": calculated; cut "))
+            .collect();
+        assert_eq!(lines.len(), 2, "{out}");
+        assert!(lines[0].starts_with("t1~1 ") && lines[0].contains("6 mm flat"));
+        assert!(lines[1].starts_with("t1~2 "), "{out}");
+        let nc = d.join("v.nc");
+        let o = fluut(&["post", p.to_str().unwrap(), "-o", nc.to_str().unwrap()]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let g = std::fs::read_to_string(&nc).unwrap();
+        let changes = g.lines().filter(|l| l.contains("M6")).count();
+        assert_eq!(changes, mills + 1, "{g}");
+    }
+}
+
 #[test]
 fn calc_prints_times_and_sim_verifies() {
     let o = fluut(&["calc", here("projects/boss/boss.fluut").to_str().unwrap()]);

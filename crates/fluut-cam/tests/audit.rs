@@ -62,6 +62,7 @@ fn calc(
         machine: None,
         post: None,
         in_process,
+        flat_of: None,
         rotary: None,
         monitor: None,
     };

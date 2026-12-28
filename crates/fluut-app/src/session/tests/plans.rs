@@ -468,3 +468,52 @@ fn a_change_finds_its_tool_in_a_list_that_moved() {
     let why = last.edit_error.as_deref().unwrap();
     assert!(why.starts_with("The list of tools changed"), "{why}");
 }
+
+/// The tools that clear the flat areas of a V-carving are beside its own
+/// tool: they come and go without a change to it (#146).
+#[test]
+fn a_v_carving_gets_tools_for_its_flat_areas() {
+    let mut j = opened("vcarve");
+    let before = snap(&j);
+    assert!(crate::change::tools(&before, "t1", ToolAct::One).is_none());
+    let s = act(&mut j, ToolAct::Add);
+    let v = "shop#v-90".to_owned();
+    let six = format!("{{ tool = \"{STARTER_6}\" }}");
+    assert_eq!(tools_of(&s), (v.clone(), Some(vec![six.clone()])));
+    // The settings of the V tool are still its own.
+    let step = |s: &Snapshot| {
+        let t = s.project.toolpath("t1").unwrap().1;
+        (t.params.get("passes.step_down")).and_then(fluut_model::PValue::num)
+    };
+    assert_eq!(step(&s), Some(1.2));
+    let names: Vec<&str> = s.parts["t1"].iter().map(|p| &*p.tool).collect();
+    assert_eq!(names, [STARTER_6, "shop#v-90"]);
+    // One more goes behind it. There is no smaller one: the same again.
+    let s = act(&mut j, ToolAct::Add);
+    assert_eq!(tools_of(&s).1.unwrap(), [six.clone(), six]);
+    let s = act(&mut j, value("feed", 300.0));
+    let typed = format!("{{ tool = \"{STARTER_6}\", feed = 300.0 }}");
+    assert_eq!(tools_of(&s).1.unwrap()[1], typed);
+    assert_eq!(step(&s), Some(1.2));
+    // Without the last of them the V tool works alone again.
+    act(&mut j, ToolAct::Remove { at: 1 });
+    let s = act(&mut j, ToolAct::Remove { at: 0 });
+    assert_eq!(tools_of(&s), (v.clone(), None));
+    assert_eq!(s.project, before.project);
+    act(&mut j, ToolAct::Add);
+    act(&mut j, ToolAct::Add);
+    let s = act(&mut j, ToolAct::One);
+    assert_eq!(tools_of(&s), (v, None));
+    assert_eq!(s.project, before.project);
+}
+
+/// A V-carving without a tool yet can have the tools for its flat areas.
+#[test]
+fn tools_for_flat_areas_do_not_need_the_v_tool_first() {
+    let mut j = opened("vcarve");
+    let e = fluut_model::edit::Edit::set_toolpath_field("t1", "tool", None);
+    j.edit(Edit::Model(e));
+    j.wait_snapshot().unwrap();
+    let s = act(&mut j, ToolAct::Add);
+    assert_eq!(tools_of(&s).1.unwrap().len(), 1);
+}

@@ -9,7 +9,7 @@ use crate::path2::Path2;
 use crate::region::RegionFailure;
 use crate::stock::{LayeredStock, StockFrame};
 use crate::strategy::{
-    Bore, Chamfer2d, Contour, Contour2d, Drill, Engrave, Face, Horizontal, ManualNc,
+    Bore, Chamfer2d, Contour, Contour2d, Drill, Engrave, Face, FlatOf, Horizontal, ManualNc,
     OptimisedLoad2d, OptimisedLoad3d, Parallel, Pocket2d, Pocket3d, RotaryAlongX, RotaryAroundA,
     RotaryRough, RotarySpiral, Scallop, Spiral, SteepAndShallow, Trace,
 };
@@ -54,6 +54,9 @@ pub struct StrategyInput<'a> {
     pub in_process: Option<&'a LayeredStock>,
     /// Rotary data of a `rotary` Setup.
     pub rotary: Option<RotaryInfo>,
+    /// The V-carving whose flat areas this `pocket_2d` clears (D19 §4.5):
+    /// the shapes and the floor are those of its V tool.
+    pub flat_of: Option<FlatOf<'a>>,
     /// Where the calculation reports progress and learns of a cancel
     /// (`None`: it runs to the end, quietly).
     pub monitor: Option<&'a dyn Monitor>,
@@ -302,8 +305,11 @@ pub fn calculate(input: &StrategyInput) -> Result<Generated, CamError> {
         let mut g = generate(input)?;
         let left_out = left_out.iter().flat_map(BlindFaces::unchecked);
         g.diagnostics.extend(left_out);
-        let copies = crate::copies::warnings(input);
-        g.diagnostics.extend(tag(copies, input.toolpath));
+        // The V tool of the same carving says it.
+        if input.flat_of.is_none() {
+            let copies = crate::copies::warnings(input);
+            g.diagnostics.extend(tag(copies, input.toolpath));
+        }
         Ok(g)
     })
 }

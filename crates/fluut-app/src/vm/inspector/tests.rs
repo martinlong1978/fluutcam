@@ -601,3 +601,115 @@ fn a_pocket_has_a_start_depth() {
     assert!(help.contains("earlier toolpath"), "{help}");
     assert_eq!(top("t3").0, "Top");
 }
+
+/// The project `vcarve`, its V-carving with these values set.
+fn carved(values: &[(&str, &str)]) -> (Jobs, std::sync::Arc<Snapshot>) {
+    let mut j = opened("vcarve");
+    let mut s = j.snapshot.clone().unwrap();
+    for (key, v) in values {
+        let e = ModelEdit::set_toolpath_field("t1", key, Some(v));
+        s = apply(&mut j, Edit::Model(e));
+        assert_eq!(s.edit_error, None, "{key}");
+    }
+    (j, s)
+}
+
+const FLAT: &str = "[{ tool = \"fluut/starter#flat-12\" }, { tool = \"fluut/starter#flat-6\" }]";
+
+/// The tools for the flat areas are a list beside the V tool, which keeps its
+/// picker and its values (#146).
+#[test]
+fn the_tools_for_flat_areas_are_beside_the_v_tool() {
+    let (mut j, s) = carved(&[("passes.flat_tools", FLAT)]);
+    let vm = tp_vm(&s, "t1");
+    assert_eq!(vm.tool.value, "shop#v-90");
+    let list = vm.tools.as_ref().expect("a list");
+    assert!(list.beside);
+    assert_eq!(list.summary, "Tools for the flat areas: 2");
+    assert_eq!(vm.subtitle, "engrave · Top · 3 tools");
+    let labels: Vec<&str> = list.entries.iter().map(|e| &*e.label).collect();
+    assert_eq!(labels, ["Tool 1", "Tool 2"]);
+    let ids: Vec<&str> = (list.entries.iter())
+        .map(|e| &*e.part.as_ref().unwrap().id)
+        .collect();
+    assert_eq!(ids, ["t1~1", "t1~2"]);
+    let two = &list.entries[1];
+    assert_eq!(two.values[3].path, "passes.flat_tools.1.stepover");
+    for f in &two.values {
+        assert!(f.help.is_some(), "{}", f.path);
+    }
+    // The values of the V tool.
+    for path in [
+        "tool_params.spindle_rpm",
+        "tool_params.feed.cut",
+        "passes.stepover",
+        "passes.step_down",
+    ] {
+        assert!(field(&vm, path).visible, "{path}");
+    }
+    assert!(!field(&vm, "passes.flat_tools").visible);
+
+    // A message is at the tool that it is about, also one of the V tool.
+    let bad = "[{ tool = \"fluut/starter#flat-6\", stepover = 9.0 }]";
+    let set = |key: &str, v: &str| Edit::Model(ModelEdit::set_toolpath_field("t1", key, Some(v)));
+    apply(&mut j, set("passes.flat_tools", bad));
+    let vm = tp_vm(&apply(&mut j, set("passes.stepover", "50.0")), "t1");
+    let list = vm.tools.as_ref().unwrap();
+    let at_entry = texts(&list.entries[0].values[3].diagnostics);
+    assert_eq!(at_entry, ["param.passes.stepover.max"]);
+    let own = texts(&field(&vm, "passes.stepover").diagnostics);
+    assert_eq!(own, ["param.engrave.stepover.max"]);
+    // The V tool is not one of the list.
+    let vm = tp_vm(
+        &apply(&mut j, set("tool", "\"fluut/starter#flat-6\"")),
+        "t1",
+    );
+    assert!(!texts(&vm.tool.diagnostics).is_empty(), "{:?}", vm.general);
+    let list = vm.tools.as_ref().unwrap();
+    assert!(texts(&list.entries[0].tool.diagnostics).is_empty());
+}
+
+/// The inspector shows the height of the ridges that the V tool leaves on a
+/// flat area: half the stepover, less the flat tip, by the slope of its side.
+#[test]
+fn the_stepover_of_a_v_tool_shows_its_ridges() {
+    let (mut j, s) = carved(&[("passes.stepover", "0.6")]);
+    let note = |s: &Snapshot| field(&tp_vm(s, "t1"), "passes.stepover").note.clone();
+    // 90 degrees with a tip of 0.2 mm: (0.6 - 0.2) / 2.
+    let want = "Ridges on a flat area: up to 0.2 mm high, and higher in its corners.";
+    assert_eq!(note(&s).as_deref(), Some(want));
+    let e = Edit::Model(ModelEdit::set_toolpath_field("t1", "passes.stepover", None));
+    let s = apply(&mut j, e);
+    let shown = note(&s).unwrap();
+    assert!(shown.contains("0.0") || shown.contains("0.1 mm"), "{shown}");
+    // Not for a tool that has no slope, nor for another field.
+    let vm = tp_vm(&s, "t1");
+    assert_eq!(field(&vm, "passes.step_down").note, None);
+    let j = opened("block");
+    let vm = tp_vm(&j.snapshot.clone().unwrap(), "t1");
+    assert_eq!(field(&vm, "passes.stepover").note, None);
+}
+
+/// Settings without an effect are not shown, unless a message is about them.
+#[test]
+fn a_v_carving_shows_the_settings_it_uses() {
+    let shows = |s: &Snapshot, path: &str| field(&tp_vm(s, "t1"), path).visible;
+    let (mut j, s) = carved(&[]);
+    assert!(shows(&s, "passes.stepover") && shows(&s, "geometry.border.curves"));
+    let set = |key: &str, v: &str| Edit::Model(ModelEdit::set_toolpath_field("t1", key, Some(v)));
+    let s = apply(&mut j, set("passes.clear_flat", "false"));
+    assert!(!shows(&s, "passes.stepover"));
+    apply(&mut j, set("passes.line_depth", "0.5"));
+    let s = apply(&mut j, set("passes.lines", "\"all\""));
+    for path in [
+        "passes.max_depth",
+        "passes.clear_flat",
+        "passes.stepover",
+        "passes.corner_sharpening",
+        "geometry.border.curves",
+        "geometry.border.distance",
+    ] {
+        assert!(!shows(&s, path), "{path}");
+    }
+    assert!(shows(&s, "passes.line_depth") && shows(&s, "passes.line_width"));
+}

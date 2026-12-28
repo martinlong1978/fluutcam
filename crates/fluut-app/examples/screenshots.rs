@@ -1129,6 +1129,65 @@ enabled = false
             r.h.run_steps(3);
         },
     },
+    Shot {
+        name: "v-carve-tools",
+        shows: "A V-carving with raised letters: the V tool and the end mill for its flat areas in the inspector, a row for each in the Browser and a clip for each on the timeline",
+        crop: None,
+        run: |r| {
+            r.open_sample("vcarve");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            // Room for the border in the stock.
+            let stock = "{ kind = \"block\", margin = [16, 16, 12] }";
+            r.edit(Edit::Model(ModelEdit::set_setup_field(
+                "s1",
+                "stock",
+                Some(stock),
+            )));
+            r.click("TOOLPATHS");
+            r.app().ui.select(Selection::Toolpath("t1".into()));
+            r.app().ui.inspector_tab = 0;
+            r.h.run_steps(3);
+            // The one in the inspector.
+            r.h.get_all_by_label("Add tool").last().unwrap().click();
+            r.settle();
+            for (field, value) in [
+                // The tool of the project has the number of the end mill.
+                ("tool", "\"fluut/starter#vbit-60\""),
+                ("geometry.border", "{ distance = 12 }"),
+            ] {
+                let e = ModelEdit::set_toolpath_field("t1", field, Some(value));
+                r.edit(Edit::Model(e));
+            }
+            // The whole of the larger stock, wherever the camera was.
+            r.click("Home view");
+            r.h.run_steps(60);
+            r.app().view.camera.yaw = -1.3;
+            r.app().view.camera.pitch = 0.95;
+            r.app().view.camera.distance *= 0.95;
+            r.app().jobs.calculate(CalcTargets::All);
+            r.settle();
+            // From the top of the list.
+            r.h.get_by_label_contains("Tools for the flat areas")
+                .scroll_to_me();
+            r.h.run_steps(20);
+        },
+    },
+    Shot {
+        name: "v-carve-raised",
+        shows: "The simulation of the raised letters: the ground is flat, and the walls of the letters slope",
+        crop: Some((265, 220, 680, 370)),
+        run: |r| {
+            r.app().jobs.simulate("s1");
+            r.settle();
+            r.click("SIMULATE");
+            r.app().show_tab(Tab::Simulation);
+            r.app().view.camera.distance *= 0.62;
+            r.h.run_steps(3);
+        },
+    },
 ];
 
 /// A small drawing, 50 × 30 in a unit that it does not name.

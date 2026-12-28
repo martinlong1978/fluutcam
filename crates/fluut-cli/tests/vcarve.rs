@@ -49,7 +49,7 @@ fn tmp(name: &str) -> PathBuf {
 
 /// Closed outlines as bulge vertices: a curved stroke with round ends, a
 /// bowl with a hole, a serifed stem, a V with sharp corners and a square
-/// dot wide enough to leave a flat area.
+/// dot wide enough to have a flat area.
 fn outlines() -> Vec<Vec<(f64, f64, f64)>> {
     // tan(π / 8): quarter arcs.
     let b = 2f64.sqrt() - 1.0;
@@ -171,8 +171,8 @@ fn golden_engrave() {
         })
         .map(|c| c.trim_end_matches(':'))
         .collect();
-    // The square dot is wider than the V at max depth.
-    assert_eq!(codes, ["cam.engrave.flat_area"], "{err}");
+    // The square dot is wider than the V at max depth: the V tool clears it.
+    assert!(codes.is_empty(), "{err}");
     let text = std::fs::read_to_string(&out).unwrap();
     check_file(&here("golden/vcarve-linuxcnc.ngc"), &text);
 }

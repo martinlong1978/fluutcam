@@ -10,8 +10,8 @@ use crate::diag::Diagnostic;
 use crate::params::{Group, PValue, Params, ToolpathTypeId};
 use crate::project::{SetupKind, TOOL_LIST, Toolpath};
 use crate::resolve::{
-    Compensation, LeadKind, Pattern, RampKind, ResolvedHeights, ResolvedParams, Side, TabMode,
-    WallPass, control_lead_min, resolve,
+    Compensation, LeadKind, Lines, Pattern, RampKind, ResolvedHeights, ResolvedParams, Side,
+    TabMode, WallPass, control_lead_min, resolve,
 };
 use crate::sheet;
 use crate::tools::{Tool, ToolShape};
@@ -109,6 +109,11 @@ pub fn tool_list(tp: &Toolpath) -> Vec<Diagnostic> {
         return Vec::new();
     };
     let mut out = Vec::new();
+    if tp.kind() == ToolpathTypeId::Engrave {
+        // The list is beside the tool, and the settings are those of the
+        // tool. `engrave` below has the rules.
+        return out;
+    }
     if list.is_empty() {
         let d = Diagnostic::error("param.tools.empty", "the list of tools is empty");
         out.push(d.at(TOOL_LIST));
@@ -138,10 +143,10 @@ pub fn tool_list(tp: &Toolpath) -> Vec<Diagnostic> {
 }
 
 /// Validates one toolpath. The diagnostics carry the toolpath id. Of one
-/// with a list of tools, only the list ([`tool_list`]): the rest is
-/// validated in its parts.
+/// with a list of tools in the place of its tool, only the list
+/// ([`tool_list`]): the rest is validated in its parts.
 pub fn validate(tp: &Toolpath, cx: &ValidateCx) -> Vec<Diagnostic> {
-    if tp.tool_list().is_some() {
+    if tp.tool_list().is_some() && tp.kind() != ToolpathTypeId::Engrave {
         return tool_list(tp);
     }
     let mut out = Vec::new();
@@ -258,6 +263,11 @@ fn manual_nc(tp: &Toolpath, out: &mut Vec<Diagnostic>) {
 
 fn tag(out: Vec<Diagnostic>, tp: &Toolpath) -> Vec<Diagnostic> {
     out.into_iter().map(|d| d.on(&tp.id)).collect()
+}
+
+/// A calculated length for a message.
+fn short(v: f64) -> f64 {
+    (v * 1e3).round() / 1e3
 }
 
 struct V<'a, 'b> {
@@ -1049,40 +1059,184 @@ impl V<'_, '_> {
                 ),
             );
         }
-        Some((a?, self.tool.tip_radius()))
+        let (a, rt) = (a?, self.tool.tip_radius());
+        // The strategies take the tip as flat. A rounded one is wider than
+        // the cone with this flat at every depth, and would cut the walls.
+        if let Some(b) = self.tool.corner_radius.filter(|b| *b > 0.0) {
+            let (sin, cos) = libm::sincos(a);
+            // The corner touches the cone at the width rt + b · cos α and the
+            // height b · (1 − sin α). From there the side goes down to this
+            // width at the end of the tool.
+            let flat = 2.0 * (rt + b * (1.0 - sin) / cos);
+            self.e(
+                &format!("param.{}.tip_shape", self.ty()),
+                "tool",
+                format!(
+                    "the tip of the tool is round (corner radius {b} mm), and {} needs a sharp or \
+                     a flat one. Its walls are those of a tool with a flat tip of {flat:.3} mm: \
+                     set that as the tip diameter and take the corner radius out. The walls are \
+                     then right, and only the very bottom stays round",
+                    self.ty(),
+                ),
+            );
+            return None;
+        }
+        Some((a, rt))
     }
 
     fn engrave(&mut self) {
         let Some(e) = self.r.engrave().cloned() else {
             return;
         };
-        if self.v_tool().is_none() {
-            return;
-        }
-        let Some(md) = e.max_depth else {
+        self.engrave_lines(&e);
+        self.engrave_areas(&e);
+        let Some((alpha, rt)) = self.v_tool() else {
             return;
         };
-        self.range("engrave", "passes.max_depth", md > 0.0, "above 0");
-        if let Some(cone) = self.tool.cone_height()
-            && md > cone + 1e-9
+        // With lines alone the largest depth of shapes says nothing.
+        let shapes = e.line_depth.is_none() || self.p.is_set("passes.max_depth");
+        if e.lines == Lines::Open
+            && shapes
+            && let Some(md) = e.max_depth
         {
-            self.e(
-                "param.engrave.max_depth.cone",
+            self.range("engrave", "passes.max_depth", md > 0.0, "above 0");
+            self.cone_depth(
+                [
+                    "param.engrave.max_depth.cone",
+                    "param.engrave.max_depth.flute",
+                ],
                 "passes.max_depth",
-                format!(
-                    "max depth {md} is more than the cone height {cone}: the shank would cut \
-                     the walls"
-                ),
+                format!("max depth {} is too much for the tool", short(md)),
+                md,
+            );
+            let wide = 2.0 * (rt + md * libm::tan(alpha));
+            if md > 0.0 && e.clear_flat && e.stepover > wide {
+                self.e(
+                    "param.engrave.stepover.max",
+                    "passes.stepover",
+                    format!(
+                        "stepover {} is more than the V tool cuts at max depth, {}: strips would \
+                         stay between the passes",
+                        short(e.stepover),
+                        short(wide)
+                    ),
+                );
+            }
+        }
+        let Some(d) = e.line_depth else {
+            return;
+        };
+        if let Some(PValue::Num(w)) = self.p.get("passes.line_width") {
+            if d <= 0.0 {
+                self.e(
+                    "param.engrave.line_width.tip",
+                    "passes.line_width",
+                    format!(
+                        "a line {} mm wide is not wider than the tip of the tool, {} mm: it \
+                         would not be cut",
+                        w.v,
+                        2.0 * rt
+                    ),
+                );
+            } else {
+                self.cone_depth(
+                    [
+                        "param.engrave.line_width.cone",
+                        "param.engrave.line_width.flute",
+                    ],
+                    "passes.line_width",
+                    format!(
+                        "the depth for this width, {}, is too much for the tool",
+                        short(d)
+                    ),
+                    d,
+                );
+            }
+        } else {
+            self.range("engrave", "passes.line_depth", d > 0.0, "above 0");
+            self.cone_depth(
+                [
+                    "param.engrave.line_depth.cone",
+                    "param.engrave.line_depth.flute",
+                ],
+                "passes.line_depth",
+                format!("line depth {} is too much for the tool", short(d)),
+                d,
             );
         }
-        if let Some(fl) = self.tool.flute_length
-            && md > fl
+    }
+
+    /// How deep the cone of a V tool can go: the depth `d` from the setting
+    /// `field`, against the height of the cone and the length of the flutes.
+    fn cone_depth(&mut self, codes: [&str; 2], field: &str, what: String, d: f64) {
+        if let Some(cone) = self.tool.cone_height()
+            && d > cone + 1e-9
         {
-            self.w(
-                "param.engrave.max_depth.flute",
-                "passes.max_depth",
-                format!("max depth {md} is more than the flute length {fl}"),
+            let cone = short(cone);
+            let m = format!("{what}: its cone is {cone} high, and the shank would cut the walls");
+            self.e(codes[0], field, m);
+        }
+        if let Some(fl) = self.tool.flute_length
+            && d > fl
+        {
+            self.w(codes[1], field, format!("{what}: its flutes are {fl} long"));
+        }
+    }
+
+    /// The curves that `engrave` follows as lines.
+    fn engrave_lines(&mut self, e: &crate::resolve::Engrave) {
+        let both = ["passes.line_depth", "passes.line_width"].map(|f| self.p.is_set(f));
+        if both == [true, true] {
+            self.e(
+                "param.engrave.line.both",
+                "passes.line_width",
+                "a line has a depth or a width: the one gives the other. Take one out".into(),
             );
+        }
+        // On a Sheet the missing depth has a message already.
+        if e.lines == Lines::All && e.line_depth.is_none() && self.cx.setup_kind != SetupKind::Sheet
+        {
+            self.e(
+                "param.engrave.line_depth.missing",
+                "passes.line_depth",
+                "every curve is followed as a line: give the depth or the width of the lines"
+                    .into(),
+            );
+        }
+        let flat = self.p.get("passes.flat_tools");
+        let flat = matches!(flat, Some(PValue::Tables(l)) if !l.is_empty());
+        if e.lines == Lines::All && (flat || self.r.geometry.border.is_some()) {
+            self.w(
+                "param.engrave.lines.unused",
+                "passes.lines",
+                "every curve is followed as a line: the border and the tools for the flat areas \
+                 are not used"
+                    .into(),
+            );
+        }
+    }
+
+    /// The region and the flat areas of `engrave`.
+    fn engrave_areas(&mut self, e: &crate::resolve::Engrave) {
+        self.range("engrave", "passes.stepover", e.stepover > 0.0, "above 0");
+        let Some(b) = self.r.geometry.border.clone() else {
+            return;
+        };
+        match (b.curves.is_empty(), b.distance) {
+            (false, Some(_)) => self.e(
+                "param.engrave.border.both",
+                "geometry.border.distance",
+                "the border is a distance or curves: take one of them out".into(),
+            ),
+            (true, None) => self.e(
+                "param.engrave.border.empty",
+                "geometry.border.curves",
+                "the border has no curves: pick them, or give a distance".into(),
+            ),
+            (_, Some(d)) => {
+                self.range("engrave", "geometry.border.distance", d > 0.0, "above 0");
+            }
+            (false, None) => {}
         }
     }
 

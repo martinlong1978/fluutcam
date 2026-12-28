@@ -40,7 +40,8 @@ impl Session {
         };
         let geo = resolve(&t.params, tool, None).geometry;
         let limit = geo.boundary.iter().flat_map(|b| &b.curves);
-        let picks: Vec<&Sel> = geo.drive_curves.iter().chain(limit).collect();
+        let border = geo.border.iter().flat_map(|b| &b.curves);
+        let picks: Vec<&Sel> = (geo.drive_curves.iter().chain(limit).chain(border)).collect();
         let edges: Vec<&str> = (picks.iter())
             .filter_map(|s| match s {
                 Sel::Edge(id) => Some(id.as_str()),

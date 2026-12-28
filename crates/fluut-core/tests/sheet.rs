@@ -317,21 +317,59 @@ fn every_type_stops_at_the_limit_with_either_zero() {
                 let mut s = sh.open("limit");
                 let r = s.calculate(&Targets::All);
                 assert_eq!(r[0].state, JobState::Failed, "{what}: {r:#?}");
-                assert_eq!(
-                    errors(&r[0].diagnostics),
-                    ["cam.sheet.below_limit"],
-                    "{what}"
-                );
+                // The typed depth of a V-carving is looked at first.
+                let code = match ty {
+                    ToolpathTypeId::Engrave => "param.engrave.max_depth.sheet",
+                    _ => "cam.sheet.below_limit",
+                };
+                assert_eq!(errors(&r[0].diagnostics), [code], "{what}");
                 assert_eq!(
                     r[0].diagnostics.last().unwrap().toolpath.as_deref(),
                     Some("t1")
                 );
                 assert!(s.result("t1").is_none(), "{what}: a result was kept");
                 let d = post(&mut s).unwrap_err();
-                assert!(has(&d, "cam.sheet.below_limit"), "{what}: {d:#?}");
+                assert!(has(&d, code), "{what}: {d:#?}");
             }
         }
     }
+}
+
+/// The depths of a V-carving are typed, so they are refused before anything
+/// is calculated, also when no shape is wide enough to reach them. The tools
+/// for its flat areas do not start either.
+#[test]
+fn the_depths_of_a_v_carving_are_looked_at_before_the_calculation() {
+    let of = |heights: &str, passes: &str| {
+        let rest = format!("{heights}    [setup.toolpath.passes]\n{passes}");
+        let mut sh = Sheet::new(&path("t1", "engrave", "vee", Some("a1"), &rest));
+        sh.cut_through = 0.2;
+        let mut s = sh.open("v-depth");
+        let r = s.calculate(&Targets::All);
+        r.iter()
+            .map(|r| errors(&r.diagnostics).join(" "))
+            .collect::<Vec<_>>()
+    };
+    let top = |v: f64| {
+        format!(
+            "    [setup.toolpath.heights]\n    top = {{ ref = \"stock_top\", offset = {v:?} }}\n"
+        )
+    };
+    let max = "param.engrave.max_depth.sheet";
+    assert_eq!(of("", "    max_depth = 4.2\n"), [""]);
+    assert_eq!(of("", "    max_depth = 4.21\n"), [max]);
+    assert_eq!(of(&top(-1.0), "    max_depth = 3.2\n"), [""]);
+    assert_eq!(of(&top(-1.0), "    max_depth = 3.21\n"), [max]);
+    let flat = "    flat_tools = [{ tool = \"shop#flat\" }]\n";
+    assert_eq!(of("", &format!("    max_depth = 4.21\n{flat}")), [max, max]);
+    let lines = "    lines = \"all\"\n";
+    let deep = format!("{lines}    line_depth = 4.21\n");
+    assert_eq!(of("", &deep), ["param.engrave.line_depth.sheet"]);
+    // A largest depth that no line has does not count.
+    let deep = format!("    max_depth = 5\n{lines}    line_depth = 4.2\n");
+    assert_eq!(of("", &deep), [""]);
+    let wide = format!("{lines}    line_width = 9.9\n");
+    assert_eq!(of("", &wide), ["param.engrave.line_width.sheet"]);
 }
 
 #[test]
