@@ -17,6 +17,7 @@ use crate::jobs::Edit;
 use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
+use crate::vm::artwork::draw::{self, Drawn};
 use crate::vm::artwork::edit::{Act, act_edit};
 use crate::vm::handles::{self, HandleKind};
 use crate::vm::tool_libs::{self, AddError};
@@ -35,6 +36,23 @@ pub enum Change {
         path: String,
         add: Vec<Sel>,
         remove: Vec<Sel>,
+    },
+    /// A shape drawn on a Sheet.
+    Draw {
+        sheet: String,
+        drawn: Box<Drawn>,
+    },
+    /// A value of a row of the settings of a shape.
+    Shape {
+        artwork: String,
+        key: String,
+        text: String,
+        units: DisplayUnit,
+    },
+    /// A second one of each of the artwork `ids`.
+    Duplicate {
+        sheet: Option<String>,
+        ids: Vec<String>,
     },
     /// A value of row `key` of a Setup.
     Setup {
@@ -171,6 +189,18 @@ impl Change {
                 Some(Edit::Model(e.ok_or_else(|| tr("change-list-moved"))?))
             }
             Change::Artwork { sheet, ids, act } => act_edit(now, sheet, ids, act)?.map(Edit::Model),
+            Change::Draw { sheet, drawn } => Some(Edit::Model(draw::add_edit(now, sheet, drawn)?)),
+            Change::Shape {
+                artwork,
+                key,
+                text,
+                units,
+            } => draw::setting_edit(now, artwork, key, text, *units)?.map(Edit::Model),
+            Change::Duplicate { sheet, ids } => Some(Edit::Model(draw::duplicate_edit(
+                now,
+                sheet.as_deref(),
+                ids,
+            )?)),
             Change::Tools {
                 toolpath,
                 act,

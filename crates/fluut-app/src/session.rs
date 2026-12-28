@@ -1655,8 +1655,10 @@ impl State {
         let loaded: BTreeMap<&str, &str> = store.sources().map(|(id, s)| (id, &*s.hash)).collect();
         let mut out = BTreeMap::new();
         for a in &p.artwork {
-            let (id, unit) = (a.source(), p.source(a.source()).map(|g| &g.unit));
-            let key = format!("{:?}:{unit:?}:{:?}", loaded.get(id), a.kind);
+            let id = a.source();
+            let unit = id.and_then(|id| p.source(id)).map(|g| &g.unit);
+            let hash = id.and_then(|id| loaded.get(id));
+            let key = format!("{hash:?}:{unit:?}:{:?}", a.kind);
             let sum = match self.artwork.get(&a.id).filter(|(k, _)| *k == key) {
                 Some((_, sum)) => sum.clone(),
                 None => match summary(p, store, &a.id) {

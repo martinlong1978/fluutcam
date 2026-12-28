@@ -209,7 +209,7 @@ impl BodyVm {
                     if r.kind == SetupKind::Sheet {
                         let mut on =
                             (st.artwork.iter()).filter_map(|x| s.project.artwork(&x.artwork));
-                        return on.any(|a| a.source() == source.id);
+                        return on.any(|a| a.source() == Some(source.id.as_str()));
                     }
                     r.geometry
                         .bodies

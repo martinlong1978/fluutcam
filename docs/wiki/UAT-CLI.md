@@ -269,3 +269,11 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   3. Undo that. Add the line `region = { floor_z = -20 }` below `cut_through`. Run the command again.
 - **Expected:** No step writes `deep.ngc`, and each ends with exit status 1. Step 1: `cam.sheet.below_limit` for "Cut out", "the tool goes 0.200 mm below the sheet. This Sheet allows 0 mm". Step 2: `param.sheet.depth`, which names `passes.max_depth`. Step 3: the file does not open; the message says that `region` was removed and what to do instead.
 - [ ] Pass
+
+### UAT-CLI-35 Shapes from a script
+
+- **Preconditions:** A project with a Sheet named `Front`.
+- **Steps:**
+  1. Run a script with the example of [Scripting](Scripting#artwork) and `p.save()`, then open the project in the window.
+- **Expected:** The plate and the hole are on the sheet with the sizes of the script.
+- [ ] Pass

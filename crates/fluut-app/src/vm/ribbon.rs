@@ -20,6 +20,7 @@ use crate::posts::untested_note;
 use crate::scene::PathFrame;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
+use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::edit::why_not_centre;
 use fluut_core::artwork::users;
 use fluut_model::ToolpathTypeId;
@@ -258,6 +259,8 @@ pub enum Command {
     Grid,
     /// Let drags catch at places, at the sheet and at the grid (#138).
     Snap,
+    /// Draw a shape on the current Sheet (#139).
+    Draw(Tool),
 }
 
 /// The kind of object a context menu belongs to (#27).
@@ -395,6 +398,7 @@ impl Command {
                 | Command::FlatView
                 | Command::Grid
                 | Command::Snap
+                | Command::Draw(_)
         )
     }
 
@@ -420,7 +424,8 @@ impl Command {
             Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete => {
                 &[T::Setup, T::Toolpath, T::Artwork]
             }
-            Command::Duplicate | Command::ConfirmPicks => &[T::Setup, T::Toolpath],
+            Command::Duplicate => &[T::Setup, T::Toolpath, T::Artwork],
+            Command::ConfirmPicks => &[T::Setup, T::Toolpath],
             Command::ToggleEnabled | Command::AddTool | Command::OneTool => &[T::Toolpath],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
                 &[T::Setup, T::Face, T::Edge, T::Artwork, T::Background]
@@ -446,7 +451,7 @@ impl Command {
             Command::PlaceArtwork | Command::SelectArtwork | Command::FlatView => {
                 &[T::Setup, T::Background]
             }
-            Command::Grid | Command::Snap => &[T::Background],
+            Command::Grid | Command::Snap | Command::Draw(_) => &[T::Background],
             Command::RemoveToolLibrary | Command::AddToolLibrary | Command::LibraryTools => {
                 &[T::ToolLibrary]
             }
@@ -573,6 +578,15 @@ impl Command {
             Command::FlatView => "view.flat",
             Command::Grid => "view.grid",
             Command::Snap => "view.snap",
+            Command::Draw(t) => match t {
+                Tool::Rectangle => "draw.rectangle",
+                Tool::Circle => "draw.circle",
+                Tool::Line => "draw.line",
+                Tool::Ellipse => "draw.ellipse",
+                Tool::Polygon => "draw.polygon",
+                Tool::Star => "draw.star",
+                Tool::Slot => "draw.slot",
+            },
         }
     }
 
@@ -657,6 +671,7 @@ impl Command {
             Command::FlatView => "ribbon-flat-view",
             Command::Grid => "ribbon-grid",
             Command::Snap => "ribbon-snap",
+            Command::Draw(t) => t.label(),
             Command::AddToolpath(_) | Command::AddFixture(_) => unreachable!("returned above"),
         })
     }
@@ -761,6 +776,7 @@ impl Command {
             Command::FlatView => "view-2d",
             Command::Grid => "grid",
             Command::Snap => "snap",
+            Command::Draw(t) => t.label(),
         }
     }
 
@@ -781,6 +797,9 @@ impl Command {
             Command::FlatView => vec![Chord::plain("D")],
             Command::Grid => vec![Chord::plain("G")],
             Command::Snap => vec![Chord::plain("S")],
+            Command::Draw(Tool::Rectangle) => vec![Chord::plain("R")],
+            Command::Draw(Tool::Circle) => vec![Chord::plain("C")],
+            Command::Draw(Tool::Line) => vec![Chord::plain("L")],
             _ => Vec::new(),
         }
     }
@@ -872,6 +891,8 @@ pub enum GroupId {
     /// Where artwork lies on its Sheet.
     Arrange,
     Select,
+    /// The tools that draw (#139).
+    Shapes,
     /// How a Sheet is looked at (#138).
     View,
 }
@@ -903,6 +924,7 @@ impl GroupId {
             GroupId::Place => "ribbon-group-place",
             GroupId::Arrange => "ribbon-group-arrange",
             GroupId::Select => "ribbon-group-select",
+            GroupId::Shapes => "ribbon-group-shapes",
             GroupId::View => "ribbon-group-view",
             GroupId::Gallery(_) => unreachable!("returned above"),
         })
@@ -1046,6 +1068,8 @@ pub struct RibbonVm {
     artwork_hidden: bool,
     /// The artwork that the current Sheet shows.
     pub shown_artwork: Vec<String>,
+    /// The current Sheet has its width and length.
+    sheet_sized: bool,
     /// The project links models that Update can read again.
     has_links: bool,
     /// The unproven picks of the selected Setup or toolpath (#178).
@@ -1200,6 +1224,7 @@ impl RibbonVm {
             artwork_hidden: false,
             shown_artwork: Vec::new(),
             not_centred: None,
+            sheet_sized: false,
             has_links: false,
             unproven: Vec::new(),
             busy: jobs.is_busy(),
@@ -1230,10 +1255,15 @@ impl RibbonVm {
             vm.can_undo = s.can_undo;
             vm.can_redo = s.can_redo;
             vm.posts = post_entries(s);
-            vm.setup_kind = setup
+            let resolved = setup
                 .as_deref()
-                .and_then(|id| fluut_model::setup::resolve_setup(&s.project, id).ok())
-                .map(|r| r.kind);
+                .and_then(|id| fluut_model::setup::resolve_setup(&s.project, id).ok());
+            vm.sheet_sized = (resolved.as_ref()).is_some_and(|r| {
+                r.sheet
+                    .as_ref()
+                    .is_some_and(|x| x.width.is_some() && x.length.is_some())
+            });
+            vm.setup_kind = resolved.map(|r| r.kind);
             vm.selected_toolpaths = selected_toolpaths(s, cx.selection);
             vm.has_links = !s.links.is_empty();
             if let Selection::Setup(id) | Selection::Toolpath(id) = cx.selection {
@@ -1430,7 +1460,7 @@ impl RibbonVm {
             label: self.label(c),
             tooltip: self.tooltip(c),
             icon: c.icon(),
-            large: c.large(),
+            large: c.large() && !(self.stage == Stage::Draw && draw::compact(c)),
             enabled: self.enabled(c),
             checked: self.checked(c),
             menu: self.menu(c),
@@ -1449,6 +1479,7 @@ impl RibbonVm {
             Command::FlatView => self.is_flat(),
             Command::Grid => self.is_flat() && self.view2d.grid,
             Command::Snap => self.is_flat() && self.view2d.snap,
+            Command::Draw(t) => self.is_flat() && self.view2d.draw == Some(t),
             _ => false,
         }
     }
@@ -1536,6 +1567,8 @@ impl RibbonVm {
             Command::FlatView => Some("ribbon-flat-view-tooltip"),
             Command::Grid => Some("ribbon-grid-tooltip"),
             Command::Snap => Some("ribbon-snap-tooltip"),
+            Command::Draw(Tool::Line) => Some("ribbon-draw-line-tooltip"),
+            Command::Draw(_) => Some("ribbon-draw-tooltip"),
             Command::AddTool => Some("ribbon-add-tool-tooltip"),
             Command::OneTool => Some("ribbon-one-tool-tooltip"),
             _ => None,
@@ -1820,6 +1853,7 @@ impl RibbonVm {
                 C::MirrorArtwork,
                 C::ToggleBody,
                 C::Rename,
+                C::Duplicate,
                 C::MoveUp,
                 C::MoveDown,
                 C::Reimport,
@@ -1891,7 +1925,13 @@ impl RibbonVm {
             Target::Artwork => vec![
                 vec![C::AddToolpathMenu, C::CalculateSelected, C::Simulate],
                 vec![C::CentreArtwork, C::TurnArtwork, C::MirrorArtwork],
-                vec![C::ToggleBody, C::Rename, C::MoveUp, C::MoveDown],
+                vec![
+                    C::ToggleBody,
+                    C::Rename,
+                    C::Duplicate,
+                    C::MoveUp,
+                    C::MoveDown,
+                ],
                 vec![C::Reimport],
                 vec![C::Delete],
             ],
@@ -1915,6 +1955,7 @@ impl RibbonVm {
                 ],
                 vec![C::Stock, C::WorkZero, C::AddFixtureMenu],
                 vec![C::PlaceArtwork, C::SelectArtwork],
+                Tool::ALL.map(C::Draw).to_vec(),
                 vec![C::NewSetupMenu, C::NewFromTemplate],
                 vec![C::ShowAllBodies],
             ],
@@ -1966,7 +2007,8 @@ impl RibbonVm {
             | Command::SelectArtwork
             | Command::FlatView
             | Command::Grid
-            | Command::Snap => self.on_sheet(),
+            | Command::Snap
+            | Command::Draw(_) => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
             // Only some types can have several tools.
             Command::AddTool | Command::OneTool => self.tools != Some(ToolsOf::OnlyOne),
@@ -2042,6 +2084,10 @@ impl RibbonVm {
                 self.open && matches!(self.tools, Some(ToolsOf::One | ToolsOf::List))
             }
             Command::OneTool => self.open && self.tools == Some(ToolsOf::List),
+            Command::Duplicate if matches!(self.selection, Selection::Artwork(_)) => {
+                // An edit, not a job.
+                self.open && !self.artwork.is_empty()
+            }
             Command::Duplicate => ready && self.is_row(),
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,
@@ -2085,7 +2131,8 @@ impl RibbonVm {
             | Command::SelectArtwork
             | Command::FlatView
             | Command::Grid
-            | Command::Snap => self.draw_enabled(c),
+            | Command::Snap
+            | Command::Draw(_) => self.draw_enabled(c),
         }
     }
 

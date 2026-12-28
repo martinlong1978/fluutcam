@@ -20,6 +20,7 @@ use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{data, field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::artwork::drag::Grip;
+use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::select::{Click, clicked, menu_on};
 use crate::vm::artwork::{name_of, selected_text};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
@@ -419,6 +420,9 @@ fn keep_view(
     let on_sheet = kind == Ok(SetupKind::Sheet);
     let flat = state.view2d.shows(on_sheet);
     vs.camera.flat = flat;
+    if !flat {
+        state.view2d.draw = None;
+    }
     if let Some(scene) = scene_of(s, setup) {
         // A Sheet is shown again when it gets its size, and in another project.
         let shown = if on_sheet {
@@ -487,6 +491,18 @@ fn arrange_artwork<'a>(
     };
     let picking = state.display.section.as_ref().is_some_and(|s| s.picking);
     let waits = state.pick.is_some() || state.display.measure.is_some() || picking;
+    // A tool that draws has the left button; a pick and Measure end it.
+    if waits {
+        state.view2d.draw = None;
+    }
+    if let Some(flat) = flat
+        && state.view2d.draw.is_some()
+    {
+        vs.arrange.give_up();
+        let maps = vs.arrange.maps(snap, setup, scene);
+        super::draw::run(ui, resp, (jobs, state), (flat, scene, setup, &maps));
+        return (None, maps);
+    }
     let shown = flat.filter(|_| !waits).map(|flat| Shown {
         flat,
         scene,
@@ -700,6 +716,9 @@ pub fn show(
             super::places::draw(&painter, vs, state, &snap, rect);
             if let Some(on) = &on {
                 arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
+            }
+            if let (Some(f), Some(sc)) = (&flat, scene) {
+                super::draw::draw(ui, (jobs, state), (f, sc));
             }
             let home = home(scene.map(|s| &**s), vs.camera.flat, rect.size());
             show_cube(ui, jobs, state, vs, rect, home);
@@ -923,6 +942,7 @@ pub fn show(
     let double = resp.double_clicked();
     let mut on_artwork = false;
     if resp.clicked()
+        && state.view2d.draw.is_none()
         && let Some(pos) = resp.interact_pointer_pos()
     {
         state.viewport_menu = None;
@@ -1004,7 +1024,7 @@ pub fn show(
             };
         }
     }
-    if double && !on_artwork {
+    if double && !on_artwork && state.view2d.draw.is_none() {
         vs.camera = home(scene.map(|s| &**s), vs.camera.flat, size);
         ui.ctx().request_repaint();
     }
@@ -1070,6 +1090,9 @@ pub fn show(
     }
     triad.draw(&painter, p);
     vs.triad = triad;
+    if let (Some(f), Some(sc)) = (&flat, scene) {
+        super::draw::draw(ui, (jobs, state), (f, sc));
+    }
     // Over the triad: a handle can lie under one of its names.
     if let Some(on) = &shown {
         arrange::draw(ui, state.dark, &mut vs.arrange, on, &state.selection);
@@ -1167,6 +1190,8 @@ pub fn show(
         );
     }
     let help = tr(match (on_sheet, vs.camera.flat) {
+        _ if state.view2d.draw == Some(Tool::Line) => "draw-hint-line",
+        _ if state.view2d.draw.is_some() => "draw-hint-shape",
         (true, true) => "viewport-help-flat",
         (true, false) => "viewport-help-sheet",
         (false, _) => "viewport-help",

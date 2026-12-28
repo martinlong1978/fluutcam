@@ -141,18 +141,39 @@ A contour cuts through the sheet if you give no bottom height. Every other type 
 
 ### Artwork
 
-[Artwork](Setups-Stock-and-Zero#artwork-on-a-sheet) is a drawing for Sheets.
+[Artwork](Setups-Stock-and-Zero#artwork-on-a-sheet) is a drawing or a [shape](Draw-Shapes) for Sheets.
 
 | Member | What it does |
 |---|---|
 | `project.import_artwork(path, unit)` | Imports a DXF or SVG file and makes artwork of it, named after the file. A DXF file needs `unit` |
-| `project.add_artwork(map)` | Makes artwork of a drawing that is in the project: `name`, `source`, `layers` |
+| `project.add_artwork(map)` | Makes artwork: of a drawing that is in the project (`name`, `source`, `layers`), or a shape (`kind` and its settings, below) |
 | `project.artwork`, `project.artwork(name)` | All artwork, or one by its name or id |
 | `setup.place(artwork, map)` | Puts it on a Sheet, in the middle if `map` does not say otherwise. If it is there already, changes the keys of `map`: `anchor`, `at`, `turn`, `scale`, `mirror`, `locked`, `hidden` |
 | `setup.unplace(artwork)` | Takes it off the Sheet |
 | `setup.artwork` | The places on the Sheet, for reading |
 
-An artwork has `id`, `name`, `kind`, `source`, `layers` and `remove()`. `curves()` gives a map for each curve: `id`, `layer`, `group`, `name`, `color`, `hidden`, `fill`, `stroke` (the width of its line), `kind` (`"line"`, `"circle"`, `"arc"`, `"ellipse"` or `"curve"`), `radius`, `bounds` and `pick`. Use `pick` for a toolpath: `t.geometry.drive_curves = a.curves().filter(|c| c.layer == "Holes").map(|c| c.pick)`.
+| `kind` | Settings |
+|---|---|
+| `"rectangle"` | `size: [w, h]`; optional `corner: #{ style: "round", radius: 8 }`, with `square`, `round`, `chamfer` or `cut_in` |
+| `"circle"` | `diameter` |
+| `"ellipse"` | `size: [w, h]` |
+| `"polygon"` | `sides`, `diameter` (through the corners) |
+| `"star"` | `points`, `diameter`, `inner` (the inner diameter) |
+| `"slot"` | `length` (end to end), `width` |
+| `"curves"` | `curve`: a list of `#{ id: "c1", path: "M 0 0 L 40 0 A 40 20 180 Z" }`. `M` moves, `L x y` is a line, `A x y degrees` an arc to x, y that turns by that angle (counter-clockwise), `Z` closes |
+
+Lengths take units: `diameter: "2in"`. The settings are properties of the artwork and can be set.
+
+```rhai
+let plate = project.add_artwork(#{ name: "Plate", kind: "rectangle", size: [200, 80],
+                                   corner: #{ style: "round", radius: 8 } });
+let hole = project.add_artwork(#{ kind: "circle", diameter: 6 });
+let sheet = project.setup("Front");
+sheet.place(plate, #{});
+sheet.place(hole, #{ at: [-80, 0] });
+```
+
+An artwork has `id`, `name`, `kind`, `source`, `layers` and `remove()`. A shape has no `source`. `curves()` gives a map for each curve: `id`, `layer`, `group`, `name`, `color`, `hidden`, `fill`, `stroke` (the width of its line), `kind` (`"line"`, `"circle"`, `"arc"`, `"ellipse"` or `"curve"`), `radius`, `bounds` and `pick`. Use `pick` for a toolpath: `t.geometry.drive_curves = a.curves().filter(|c| c.layer == "Holes").map(|c| c.pick)`.
 
 ### Toolpath
 

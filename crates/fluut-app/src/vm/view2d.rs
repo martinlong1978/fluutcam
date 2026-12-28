@@ -3,6 +3,7 @@
 //! The 2D view of a Sheet (D19 §5.1): whether the window shows it, and the
 //! steps of its grid and rulers. Nothing here is saved in a project.
 
+use crate::vm::artwork::draw::Tool;
 use fluut_model::project::DisplayUnit;
 
 /// What the user chose for the view of a Sheet, in this window.
@@ -14,6 +15,8 @@ pub struct View2d {
     pub grid: bool,
     /// A drag catches at places of the artwork, at the sheet and at the grid.
     pub snap: bool,
+    /// The tool that draws, while one is on (#139).
+    pub draw: Option<Tool>,
     /// The window has shown a Sheet.
     met: bool,
 }
@@ -24,6 +27,7 @@ impl Default for View2d {
             flat: false,
             grid: true,
             snap: true,
+            draw: None,
             met: false,
         }
     }

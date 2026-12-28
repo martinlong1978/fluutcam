@@ -12,6 +12,7 @@ mod arrange;
 mod artwork;
 mod browser;
 mod crash;
+mod draw;
 mod flat;
 mod guide;
 mod handles;
@@ -176,6 +177,11 @@ pub struct UiState {
     pub path_frame: crate::scene::PathFrame,
     /// The 2D view of a Sheet (D19 §5.1).
     pub view2d: crate::vm::view2d::View2d,
+    /// What a tool has begun to draw (#139).
+    pub drawing: Option<draw::Drawing>,
+    /// The artwork there was before an edit that adds some: the new one gets
+    /// selected.
+    pub select_new: Option<(u64, std::collections::BTreeSet<String>)>,
     /// What the last right click in the viewport hit: `Some(Background)`
     /// when nothing, so the menu is the background's; `None` otherwise (#27).
     pub viewport_menu: Option<crate::vm::ribbon::Target>,
@@ -267,6 +273,8 @@ impl Default for UiState {
             timeline: Default::default(),
             palette: None,
             focus_back: None,
+            drawing: None,
+            select_new: None,
             keys: Default::default(),
             keys_window: Default::default(),
             history_open: false,
@@ -499,6 +507,10 @@ impl FluutApp {
         shortcuts::capture(ui.ctx(), &mut self.ui);
         arrange::keys(ui.ctx(), &mut self.view.arrange);
         let modal = self.modal_open();
+        draw::select_new(&self.jobs, &mut self.ui);
+        if !modal && self.ui.palette.is_none() {
+            draw::keys(ui.ctx(), &mut self.jobs, &mut self.ui);
+        }
         palette::frame(
             ui.ctx(),
             &mut self.jobs,
