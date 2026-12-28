@@ -414,7 +414,8 @@ Root `fluut/gcode`; dialects `fluut/fanuc`, `fluut/haas`, `fluut/linuxcnc`, `flu
 `fluut/centroid` (the whole tree is in D18, "Layer tree check"); mixins
 `rotary-a`, `atc`, `no-arcs`, `coolant-m7-m8`, `cutter-comp`. Machines:
 generic 3-axis router, generic 4-axis router, generic VMC. Each built-in post has golden output
-files for the reference suite.
+files for the reference suite. The user can change the posts as files (D06 §4.1a); the golden files
+are those of the originals.
 
 ## 8. Reference toolpath suite [S 05 §5.11]
 

@@ -440,6 +440,22 @@ match = "setup.machine.rotary_axis"
 text = "FluutCAM turns the part only about a rotary axis parallel to X, and its name (A, B or C) is its letter in the program. Choose a project machine with such an axis for a rotary or indexed Setup, or correct the axis in the Machines window. A machine whose only rotary axis is parallel to Y is not supported yet: posting such a Setup stops."
 
 [[advice]]
+match = "def.builtin.broken"
+text = "You changed a file in the `built-in` folder of the user folder, and it cannot be used. The message names the file, the line and the mistake. Nothing that uses the definition calculates or posts until you correct the file; FluutCAM does not use its original instead. To get the original back, delete the file and start FluutCAM again (see Machines and posts, The built-in definitions as files)."
+
+[[advice]]
+match = "def.builtin.newer"
+text = "You changed a file in the `built-in` folder of the user folder, and this version of FluutCAM has a newer original of it. Your file is still used. Compare the two: the new original may correct an error. See Machines and posts, The built-in definitions as files."
+
+[[advice]]
+match = "def.builtin.unknown_file"
+text = "The `built-in` folder is only for the files that FluutCAM ships. Move your own definition to the `posts`, `machines`, `tools` or `templates` folder beside it, and give it an id of your own, such as `user/my-post`."
+
+[[advice]]
+match = "def.builtin.unknown_key"
+text = "The tool library in the `built-in` folder that you changed has a key FluutCAM does not know, and ignores. Look for a typing mistake."
+
+[[advice]]
 match = "project.tools.missing"
 text = "A tool library file the project refers to was not found. Put the file back, or remove it from the Tool libraries list in the browser."
 

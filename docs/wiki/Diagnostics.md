@@ -348,11 +348,20 @@ The messages on this page have a code. The window also writes a log file with te
 
 | Code | Kind | Message | What it means and what to do |
 |---|---|---|---|
-| `project.machine.unknown` | error | the project's machine `…` cannot be loaded: …. … | The project's machine cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. Every project has a machine, so the project does not open until it is fixed. Add or correct the machine file, or change the `machine` line at the top of the project file to a machine FluutCAM has, such as `fluut/generic-3axis-router@1`. In the window, choose the machine in the Project machine list on the title bar. |
+| `project.machine.unknown` | error |  | The project's machine cannot be loaded: its file is not in the project's `machines` folder, or it has an error the message names. Every project has a machine, so the project does not open until it is fixed. Add or correct the machine file, or change the `machine` line at the top of the project file to a machine FluutCAM has, such as `fluut/generic-3axis-router@1`. In the window, choose the machine in the Project machine list on the title bar. |
 | `project.tools.duplicate` | warning | tool library `…` is listed twice; it is loaded once | The same tool library file is listed twice and is loaded once. Remove one of them. |
 | `project.tools.missing` | warning | tool library `…` was not found (…); its tools are not available | A tool library file the project refers to was not found. Put the file back, or remove it from the Tool libraries list in the browser. |
 | `project.tools.rejected` | warning | tool library reference `…` is not used: … | A tool library reference must be a plain file path: web addresses and network paths are not used. Remove it from the Tool libraries list, or edit `tool_libraries` in the project file. |
 | `project.tools.replaces` | warning | tool library `…` has the id and version of one already loaded for this project (`…`); it replaces that one | Two tool libraries have the same id and version; the one listed later replaces the earlier one. Give one of them another id or version, or remove one. |
+
+## Changed built-in definitions (`def`)
+
+| Code | Kind | Message | What it means and what to do |
+|---|---|---|---|
+| `def.builtin.broken` | warning |  | You changed a file in the `built-in` folder of the user folder, and it cannot be used. The message names the file, the line and the mistake. Nothing that uses the definition calculates or posts until you correct the file; FluutCAM does not use its original instead. To get the original back, delete the file and start FluutCAM again (see Machines and posts, The built-in definitions as files). Rule: the changed file of a built-in definition cannot be used; what uses it is refused |
+| `def.builtin.newer` | warning |  | You changed a file in the `built-in` folder of the user folder, and this version of FluutCAM has a newer original of it. Your file is still used. Compare the two: the new original may correct an error. See Machines and posts, The built-in definitions as files. Rule: the original of a changed file has changed since |
+| `def.builtin.unknown_file` | warning |  | The `built-in` folder is only for the files that FluutCAM ships. Move your own definition to the `posts`, `machines`, `tools` or `templates` folder beside it, and give it an id of your own, such as `user/my-post`. Rule: a definition file in `built-in` that FluutCAM does not ship |
+| `def.builtin.unknown_key` | warning |  | The tool library in the `built-in` folder that you changed has a key FluutCAM does not know, and ignores. Look for a typing mistake. Rule: a changed tool library has a key FluutCAM does not know |
 
 ## Project and model files (`model`)
 

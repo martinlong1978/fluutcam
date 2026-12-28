@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 31), and of the files of what FluutCAM ships (UAT-MCH-32 to 36). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -392,4 +392,51 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   3. Type `-60` in the **Z** field, click **Save**, select another machine and come back.
   4. Empty both fields of **Centre**, click **Save**, select another machine and come back.
 - **Expected:** Step 1: 500 and -85. Step 2: 500 and "not known". Step 3: 500 and -60. Step 4: both "not known", although the machine it extends gives them.
+- [ ] Pass
+
+### UAT-MCH-32 The shipped definitions are files
+
+- **Preconditions:** FluutCAM closed. No folder `built-in` in the [user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects) (rename one that is there and put it back after UAT-MCH-36).
+- **Steps:**
+  1. Start FluutCAM and click **Open application data** on the Library tab. Look in the folder `built-in`.
+  2. Open `posts/linuxcnc.post.toml` in a text editor and close it again.
+- **Expected:** Step 1: the folders `posts` (with `mixin` in it), `machines`, `tools` and `fonts` and the file `originals.toml`. Step 2: the post is text that you can read, with comments that explain it.
+- [ ] Pass
+
+### UAT-MCH-33 A changed post counts at once, and the program says so
+
+- **Preconditions:** UAT-MCH-32 done. A copy of `block` open in FluutCAM, calculated, with the post `fluut/linuxcnc`.
+- **Steps:**
+  1. Post, and keep the file.
+  2. In `built-in/posts/linuxcnc.post.toml` change the text after `name` to "My LinuxCNC", save the file and click in the FluutCAM window. Click **Posts** on the Library tab and wait a few seconds.
+  3. Post to another file and compare the two.
+- **Expected:** Step 1: no line of the program has "Changed built-in". Step 2: the post is called "My LinuxCNC" in the list, without **Reload**. Step 3: the header of the second file has the line `(Changed built-in post: fluut/linuxcnc)`.
+- [ ] Pass
+
+### UAT-MCH-34 An error in a changed post
+
+- **Preconditions:** UAT-MCH-33 done, with the project open.
+- **Steps:**
+  1. Type `[` on a line of its own at the end of `linuxcnc.post.toml`, save, and click in the FluutCAM window. Look at the Messages tab and the Posts window.
+  2. Post with `fluut/linuxcnc`, then choose `fluut/gcode` and post again.
+- **Expected:** Step 1: a warning `def.builtin.broken` with the file, the line and the mistake; the post says "This post cannot be used:" with the same text. Step 2: the first is refused with the file and the line, and no file is written; the second works.
+- [ ] Pass
+
+### UAT-MCH-35 A changed tool and machine make toolpaths out of date
+
+- **Preconditions:** A project on the generic 3-axis router with a calculated toolpath that uses the "6 mm flat end mill" of the starter tools.
+- **Steps:**
+  1. In `built-in/tools/starter.tools.toml` change the diameter of the tool to `6.2`, save, and click in the FluutCAM window.
+  2. Calculate, then change `max_cut` in `built-in/machines/generic-3axis-router.machine.toml` and save.
+- **Expected:** After each step the toolpath is out of date within a few seconds.
+- [ ] Pass
+
+### UAT-MCH-36 Back to the originals
+
+- **Preconditions:** UAT-MCH-33 to 35 done.
+- **Steps:**
+  1. Delete `linuxcnc.post.toml`, `starter.tools.toml` and `generic-3axis-router.machine.toml` in `built-in`, and click in the FluutCAM window.
+  2. Post with `fluut/linuxcnc`.
+  3. Put a file `mine.post.toml` in `built-in/posts`. Close FluutCAM, start it and open the project.
+- **Expected:** Step 1: the message of UAT-MCH-34 goes away and the post has its old name. Step 2: the program has no line with "Changed built-in". Step 3: the three files are there again, and Messages has a warning `def.builtin.unknown_file` that says where your own definitions belong.
 - [ ] Pass

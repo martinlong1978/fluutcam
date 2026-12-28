@@ -294,3 +294,13 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   1. Delete `setup = "s2", after = "t1", ` in the line `plug`. Run `fluut post inlay.fluut -o lid.ngc`.
 - **Expected:** The program with the pocket is written, exit status 0, and the warning `inlay.half.missing` says that the plug of "Star" is on no Sheet.
 - [ ] Pass
+
+### UAT-CLI-40 A changed built-in post on the command line
+
+- **Preconditions:** A copy of `block`, and an empty folder `u` beside it.
+- **Steps:**
+  1. Run `fluut post block.fluut --post fluut/linuxcnc -o a.ngc --user-dir u`.
+  2. Add a line `# mine` at the end of `u/built-in/posts/linuxcnc.post.toml`. Run the command with `-o b.ngc`.
+  3. Run it with `-o c.ngc --user-dir none`.
+- **Expected:** Step 1: the folder `u/built-in` has the shipped definitions. Step 2: `b.ngc` has the line `(Changed built-in post: fluut/linuxcnc)` in its header, and is otherwise the same as `a.ngc`. Step 3: `c.ngc` is the same as `a.ngc`.
+- [ ] Pass

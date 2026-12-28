@@ -50,7 +50,7 @@ CI verifies every signed artefact; a release with a failed signature check is no
 | Threat | FluutCAM requirement |
 |---|---|
 | Memory-safety exploits | Rust memory safety for first-party code (`forbid(unsafe_code)`, 01 §1.8.1). Windows builds enable CFG (`-C control-flow-guard`); all platforms build with ASLR/PIE and DEP/NX. |
-| User-writable post templates inject G-code | Built-in definitions read-only and hash-checked; diff shown when a user or imported post changed; provenance header in every output (05 §5.9). |
+| User-writable post templates inject G-code | Built-in definitions embedded, changed files of them found by hash and named in the output; diff shown when a user or imported post changed; provenance header in every output (05 §5.9). |
 | Outdated or vulnerable dependencies | `cargo-deny` (licences, advisories, duplicate versions) and `cargo-audit` in CI; dependency updates reviewed each release. |
 | Attack surface: parsers of untrusted files | Every parser returns errors and never panics; fuzz targets for STEP, STL, DXF, SVG, bitmap, TOML definitions, Vectric/DeskProto imports, scripts (01 §1.8.1). |
 | Scripts | Sandboxed `rhai` (09 §9.3). |
