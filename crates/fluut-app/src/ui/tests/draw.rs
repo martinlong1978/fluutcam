@@ -45,7 +45,7 @@ fn selected(h: &mut Harness<'static, State>) -> ArtworkKind {
 
 #[test]
 fn a_drag_draws_a_shape_and_changes_nothing_before_its_end() {
-    let mut h = drawing("draw-drag", Key::R, Tool::Rectangle);
+    let mut h = drawing("shapes-drag", Key::R, Tool::Rectangle);
     let r = snapshot(&mut h).revision;
     let (from, to) = (
         on_sheet(&mut h, [20.0, 20.0]),
@@ -78,7 +78,7 @@ fn a_drag_draws_a_shape_and_changes_nothing_before_its_end() {
 
 #[test]
 fn a_click_asks_for_the_sizes() {
-    let mut h = drawing("draw-typed", Key::C, Tool::Circle);
+    let mut h = drawing("shapes-typed", Key::C, Tool::Circle);
     let r = snapshot(&mut h).revision;
     click(&mut h, [50.0, 40.0]);
     h.get_by_label("Draw: Circle");
@@ -97,7 +97,7 @@ fn a_click_asks_for_the_sizes() {
 
 #[test]
 fn a_click_for_each_point_draws_a_path() {
-    let mut h = drawing("draw-path", Key::L, Tool::Line);
+    let mut h = drawing("shapes-path", Key::L, Tool::Line);
     let r = snapshot(&mut h).revision;
     for p in [[60.0, 20.0], [100.0, 20.0], [100.0, 40.0]] {
         click(&mut h, p);
@@ -116,7 +116,7 @@ fn a_click_for_each_point_draws_a_path() {
 
 #[test]
 fn a_setting_of_a_shape_is_typed_in_the_inspector() {
-    let mut h = drawing("draw-settings", Key::C, Tool::Circle);
+    let mut h = drawing("shapes-settings", Key::C, Tool::Circle);
     click(&mut h, [50.0, 40.0]);
     change(&mut h, "Create", |h| {
         h.get_by_role_and_label(Role::Button, "Create").click();
@@ -132,7 +132,7 @@ fn a_setting_of_a_shape_is_typed_in_the_inspector() {
 
 #[test]
 fn enter_after_a_typed_size_creates_the_shape() {
-    let mut h = drawing("draw-enter", Key::C, Tool::Circle);
+    let mut h = drawing("shapes-enter", Key::C, Tool::Circle);
     click(&mut h, [50.0, 40.0]);
     // The first field has the keys already, with the old number.
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);

@@ -1853,6 +1853,7 @@ impl RibbonVm {
                 C::MirrorArtwork,
                 C::ToggleBody,
                 C::Rename,
+                C::Duplicate,
                 C::MoveUp,
                 C::MoveDown,
                 C::Reimport,
