@@ -637,8 +637,8 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "settings",
-        shows: "Settings: the update check, which is off until you turn it on",
-        crop: Some((400, 355, 480, 170)),
+        shows: "Settings: the update check, which is off until you turn it on, and the folder of the application data with the button that opens it",
+        crop: Some((400, 318, 480, 244)),
         run: |r| {
             // Drop the windows of the shots before.
             r.app().ui.library_posts.close();
@@ -1481,6 +1481,9 @@ fn main() {
                 app.get_or_insert_with(|| {
                     let mut a = FluutApp::new(ui.ctx(), Some(shared.clone()), None, Instant::now());
                     a.ui.clock = clock;
+                    // A made-up data folder, the same on every computer; no
+                    // shot reads or opens it.
+                    a.jobs.user_dir = Some("/home/you/.local/share/fluutcam".into());
                     a
                 })
                 .frame(ui);

@@ -181,4 +181,5 @@ Left as follow-ups (features, not wiring): add a toolpath from a picked face; se
   **Selected** group, on the menu of the toolpath and of its rows for the tools, in the inspector and in
   the palette, all through `Change::Tools`. For other types they are greyed out with the reason. Move,
   remove, choose and the four values of a tool are fields of the list in the inspector, not commands.
+- **Open application data (#228).** `Command::OpenDataFolder` (**Open application data**) acts on no object: the Library stage, the palette and the Settings window, beside the folder's path.
 - **Still open:** fixtures as objects (select, drag, a menu of their own), which waits for #56.

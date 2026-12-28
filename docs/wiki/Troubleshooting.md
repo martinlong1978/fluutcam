@@ -107,7 +107,7 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 ## The log file
 
-The window writes a log file each time it starts. It is in the folder `logs` in FluutCAM's data folder:
+The window writes a log file each time it starts. It is in the folder `logs` in FluutCAM's data folder (**Open application data** on the Library tab opens it):
 
 - Windows: `%LOCALAPPDATA%\FluutCAM\logs\fluutcam.log`
 - macOS: `~/Library/Application Support/FluutCAM/logs/fluutcam.log`

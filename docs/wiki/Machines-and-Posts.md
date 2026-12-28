@@ -277,6 +277,8 @@ The user folder is FluutCAM's data folder, the one that also holds your settings
 | Linux | `~/.local/share/fluutcam` (or `$XDG_DATA_HOME/fluutcam`) |
 | Linux, Flatpak | `~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam` |
 
+**Open application data** opens the folder that is in use in your file manager, and makes it first if it does not exist yet. It is on the **Library** tab, in the command palette (**Ctrl+K**) and in the **Settings** window beside the folder's path. If no file manager can be started, a message shows the path with a **Copy path** button.
+
 Setting the environment variable `FLUUT_DATA_DIR` uses that folder instead. The folder does not have to exist: FluutCAM makes the `machines` folder when you save a machine there. For posts and tools, make the `posts` and `tools` folders yourself and put the files in them, for example `posts/my-controller.post.toml` and `tools/shop.toml`.
 
 ```

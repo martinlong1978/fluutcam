@@ -729,6 +729,11 @@ pub(super) fn run(
         Command::LibraryMachines => super::machines::edit_for(state, None),
         Command::LibraryTools => super::library_tools::open(state),
         Command::LibraryPosts => super::library_posts::open(state),
+        Command::OpenDataFolder => {
+            if let Some(dir) = &jobs.user_dir {
+                state.data_folder.open(dir);
+            }
+        }
         Command::NewFromTemplate => super::templates::open_list(state, vm.setup.clone()),
         Command::SaveAsTemplate => super::templates::open_save(jobs, state, &vm.selection),
         Command::RollClockwise
