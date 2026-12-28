@@ -39,13 +39,20 @@ Every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.
 |---|---|---|
 | lint | Linux | `cargo fmt --check`, `clippy -D warnings`, `xtask check-layers`, `cargo deny check` |
 | docs | Linux | `cargo doc --workspace --no-deps` (warnings do not fail it yet) |
-| repro | Linux | `xtask repro-check`: two clean release builds of `fluut`, equal hashes (§5.4); on main, tags and request |
+| repro | Linux | `xtask repro-check`: two clean release builds of `fluut`, equal hashes (§5.4); on main and on request |
 | test | Windows, macOS (arm64), Linux | `cargo nextest run` (unit, property, integration), golden posts, D08 endpoint/stepover/invariance tests; the macOS job is skipped when `SKIP_MACOS` is `true` (§5) |
 | determinism | all three | calculate reference projects with 1 and N threads; result hashes must be identical across all platforms (CH-01, required) |
 | bench | Linux (dedicated runner) | `criterion` targets of D02 §8, D07 §8, D11 §7; fail on > 10 % regression |
 | fuzz | Linux, nightly toolchain | each fuzz target 10 min nightly; corpus cached |
 | audit | Linux, daily | `cargo audit` (`.github/workflows/audit.yml`; the ignore list in `.cargo/audit.toml` mirrors `deny.toml`) |
 | ui | Linux (headless GPU via lavapipe) | view-model tests, screenshot tests (D13 §10) |
+
+**No files are tested twice** (#233). CI runs on pushes to branches, not on tags. A push
+whose files have a green run already, as the same commit on another branch or as the branch
+that a merge took over unchanged, skips the test jobs (job `tested`). A new push to a branch
+ends the older run of that branch; on `main` every commit keeps its own. Pull requests and
+runs on request always test. The release workflow has no tests: tag only a commit whose CI
+run is green.
 
 Pull requests run lint + test + determinism; nightly runs everything. Tests run with
 `cargo test`, not `nextest`. The determinism, bench, fuzz and ui jobs are not set up yet.

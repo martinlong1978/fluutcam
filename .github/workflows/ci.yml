@@ -1,9 +1,17 @@
 name: CI
 
 on:
+  # Branches only: a tag is on a commit of main, which was tested there.
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+
+# A new push to a branch ends the run of the one before. On main every commit
+# has a run of its own.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 # No job writes to the repository.
 permissions:
@@ -42,6 +50,41 @@ jobs:
           fi
           exit "$bad"
 
+  # Whether these files have a green run already (#233): that of the same
+  # commit on another branch, or of the branch that this commit merges when the
+  # merge changed nothing. The slow jobs are then skipped. A pull request and a
+  # run on request are always tested. When the question fails, all is tested.
+  tested:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      already: ${{ steps.ask.outputs.already }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          already=false
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            tree=$(git rev-parse "HEAD^{tree}")
+            for c in HEAD HEAD^2; do
+              sha=$(git rev-parse -q --verify "$c^{commit}") || continue
+              [ "$(git rev-parse "$sha^{tree}")" = "$tree" ] || continue
+              runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
+              green=$(gh api "$runs?head_sha=$sha&event=push&status=success" --jq .total_count) || continue
+              if [ "$green" -gt 0 ]; then
+                echo "$sha has the same files and a green run"
+                already=true
+              fi
+            done
+          fi
+          echo "already=$already" >> "$GITHUB_OUTPUT"
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -74,6 +117,8 @@ jobs:
       - run: cargo +1.98.0 check --workspace --all-targets --locked
 
   test:
+    needs: tested
+    if: ${{ needs.tested.outputs.already != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -89,7 +134,8 @@ jobs:
   # does not fail the run. The steps are those of `test`.
   test-macos:
     name: test (macos-latest)
-    if: ${{ vars.SKIP_MACOS != 'true' }}
+    needs: tested
+    if: ${{ vars.SKIP_MACOS != 'true' && needs.tested.outputs.already != 'true' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -146,9 +192,9 @@ jobs:
 
   # Reproducible builds (D14 §5.4): build the CLI twice from scratch with the
   # release flags and compare the hashes. Two full release builds are slow, so
-  # this runs on main, on tags and on request, not on every pull request.
+  # this runs on main and on request, not on every pull request.
   repro:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
