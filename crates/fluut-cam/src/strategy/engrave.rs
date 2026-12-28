@@ -336,10 +336,11 @@ fn carve_runs(axis: &MedialAxis, w: &Walls, sharpen: bool, tol: f64) -> Vec<Run>
             continue;
         }
         let mut pts: Vec<(Point2, f64)> = pts[lo..hi].iter().map(|q| (q.p, q.rho)).collect();
-        // A shape as wide as the V at max depth has no flat area, even when
-        // the numbers of the drawing make it a hair wider.
-        if pts.iter().all(|q| q.1 <= rmax + tol) {
-            for q in &mut pts {
+        // Where a shape is as wide as the V at max depth there is no flat
+        // area, even when the numbers of the drawing make it a hair wider:
+        // the floor there is too thin to be one, and nothing else cuts it.
+        for q in &mut pts {
+            if q.1 <= rmax + tol {
                 q.1 = q.1.min(rmax);
             }
         }
