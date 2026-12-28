@@ -12,8 +12,12 @@ use fluut_cam::Region2;
 use fluut_cam::strategy::{Fit, InlayCut, Step, artwork_region};
 use fluut_model::Diagnostic;
 use fluut_model::project::{Half, half_id, half_of};
-use fluut_model::setup::ResolvedSetup;
+use fluut_model::setup::{ResolvedSetup, resolve_all};
 use std::collections::BTreeMap;
+
+/// The codes of [`Session::inlay_notes`] that look at more than one half. A
+/// report may have one from before the last edit: ask that function.
+pub const INLAY_CHECKS: [&str; 2] = ["inlay.overlap", "inlay.half.missing"];
 
 /// Of the regions that are compared here, mm.
 const TOL: f64 = 0.01;
@@ -57,6 +61,29 @@ fn reach(fit: &Fit, border: f64, half: Half, shape: &Region2) -> Region2 {
 }
 
 impl Session {
+    /// What is wrong with the inlays of the project as it is now, without a
+    /// calculation: errors on the parts in `divided`, and the warnings about
+    /// halves on no Sheet, which are on no toolpath.
+    pub fn inlay_notes(&self, divided: &Divided) -> Vec<Diagnostic> {
+        if self.project.inlays.is_empty() {
+            return Vec::new();
+        }
+        let made = divided.project().setups.iter().flat_map(|s| &s.toolpaths);
+        let own = made.filter_map(|t| Some((t, divided.part(&t.id)?)));
+        let mut out: Vec<Diagnostic> = own
+            .flat_map(|(t, part)| part.errors.iter().map(|d| d.clone().on(&t.id)))
+            .collect();
+        let resolved = resolve_all(divided.project());
+        let meeting = self.halves_that_meet(divided, &resolved);
+        out.extend(meeting.into_values().flatten());
+        out.extend(
+            crate::inlay::missing(&self.project)
+                .into_iter()
+                .map(|m| m.1),
+        );
+        out
+    }
+
     /// The error `inlay.overlap` for each part of a half that cuts into
     /// another half on its Sheet, by the id of the part. An error of a curve
     /// is left to the calculation.

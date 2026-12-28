@@ -437,6 +437,19 @@ impl FluutApp {
         self.jobs.edit(e);
     }
 
+    /// An inlay has no row of its own yet (#147): one of its toolpaths that
+    /// a click took selects the Sheet that it is on.
+    fn select_sheet_of_inlay(&mut self) {
+        let (Some(s), Selection::Toolpath(id)) = (&self.jobs.snapshot, &self.ui.selection) else {
+            return;
+        };
+        let id = self.ui.part.as_deref().unwrap_or(id);
+        if let Some(on) = s.setup_of_inlay(id) {
+            let on = Selection::Setup(on.to_owned());
+            self.ui.select(on);
+        }
+    }
+
     /// Keeps the selection valid after the document changes.
     fn on_snapshot(&mut self) {
         let Some(s) = self.jobs.snapshot.clone() else {
@@ -487,6 +500,7 @@ impl FluutApp {
         if self.jobs.poll() {
             self.on_snapshot();
         }
+        self.select_sheet_of_inlay();
         // What an add operation made becomes the selection.
         match self.jobs.created.take() {
             Some(Created::Setup(id)) => self.ui.selection = Selection::Setup(id),
@@ -959,7 +973,9 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState) {
         .map(|d| ("", String::new(), d))
         .collect();
     for st in &s.project.setups {
-        for t in &st.toolpaths {
+        let own = |t: &&fluut_model::project::Toolpath| s.setup_of_inlay(&t.id).is_none();
+        let of_inlays = s.runs(&st.id).iter().filter(|t| !own(t));
+        for t in st.toolpaths.iter().chain(of_inlays) {
             // A message on one tool of several has the name of that part.
             let of =
                 |d: &fluut_model::Diagnostic| d.toolpath.as_deref().and_then(|id| s.toolpath(id));

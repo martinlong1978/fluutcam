@@ -15,7 +15,7 @@ You give one artwork and one set of numbers. FluutCAM calculates both halves fro
 | `pocket_depth` | How deep the pocket is. There is no usual value, so you must give it. It must be less than the thickness of the sheet |
 | `glue_gap` | The space between the floor of the pocket and the face of the plug, for the glue. 0.5 mm if you leave it out |
 | `surface_gap` | The space that stays between the two sheets when they are glued together, so that you can saw them apart. 1 mm if you leave it out |
-| `border` | How far the sheet is cleared round the plug. 8 mm if you leave it out |
+| `border` | How far the sheet is cleared round the plug. 10 mm if you leave it out |
 | `tool` | The V tool. One for both halves |
 | `clear_tools` | End mills that clear the floors, the largest first. Without one the V tool does it, which takes longer |
 
@@ -51,13 +51,13 @@ The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep: 5.5 mm for a
 4. **Calculate and simulate.** `fluut sim inlay.fluut` lists the toolpaths of both halves, simulates both Sheets, and puts the two results together as they will be glued:
 
    ```
-   inlay "Star": the halves fit; glue gap 0.41 to 0.50 mm; between the sheets 0.95 to 1.00 mm; widest gap in a wall 0.11 mm; the simulation is exact to 0.20 mm
+   i1 "Star": the halves fit; glue gap 0.41 to 0.50 mm; between the sheets 0.95 to 1.00 mm; widest gap in a wall 0.11 mm; the simulation is exact to 0.20 mm
    ```
 
    If the halves do not fit, it says where, and the command ends with status 1. Read the warnings too: they name shapes that are too narrow.
 5. **Post.** Make a program for each sheet, or one with a stop:
-   - In the window, choose the Setup to post on the **Post** stage. In a script, `p.post(lid, "lid.ngc")`.
-   - For one program, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, and write `after = "t1"` with its id into `plug`, so that the plug comes after it. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `inlay.sheet.change`.
+   - A script makes a program for one Sheet: `p.post(lid, "lid.ngc", …)`.
+   - The window and `fluut post` make one program for all Setups. For that, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, and write `after = "t1"` with its id into `plug`, so that the plug comes after it. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `inlay.sheet.change`.
 6. **Cut both sheets.** Set the work zero on the top of each sheet with care: an error of the height goes into the glue gap.
 7. **Cut the plug out of its sheet**, somewhere in the cleared border. Leave enough of it for the clamps.
 8. **Glue.** Put glue on the walls and the floor of the pocket. Turn the plug over, press it in, and clamp it. The two sheets do not touch: the surface gap stays between them.

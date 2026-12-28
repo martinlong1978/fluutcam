@@ -56,6 +56,8 @@ t1~1 "Pocket, 12 mm flat end mill": calculated; cut 1313.4 mm, rapid 133.0 mm, t
 t1~2 "Pocket, 6 mm flat": calculated; cut 785.1 mm, rapid 304.5 mm, time 0:25
 ```
 
+**An [inlay](Make-an-Inlay)** has a line for each tool of each half: `i1~pocket~1 "Star, pocket, 6 mm flat"`, `i1~plug~2 "Star, plug, …"`. Its messages name it as `[Setup "Lid", inlay "Star", pocket, tool "…"]`.
+
 **Kept toolpaths.** When the project has the folder `name.fluut-cache` that the window keeps ([Calculated toolpaths are kept](Save-Undo-Recover#calculated-toolpaths-are-kept)), `calc`, `sim` and `post` take the toolpaths in it that are still up to date (`up to date` in the list) and add the ones they calculate. A project without that folder gets none: the command line does not start one of its own. These three commands only read the project, so they also work while a window has it open.
 
 A missing project file prints `error model.project.load: cannot read nothing.fluut: ...` and exits with 1.
@@ -71,6 +73,14 @@ s1 "Top": simulated at 0.2 mm in 1.13 s; 3 toolpaths, time 3:23; rest 58.9 mm³ 
 Without a model there is nothing to compare with, as for a [Sheet](Setups-Stock-and-Zero#a-sheet), and the line ends after the time.
 
 It prints the findings (gouges, holder collisions and so on) and exits with 1 if one is an error. `--error <mm>` sets the accuracy: the simulation's grid is twice this (`--error 0.1` gives 0.2 mm). A smaller number is more exact and slower. Rotary Setups are simulated too; their places are given on the part as it lies at A = 0.
+
+For each [inlay](Make-an-Inlay) it then puts the two simulated halves together and prints how they fit:
+
+```
+i1 "Star": the halves fit; glue gap 0.41 to 0.50 mm; between the sheets 0.95 to 1.00 mm; widest gap in a wall 0.11 mm; the simulation is exact to 0.20 mm
+```
+
+It exits with 1 when the halves overlap by more than the simulation can be wrong.
 
 ## `fluut post`
 

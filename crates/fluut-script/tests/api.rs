@@ -846,3 +846,72 @@ print(a.size);
     }
     assert_eq!(out[12], "[80, 40]");
 }
+
+/// An inlay is made, changed, calculated and taken out by script; a wrong
+/// value is an error and changes nothing (#147).
+#[test]
+fn an_inlay() {
+    let (s, _, perm) = open("inlay", "inlay_api");
+    let script = r#"
+let p = fluut.project;
+let i = p.inlay("Star");
+print(`${i.id} ${i.kind} ${i.artwork} ${i.tool} ${i.pocket_depth} ${p.inlays.len} ${p.inlay("i1") == i}`);
+print(i.pocket);
+print(i.plug);
+i.glue_gap = "0.02in";
+i.plug = #{ at: [5, "1in"], turn: 90 };
+print(`${i.glue_gap} ${i.plug.at} ${i.plug.turn} ${i.plug.setup}`);
+i.clear_tools = [];
+print(i.clear_tools);
+print(i.state);
+let r = i.calculate();
+print(`${r.state} ${i.state} ${i.diagnostics.len == r.diagnostics.len}`);
+let n = p.add_inlay(#{ artwork: "Star", tool: i.tool, pocket_depth: 3,
+    pocket: p.setup("Contrast"), plug: #{} });
+print(`${n.id} ${n.glue_gap} ${n.surface_gap} ${n.border} ${n.pocket.setup} ${n.plug.setup == ()}`);
+for f in [
+    || p.add_inlay(#{ id: "x" }),
+    || p.add_inlay(#{ artwork: "none" }),
+    || p.add_inlay(#{ artwork: "Star", tool: i.tool, pocket_depth: -1 }),
+    || p.add_inlay(#{ artwork: "Star", depth: 3 }),
+    || p.inlay("none"),
+    || i.pocket_depth = "deep",
+    || i.kind = "straight",
+] {
+    try { f.call(); print("no error") } catch (e) { print(`error: ${e}`) }
+}
+// Its pocket is cut, and the missing plug is told.
+let codes = n.calculate().diagnostics.map(|d| d.code);
+print(codes.contains("inlay.half.missing"));
+n.remove();
+print(`${p.inlays.len} ${i.pocket_depth}`);
+try { n.calculate(); } catch (e) { print(e) }
+"#;
+    let con = Arc::new(Console::new());
+    let o = run(script, Some(s), opts(perm, Default::default()), con.clone());
+    let text = con.text();
+    assert!(o.result.is_ok(), "{:?}\n{text}", o.result);
+    let out: Vec<&str> = text.lines().collect();
+    let want = [
+        "i1 v a1 fluut/starter#vbit-60 5 1 true",
+        "#{\"enabled\": true, \"setup\": \"s1\"}",
+        "#{\"after\": \"t1\", \"anchor\": \"centre\", \"at\": [0, 0], \"enabled\": true, \
+         \"setup\": \"s2\", \"turn\": 0}",
+        "0.508 [5, 25.4] 90 s2",
+        "",
+        "not_calculated",
+        "calculated done true",
+        "i2 0.5 1.0 10 s2 true",
+        "error: an inlay gets its own `id`; leave the key out",
+        "error: no artwork has the id or name `none`",
+        "error: the depth of the pocket must be above 0, not -1",
+        "error: `inlay[0].depth` is not known",
+        "error: no inlay has the id or name `none`",
+        "error: `pocket_depth`: expected a number",
+    ];
+    assert_eq!(out[..want.len()], want, "{text}");
+    let rest = &out[want.len()..];
+    assert!(rest[0].contains("No writable property 'kind'"), "{text}");
+    let end = ["true", "1 5", "inlay `i2` is no longer in the project"];
+    assert_eq!(rest[1..], end, "{text}");
+}

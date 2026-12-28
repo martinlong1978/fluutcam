@@ -214,6 +214,28 @@ layers = ["Frame", "Holes"]                    # absent = all; may not be empty
   hidden  = true                               # not drawn; it still cuts; absent = false
 ```
 
+**An inlay** is a pocket and the plug that fits in it (D19 §4.6). Its toolpaths are not in the file.
+
+```toml
+[[inlay]]                                      # after [[artwork]]
+id           = "i1"
+name         = "Star"
+kind         = "v"                             # the only kind so far
+artwork      = "a1"
+tool         = "fluut/starter#vbit-60"         # one V tool for both halves
+pocket_depth = 5                               # no default
+glue_gap     = 0.5                             # the default
+surface_gap  = 1                               # the default
+border       = 10                              # the default
+clear_tools  = ["fluut/starter#flat-6"]        # absent = the V tool clears; tables as in `passes.tools`
+rpm          = 18000                           # of the V tool, and so `feed`, `step_down`, `stepover`;
+                                               # absent = as for a new `engrave`
+pocket = { setup = "s1" }                      # where the artwork lies on that Sheet
+plug   = { setup = "s2", after = "t1", anchor = "centre", at = [0, 0], turn = 0 }
+                                               # `after`: the row before it, absent = the first;
+                                               # `enabled = false` on either half
+```
+
 - An unknown key in either table is an error, and so is the same artwork twice on one Sheet.
 - `[[setup.artwork]]` is not inherited. In a Setup of another kind it is refused.
 - Its order is the drawing order. It MUST NOT have an effect on a toolpath.

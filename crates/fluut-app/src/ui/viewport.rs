@@ -319,13 +319,7 @@ fn upload(
     let Some(scene) = scene_of(s, setup) else {
         return;
     };
-    let st = s.project.setup(setup);
-    let ids: Vec<String> = st
-        .map(|st| {
-            let all = st.toolpaths.iter().flat_map(|t| s.calculated_as(t));
-            all.map(|t| t.id.clone()).collect()
-        })
-        .unwrap_or_default();
+    let ids: Vec<String> = s.runs(setup).iter().map(|t| t.id.clone()).collect();
     let key = Uploaded {
         setup: setup.to_owned(),
         scene: Arc::as_ptr(scene) as usize,

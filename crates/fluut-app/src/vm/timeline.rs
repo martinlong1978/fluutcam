@@ -186,7 +186,7 @@ impl Program {
                 .map(|r| r.index_angle);
             // The last toolpath found without a time.
             let mut lacks = "";
-            for tp in st.toolpaths.iter().flat_map(|t| s.calculated_as(t)) {
+            for tp in s.runs(&st.id) {
                 let i = p.clips.len();
                 if i == first {
                     if let Some(a) = index {
@@ -522,7 +522,10 @@ impl Scrub {
             t: to.t,
         });
         if sim.is_none() {
-            self.selection = Selection::Toolpath(plan_id(&clip.toolpath).to_owned());
+            self.selection = match s.setup_of_inlay(&clip.toolpath) {
+                Some(on) => Selection::Setup(on.to_owned()),
+                None => Selection::Toolpath(plan_id(&clip.toolpath).to_owned()),
+            };
         } else if current_setup(s, &self.selection).as_ref() != Some(setup) {
             self.selection = Selection::Setup(setup.clone());
         }

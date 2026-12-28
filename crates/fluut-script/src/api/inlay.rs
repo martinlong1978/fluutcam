@@ -112,6 +112,8 @@ impl InlayH {
 pub(super) fn register(e: &mut Engine) {
     e.register_type_with_name::<InlayH>("Inlay");
     e.register_get("id", |h: &mut InlayH| h.id.clone());
+    // The only kind so far.
+    e.register_get("kind", |h: &mut InlayH| h.with(|_, _| Ok("v")));
     for key in INLAY_KEYS {
         e.register_get(key, move |h: &mut InlayH| h.get(key));
         e.register_set(key, move |h: &mut InlayH, v: Dynamic| h.set(key, &v));

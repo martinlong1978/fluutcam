@@ -339,9 +339,9 @@ pub(crate) fn messages(i: &InlayCut, artwork: &Region2, top: f64, tol: f64) -> V
             "inlay.detail.shallow",
             &n.shallow,
             format!(
-                "{} of {of} too narrow for the depth of the pocket: they end in a V, and are \
-                 less deep. A shape needs {} mm for a floor",
-                count(n.shallow.len(), "shape is", "shapes are"),
+                "too narrow for the depth of the pocket: {} of the {of} shapes. The walls meet \
+                 in a V above the floor there. A shape needs {} mm for a floor",
+                n.shallow.len(),
                 mm(2.0 * (fit.tip + fit.pocket_depth * fit.tan))
             ),
         );
@@ -350,9 +350,9 @@ pub(crate) fn messages(i: &InlayCut, artwork: &Region2, top: f64, tol: f64) -> V
             "inlay.detail.sharp",
             &n.sharp,
             format!(
-                "{} of {of} too narrow for a flat face on the plug: they end in a ridge, and \
-                 only their walls are glued. A shape needs {} mm for a face",
-                count(n.sharp.len(), "shape is", "shapes are"),
+                "too narrow for a flat face on the plug: {} of the {of} shapes. The plug ends \
+                 in a ridge there, and only its walls are glued. A shape needs {} mm for a face",
+                n.sharp.len(),
                 mm(2.0 * fit.face() * fit.tan)
             ),
         );

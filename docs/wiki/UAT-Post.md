@@ -1609,3 +1609,22 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. Post the second.
 - **Expected:** Step 1: `T1 M6` for the end mill, then `T4 M6` for the V tool. The lowest Z of both is the same: 2 mm below the top of the drawing. Step 2: there is only `T4 M6`. The end mill is not in the program.
 - [ ] Pass
+
+### UAT-PST-131 One program for both sheets of an inlay
+
+- **Preconditions:** The folder `inlay` of the reference projects, copied to a work folder.
+- **Steps:**
+  1. Open the project and post it with `fluut/linuxcnc`.
+  2. In the file, delete the toolpath "Change the sheet" and `after = "t1", ` in the line of the plug. Open the project and post it again.
+  3. Give the Setup "Contrast" the work offset G55. Post it again.
+- **Expected:** Step 1: the program cuts the pocket, stops with `M0`, and then cuts the plug. Step 2: no program is written; `inlay.sheet.change` says that both halves would be cut into one sheet. Step 3: the program is written, with `G55` before the plug.
+- [ ] Pass
+
+### UAT-PST-132 The plug is mirrored and as deep as it has to be
+
+- **Preconditions:** The program of UAT-PST-131, step 1.
+- **Steps:**
+  1. Look for the lowest Z before and after the `M0`.
+  2. Show the program in a G-code viewer.
+- **Expected:** Step 1: Z-5 before it, the depth of the pocket, and Z-5.5 after it: 5 − 0.5 + 1. Step 2: the end mill and the V tool leave a star that stands up in the second half, with the floor cleared 10 mm round it.
+- [ ] Pass

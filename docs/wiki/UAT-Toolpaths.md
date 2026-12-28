@@ -1524,3 +1524,48 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Change the number of sides.
 - **Expected:** Step 1: the same side is cut at its new place. Step 2: the toolpath has an error and cuts no other side.
 - [ ] Pass
+
+### UAT-TP-210 A project with an inlay in the window
+
+- **Preconditions:** The folder `inlay` of the reference projects, copied to a work folder.
+- **Steps:**
+  1. Open `inlay.fluut` and go through all stages. Calculate all.
+  2. Click a toolpath of the plug in the view, then one of the pocket.
+  3. Change the name of the Setup "Lid", undo it, and save. Compare the file with the copy in the repository.
+- **Expected:** Step 1: "Lid" and "Contrast" each show the toolpaths of an end mill and of a V tool. The Browser shows only the toolpath "Change the sheet". Step 2: the Sheet of that half is selected. Step 3: the two files are the same.
+- [ ] Pass
+
+### UAT-TP-211 Both halves go out of date together
+
+- **Preconditions:** UAT-TP-210, step 1, done.
+- **Steps:**
+  1. Change the diameter of the star to 62.
+  2. Calculate all.
+- **Expected:** Step 1: the toolpaths of both halves are out of date. Step 2: both are calculated again, with the new size.
+- [ ] Pass
+
+### UAT-TP-212 An error stops both halves
+
+- **Preconditions:** The project of UAT-TP-210, closed.
+- **Steps:**
+  1. In the file, set `pocket_depth = 8.8`. Open the project and look at the Messages tab. Calculate all. Post.
+  2. Do the same with `pocket_depth = 5` and `tool = "fluut/starter#flat-6"`.
+- **Expected:** No half is calculated and no program is written. Step 1: `inlay.sheet.thin`: the plug needs 9.3 mm and its sheet is 9 mm thick. Step 2: `inlay.tool.shape`: the inlay needs a V tool. The messages are there before you calculate, for both halves.
+- [ ] Pass
+
+### UAT-TP-213 Halves that are too close
+
+- **Preconditions:** The project of UAT-TP-210, closed. Make the sheet "Lid" 240 mm wide in the file.
+- **Steps:**
+  1. Set `plug = { setup = "s1", anchor = "centre", at = [20, 0], turn = 0 }`. Run `fluut calc inlay.fluut`.
+  2. Set `at = [60, 0]` for the plug, and `at = [-60, 0]` for the star on "Lid". Run it again.
+- **Expected:** Step 1: `inlay.overlap` for both halves, with a place, and nothing is calculated. Step 2: both halves are calculated.
+- [ ] Pass
+
+### UAT-TP-214 Narrow details
+
+- **Preconditions:** The project of UAT-TP-210, closed.
+- **Steps:**
+  1. Set `diameter = 12` and `inner = 5` for the star. Run `fluut calc inlay.fluut`.
+- **Expected:** The warning `inlay.detail.shallow` for the pocket and `inlay.detail.sharp` for the plug: the star needs 5.77 mm for a floor and 5.2 mm for a flat face. Both halves are calculated.
+- [ ] Pass

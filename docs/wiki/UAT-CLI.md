@@ -277,3 +277,20 @@ Tests of the `fluut` program. Part of the [user acceptance tests](UAT). Test fil
   1. Run a script with the example of [Scripting](Scripting#artwork) and `p.save()`, then open the project in the window.
 - **Expected:** The plate and the hole are on the sheet with the sizes of the script.
 - [ ] Pass
+
+### UAT-CLI-38 An inlay from a script
+
+- **Preconditions:** An empty project with the machine `fluut/generic-3axis-router`.
+- **Steps:**
+  1. Run the script of [Make an inlay](Make-an-Inlay#with-a-script) with it: `fluut run inlay.rhai lid.fluut -- lid.ngc contrast.ngc`.
+  2. Run `fluut sim lid.fluut`.
+- **Expected:** Step 1: it prints `Star: calculated` and writes the two programs. Step 2: the halves fit.
+- [ ] Pass
+
+### UAT-CLI-39 A half that is on no sheet
+
+- **Preconditions:** The folder `inlay` of the reference projects, copied to a work folder.
+- **Steps:**
+  1. Delete `setup = "s2", after = "t1", ` in the line `plug`. Run `fluut post inlay.fluut -o lid.ngc`.
+- **Expected:** The program with the pocket is written, exit status 0, and the warning `inlay.half.missing` says that the plug of "Star" is on no Sheet.
+- [ ] Pass

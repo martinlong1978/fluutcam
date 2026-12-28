@@ -11,7 +11,7 @@ use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
 use eframe::egui::{self, Pos2, Stroke, Vec2};
-use fluut_model::project::plan_id;
+use fluut_model::project::{half_of, plan_id};
 
 /// The text of a message as a link to `places`. A click selects the toolpath
 /// and goes to the first place, or the one after that shown now.
@@ -29,8 +29,10 @@ pub(super) fn link(
         let next = now.map_or(0, |i| (i + 1) % places.len());
         if let Some(p) = places.get(next) {
             let plan = Selection::Toolpath(plan_id(toolpath).to_owned());
+            if half_of(toolpath).is_some() {
+                state.select_toolpath(toolpath);
             // A tool of it that is chosen stays so.
-            if state.selection != plan {
+            } else if state.selection != plan {
                 state.select(plan);
             }
             state.place = Some(*p);
