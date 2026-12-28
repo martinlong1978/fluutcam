@@ -764,8 +764,10 @@ if r.parts.len != 2 || r.parts[1].toolpath != "t1~2" { throw "parts " + r.parts;
 if t.state != "done" { throw t.state; }
 if (t.result_summary.min_z + 2.0).abs() > 0.001 { throw "floor " + t.result_summary; }
 t.geometry.border = ();
-t.passes.flat_tools = ();
 if t.state != "stale" { throw t.state; }
+// The V tool alone is a toolpath that has not been calculated yet.
+t.passes.flat_tools = ();
+if t.state != "not_calculated" { throw t.state; }
 t.passes.lines = "all";
 t.passes.line_width = 1;
 let r = t.calculate();

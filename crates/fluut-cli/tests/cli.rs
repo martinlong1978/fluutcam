@@ -1047,9 +1047,13 @@ fn a_v_carving_has_a_line_for_each_of_its_tools() {
     let d = tmp("v-carving-tools");
     let from = here("projects/vcarve");
     std::fs::create_dir_all(d.join("tools")).unwrap();
-    for f in ["vcarve.dxf", "tools/shop.toml"] {
-        std::fs::copy(from.join(f), d.join(f)).unwrap();
-    }
+    std::fs::copy(from.join("vcarve.dxf"), d.join("vcarve.dxf")).unwrap();
+    // Its V tool has the number of the starter tool that clears.
+    let tools = std::fs::read_to_string(from.join("tools/shop.toml")).unwrap();
+    let own = "number         = 1\n";
+    assert!(tools.contains(own));
+    let tools = tools.replace(own, "number         = 7\n");
+    std::fs::write(d.join("tools/shop.toml"), tools).unwrap();
     let text = std::fs::read_to_string(from.join("vcarve.fluut")).unwrap();
     let p = d.join("vcarve.fluut");
     let picks = "drive_curves = [{ body = \"b-g1.1\" }]\n";
@@ -1065,11 +1069,7 @@ fn a_v_carving_has_a_line_for_each_of_its_tools() {
         std::fs::write(&p, text).unwrap();
         let o = fluut(&["calc", p.to_str().unwrap()]);
         let out = String::from_utf8_lossy(&o.stdout);
-        assert!(
-            o.status.success(),
-            "{}",
-            String::from_utf8_lossy(&o.stderr)
-        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         let lines: Vec<&str> = (out.lines())
             .filter(|l| l.contains(": calculated; cut "))
             .collect();
@@ -1078,11 +1078,7 @@ fn a_v_carving_has_a_line_for_each_of_its_tools() {
         assert!(lines[1].starts_with("t1~2 "), "{out}");
         let nc = d.join("v.nc");
         let o = fluut(&["post", p.to_str().unwrap(), "-o", nc.to_str().unwrap()]);
-        assert!(
-            o.status.success(),
-            "{}",
-            String::from_utf8_lossy(&o.stderr)
-        );
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         let g = std::fs::read_to_string(&nc).unwrap();
         let changes = g.lines().filter(|l| l.contains("M6")).count();
         assert_eq!(changes, mills + 1, "{g}");

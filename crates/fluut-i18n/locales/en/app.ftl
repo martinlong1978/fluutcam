@@ -587,6 +587,8 @@ broken-pick-again = Pick again
 # Inspector
 inspector-empty = Select a Setup or a toolpath.
 inspector-tool = Tool
+# The tool of a V-carving beside the list of tools for its flat areas
+inspector-v-tool = V tool
 inspector-tool-option = { $library }: { $shape } { $diameter }, { $name }
 tool-shape-flat = Flat
 tool-shape-ball = Ball
