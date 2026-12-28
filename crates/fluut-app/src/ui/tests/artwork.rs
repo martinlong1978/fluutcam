@@ -3,6 +3,7 @@
 //! Artwork in the window (#137): its rows, its inspector and its commands.
 
 use super::editing::{click_menu, enter, newer_from};
+use super::inspector_menu::from_more;
 use super::*;
 use crate::vm::artwork::select::ArtworkSel;
 use crate::vm::pick::PickMode;
@@ -87,13 +88,8 @@ fn the_eye_hides_artwork_that_still_cuts() {
     h.run_steps(2);
     h.get_by_label("still cut");
     h.get_by_label("Hidden in the view. The toolpaths that use it still cut it.");
-    // The command of the inspector has the other name now.
-    change(&mut h, "Show", |h| {
-        // The ribbon has it too.
-        let all: Vec<_> = h.get_all_by_role_and_label(Role::Button, "Show").collect();
-        assert_eq!(all.len(), 2);
-        all[1].click();
-    });
+    // The command of the inspector's menu has the other name now.
+    change(&mut h, "Show", |h| from_more(h, "Show"));
     assert!(!placed(&mut h, "a1").hidden);
 }
 
@@ -184,7 +180,7 @@ fn a_row_is_renamed_and_moved() {
     app(&mut h).ui.renaming.as_mut().unwrap().text = "Dowels".into();
     change(&mut h, "Rename", |h| h.key_press(egui::Key::Enter));
     row(&h, "Dowels");
-    change(&mut h, "Move up", |h| h.get_by_label("Move up").click());
+    change(&mut h, "Move up", |h| from_more(h, "Move up"));
     let s = snapshot(&mut h);
     let on: Vec<_> = s.project.setups[0]
         .artwork

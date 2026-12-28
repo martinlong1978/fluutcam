@@ -206,14 +206,11 @@ fn simulating_from_another_stage_opens_simulate() {
     let mut h = harness();
     h.step();
     open(&mut h, project("block"));
-    // The inspector's button, then the viewport's menu.
+    // The inspector's menu, then the viewport's menu.
     h.get_by_label("Pocket floor raster").click();
     h.run_steps(2);
     stage(&mut h, "TOOLPATHS");
-    h.get_all_by_role_and_label(Role::Button, "Simulate")
-        .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
-        .expect("the inspector's")
-        .click();
+    super::inspector_menu::from_more(&mut h, "Simulate");
     h.run_steps(2);
     assert_eq!(on(&mut h), Stage::Simulate);
     settle(&mut h);

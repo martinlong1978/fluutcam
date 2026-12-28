@@ -612,6 +612,7 @@ inspector-default = Default: { $value }
 inspector-default-none = Default: not set
 inspector-default-preset = tool preset { $key }
 inspector-reset = Reset to default
+inspector-more = More commands
 inspector-reset-short = Reset
 inspector-invalid-entry = Not a value: { $text }
 inspector-entry-help = Type a value or an expression, e.g. 6/2, 1/4in, tool.diameter*0.4

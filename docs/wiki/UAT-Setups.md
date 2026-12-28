@@ -710,7 +710,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Steps:**
   1. Select "Top". In the **Setup** stage click **New Setup based on selected**. Hold the pointer on **Rotary Setup**, then click it.
   2. Right-click "Top" in the Browser and point at **New Setup based on this**. Choose **Indexed Setup**.
-  3. Select "Top". Under its name at the top of the inspector, click **New Setup based on this** and choose **Indexed Setup**.
+  3. Select "Top". Click **⋯** at the right of its name in the inspector, choose **New Setup based on selected** and then **Indexed Setup**.
   4. Open the `block` project. Select its Setup and click **New Setup based on selected**.
 - **Expected:** Steps 1 to 3: each menu lists **Rotary Setup** and **Indexed Setup** and no 3-axis Setup; the tooltip at step 1 says "New Rotary Setup based on Top". Each adds a Setup based on Top, of the kind chosen, selected in the Browser, in one undo step. Its **Based on** row says "Top". Step 4: the menu lists only **3-axis Setup**.
 - [ ] Pass
@@ -785,11 +785,12 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** `block` open.
 - **Steps:**
-  1. Select "Top". Look under the heading of the inspector.
-  2. Select a toolpath and look again.
-  3. Click a face in the viewport and look again.
-  4. In the toolpath's inspector click **Disable**, then **Duplicate**, then **Delete**. Undo each.
-- **Expected:** Step 1: a row of buttons: **Add toolpath**, **Calculate selected**, **Simulate**, **New Setup based on selected**, **Edit machine…**, **Rename**, **Duplicate**, **Delete**. Step 2: **Calculate selected**, **Simulate**, **Duplicate**, **Disable**, **Rename**, **Delete**. Step 3: **Add toolpath**, **Calculate selected**, **Simulate**. Step 4: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
+  1. Select "Top". Look under the heading of the inspector, then click **⋯** at the right of the name.
+  2. Right-click "Top" in the Browser and compare the two menus.
+  3. Do the same with a toolpath.
+  4. Click a face in the viewport and click **⋯**.
+  5. In the toolpath's menu **⋯** choose **Disable**, then **Duplicate**, then **Delete**. Undo each.
+- **Expected:** Step 1: no command buttons under the name: the settings start there. Step 2: both menus have the same entries, groups and separators, in the same order, and the same entries are greyed out, each saying why when you hold the pointer on it. Step 3: the same. Step 4: **Add toolpath**, **Calculate selected**, **Simulate** and the other commands of a face. Step 5: each does what the same command does in the ribbon and the context menu, as one undo step; **Disable** becomes **Enable**.
 - [ ] Pass
 
 ### UAT-SET-78 The work offset list follows the post
@@ -810,7 +811,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Steps:**
   1. Right-click "Top" and choose **New Setup based on selected**, then **3-axis**.
   2. Right-click "Top" and choose **Duplicate**.
-  3. Select "Top" and click **Duplicate** in the inspector.
+  3. Select "Top" and choose **Duplicate** in the menu **⋯** of the inspector.
   4. Press **Ctrl+Z** once.
 - **Expected:** Step 2: "Top copy" is right after "Top", selected, with the same settings and toolpaths in the same order. The Setup from step 1 is still based on "Top", and the toolpaths of "Top" stay calculated. Step 3: the new copy is "Top copy 2". Step 4: "Top copy 2" goes.
 - [ ] Pass
@@ -869,7 +870,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 - **Steps:**
   1. Select "Window, top half" and open its right-click menu. Choose **Save as template**.
   2. Name it `Window pocket` and save it in **The project**.
-  3. Select the Setup "Bottom". Click **New from template** in the inspector.
+  3. Select the Setup "Bottom". Choose **New from template** in the menu **⋯** of the inspector.
   4. Choose "Window pocket", read the list entry, and click **Add toolpath**.
   5. Select the new toolpath and look at its settings and its **Tool** row.
   6. Click **Undo**.
@@ -918,7 +919,7 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
 
 - **Preconditions:** Copies of `block` and `flipside`.
 - **Steps:**
-  1. In `block`, right-click the Setup in the Browser and look at **Add fixture**. Right-click an empty place in the viewport and do the same. Look at the buttons under the heading of the Setup's inspector.
+  1. In `block`, right-click the Setup in the Browser and look at **Add fixture**. Right-click an empty place in the viewport and do the same. Click **⋯** in the Setup's inspector and look at **Add fixture**.
   2. Press Ctrl+K and type `add vise`. Press Enter.
   3. Start **Calculate all** and, while it runs, choose **Add fixture**, **Add clamp**.
   4. Open `flipside`, select "Top" and open **Add fixture**.
@@ -1431,4 +1432,15 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   1. Save the second Setup as a template in **The project**.
   2. Open the template file in a text editor.
 - **Expected:** The file has no `based_on`. It has the values that the first Setup sets, such as the material, and no line for a setting that neither Setup sets, such as the depth into the table or the work offset.
+- [ ] Pass
+
+### UAT-SET-155 The menu of the inspector, with the keyboard and a long name
+
+- **Preconditions:** A copy of `block` open.
+- **Steps:**
+  1. Select "Pocket". Give it a name much longer than the inspector is wide.
+  2. Press **Tab** until **⋯** at the right of the name has the focus, then press **Enter**.
+  3. Press the down arrow, then **Enter**.
+  4. Open the menu again and press **Esc**.
+- **Expected:** Step 1: the name is cut with "…" and **⋯** stays at the right end of its line; holding the pointer on the name shows all of it, and on **⋯** "More commands". Step 2: the menu opens with its first command marked. Step 3: the next command runs (**Simulate**). Step 4: the menu closes and nothing has changed.
 - [ ] Pass

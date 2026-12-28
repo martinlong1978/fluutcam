@@ -4,6 +4,7 @@
 //! Browser, its clips on the timeline, its messages and its editor.
 
 use super::editing::{choose, click_menu, enter, newer};
+use super::inspector_menu::from_more;
 use super::*;
 use crate::session::ToolpathStatus;
 use crate::session::tests::plans::{TWO, plan_file};
@@ -119,16 +120,36 @@ fn one_tool() -> Harness<'static, State> {
     h.run_steps(2);
     row(&h, "Pocket").click();
     h.run_steps(3);
+    tool_tab(&mut h);
     h
+}
+
+/// Opens the Tool tab, where Add tool is in sight.
+fn tool_tab(h: &mut Harness<'static, State>) {
+    h.get_by_role_and_label(Role::Button, "Tool").click();
+    h.run_steps(3);
+}
+
+/// Runs a command of the inspector's menu that edits the project.
+fn menu(h: &mut Harness<'static, State>, label: &str) {
+    let r = snapshot(h).revision;
+    from_more(h, label);
+    newer(h, r);
+    h.run_steps(3);
 }
 
 /// Clicks the first button `label` that is not greyed out.
 fn press(h: &mut Harness<'static, State>, label: &str) {
+    fn found<'a>(h: &'a Harness<'static, State>, label: &'a str) -> egui_kittest::Node<'a> {
+        (h.get_all_by_role_and_label(Role::Button, label))
+            .find(|n| !n.accesskit_node().is_disabled())
+            .unwrap_or_else(|| panic!("no button {label}"))
+    }
     let r = snapshot(h).revision;
-    (h.get_all_by_role_and_label(Role::Button, label))
-        .find(|n| !n.accesskit_node().is_disabled())
-        .unwrap_or_else(|| panic!("no button {label}"))
-        .click();
+    // Add tool is under the list, which may be longer than the inspector.
+    found(h, label).scroll_to_me();
+    h.run_steps(5);
+    found(h, label).click();
     newer(h, r);
     h.run_steps(3);
 }
@@ -250,7 +271,7 @@ fn a_typed_plunge_feed_that_a_list_cannot_have_is_named() {
     press(&mut h, "Add tool");
     let note = "in a list of tools they come from the cutting data of each tool: Plunge feed";
     h.get_by_label_contains(note);
-    press(&mut h, "Use one tool");
+    menu(&mut h, "Use one tool");
     press(&mut h, "Add tool");
     assert!(h.query_by_label_contains(note).is_none());
 }
@@ -373,6 +394,7 @@ fn a_v_carving_gets_an_end_mill_beside_its_v_tool() {
     h.run_steps(2);
     row(&h, "V-carve lettering").click();
     h.run_steps(3);
+    tool_tab(&mut h);
     let before = snapshot(&mut h).project.clone();
     press(&mut h, "Add tool");
     let first = "{ tool = \"fluut/starter#flat-6\" }";

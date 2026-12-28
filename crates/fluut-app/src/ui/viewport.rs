@@ -605,7 +605,8 @@ fn menu(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &mut D
             keys: &state.keys,
         },
     );
-    super::ribbon::context_menu(ui, &vm, target, true, (jobs, state, dialogs));
+    let run_with = (jobs, state, dialogs);
+    super::ribbon::context_menu(ui, &vm, target, true, &mut false, run_with);
 }
 
 /// The Setup the viewport shows.

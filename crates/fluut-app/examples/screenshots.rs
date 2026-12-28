@@ -1215,6 +1215,21 @@ enabled = false
             r.h.run_steps(3);
         },
     },
+    Shot {
+        name: "inspector-menu",
+        shows: "The menu ⋯ at the right of the name in the inspector: the commands of the toolpath, as on its context menu in the Browser",
+        crop: Some((830, 190, 450, 500)),
+        run: |r| {
+            r.open_sample("block");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            r.app().ui.selection = Selection::Toolpath("t2".into());
+            r.h.run_steps(3);
+            r.click("More commands");
+        },
+    },
 ];
 
 /// A small drawing, 50 × 30 in a unit that it does not name.

@@ -89,7 +89,11 @@ Hover over a toolpath to see its type, tool and status.
 | Artwork | **Add toolpath** (by gallery), **Calculate selected** (the toolpaths of the Sheet that cut it), **Simulate**; **Centre on sheet**, **Turn 90°**, **Mirror**; **Hide** or **Show**, **Rename**, **Move up**, **Move down**; **Re-import**; **Delete** |
 | A body | **Hide body** (or **Show body**), **Isolate**, **Show all**; **Import model**, **Re-import**, **Update linked model** |
 
-See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). The inspector of a Setup, a toolpath, a picked face or edge, a body, the model or a tool library has the main ones as buttons under its title, **Move up** and **Move down** among them for a Setup or toolpath, and **Detach from parent** for a Setup; a Setup's include **Edit machine…**, and its last rows show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**. **Confirm picks** is in the inspector only while there are picks to confirm. Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
+See [Add a Setup](Add-a-Setup#change-what-a-setup-is-based-on). In the inspector the same menu opens from **⋯** (**More commands**), at the right end of the line with the name of the object: a Setup, a toolpath, artwork, a picked face or edge, a body, the model or a tool library. It has the same commands, groups and keys as the menu in the Browser, and works with the keyboard: **Tab** to the button, **Enter**, the arrow keys, **Enter**. Two commands also stay in sight: **Confirm picks**, under the messages while there are picks to confirm, and **Add tool**, under the list of tools on a toolpath's **Tool** tab. The last rows of a Setup's inspector show how its machine changes tools (**Tool change**); the Machines window sets that, the touch plate and **Park at program end**.
+
+![The menu of the inspector](images/inspector-menu.png)
+
+ Each command is one undo step. Commands that start a job (Duplicate, Calculate, Simulate) wait while a job runs; renaming, moving, disabling and deleting do not.
 
 The **Model** lists the bodies of the imported files. A project with no Setup shows its model in the viewport, so you can see an import straight away. Click a body's name to select it: it lights up in the viewport, and the inspector shows its file, kind, id, number of faces and the Setups that use it, with **Hide body**, **Isolate** and **Show all**. Click the eye in front of a body to hide it in the viewport or show it again. A hidden body is still machined; see [Inspect the model](Inspect-the-Model). **Tool libraries** below it lists the tool library files the project refers to ([Tools](Tools)); a library that could not be loaded has a warning mark and says why.
 
@@ -149,7 +153,7 @@ If the computer has no usable graphics device, the viewport says so and stays of
 
 ## Inspector
 
-Select a **Setup** and the inspector shows **New Setup based on this** under its name, then **Based on** (the Setup it takes its values from, or None), its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. Each group starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A **Pick** button is on the same line as its list, to the right. A list that is too long for its box ends in "…"; hold the pointer on it to see all of it. In a Setup based on another, a list's first entry is "From Setup 1 (…)", the parent's value, and is shown muted while the value is inherited; an inherited number is muted with "from Setup 1" under it. A [Sheet](Add-a-Setup#add-a-sheet) has a group with its size in place of the stock, and a small picture for its work zero. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
+Select a **Setup** and the inspector shows **Based on** (the Setup it takes its values from, or None), its name, kind, material, machine, work offset, stock, work zero and clearance, then its toolpath count. You can edit all of these. Each group starts with a heading and a line across the panel. The **Bodies** and **Orientation** groups have **Pick** buttons for choosing on the model. A **Pick** button is on the same line as its list, to the right. A list that is too long for its box ends in "…"; hold the pointer on it to see all of it. In a Setup based on another, a list's first entry is "From Setup 1 (…)", the parent's value, and is shown muted while the value is inherited; an inherited number is muted with "from Setup 1" under it. A [Sheet](Add-a-Setup#add-a-sheet) has a group with its size in place of the stock, and a small picture for its work zero. See [Add a Setup](Add-a-Setup) and [Setups, stock and work zero](Setups-Stock-and-Zero).
 
 **Help beside each setting.** Every setting in the inspector, and in the Settings window, has a small (i) after its name. Hold the pointer on it to read one or two sentences on what the setting does, with the unit it is in. Click it to keep the text open, for a touch screen or a longer text; the next click anywhere, or Esc, closes it. The texts of the toolpath settings are the same as on the [toolpath type pages](Toolpath-Types).
 
@@ -157,7 +161,7 @@ Select a **Setup** and the inspector shows **New Setup based on this** under its
 
 ![The inspector for a toolpath](images/calculated.png)
 
-Select a **toolpath** and the inspector shows its name, its type, its Setup and its tool, then five tabs. A toolpath of a rotary Setup also has the **Machine axes** check box among the buttons under its title (see the viewport, above).
+Select a **toolpath** and the inspector shows its name, its type, its Setup and its tool, then five tabs. A toolpath of a rotary Setup also has the **Machine axes** check box in the menu **⋯** at the right of its name (see the viewport, above).
 
 | Tab | What is on it |
 |---|---|

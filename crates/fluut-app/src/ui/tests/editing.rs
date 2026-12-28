@@ -505,6 +505,7 @@ fn deleting_a_parent_setup_is_greyed_out_and_the_key_does_nothing() {
     assert_eq!(snapshot(&mut h).revision, r);
     assert_eq!(snapshot(&mut h).project.setups.len(), 2);
     // The command is greyed out, and its tooltip says why.
+    super::inspector_menu::open_more(&mut h);
     let delete = h.get_all_by_label("Delete").next().unwrap();
     assert!(delete.accesskit_node().is_disabled());
 }

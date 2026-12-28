@@ -180,8 +180,8 @@ pub(super) fn menu_items(ui: &mut egui::Ui, items: &[MenuItemVm]) -> Option<Menu
 }
 
 /// A command as a button of a context menu or a panel: its label and
-/// keys, its tooltip, and why it is greyed out. `true` when clicked.
-fn command_button(ui: &mut egui::Ui, item: &CommandVm) -> bool {
+/// keys, its tooltip, and why it is greyed out.
+fn command_button(ui: &mut egui::Ui, item: &CommandVm) -> egui::Response {
     // The keys are in the tooltip: a menu entry with keys beside it would be
     // announced with them, and named differently from the ribbon button.
     // A toggle is a check box that shows whether it is on.
@@ -193,30 +193,48 @@ fn command_button(ui: &mut egui::Ui, item: &CommandVm) -> bool {
     };
     r.on_hover_text(&item.tooltip)
         .on_disabled_hover_text(&item.tooltip)
-        .clicked()
 }
 
 /// A context menu (#27): the commands of the object, in groups, each the
 /// ribbon's own command: the same label, keys and enabled state, run by the
-/// same code. The viewport adds the view commands.
+/// same code. The viewport adds the view commands. While `focus` is set, the
+/// first command that can run asks for the keyboard; it clears `focus` once
+/// it has it (#227).
 pub(super) fn context_menu(
     ui: &mut egui::Ui,
     vm: &RibbonVm,
     target: Target,
     viewport: bool,
+    focus: &mut bool,
     run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
 ) {
     let (jobs, state, dialogs) = run_with;
     let mut chosen = None;
+    let mut first = *focus;
     for (i, group) in vm.context_menu(target, viewport).iter().enumerate() {
         if i > 0 {
             ui.separator();
         }
         for item in group {
-            if item.menu.is_some() {
-                chosen = submenu(ui, item, &item.label).or(chosen);
-            } else if command_button(ui, item) {
-                chosen = Some(MenuAction::Run(item.command));
+            let r = if item.menu.is_some() {
+                let (action, r) = submenu(ui, item, &item.label);
+                chosen = action.or(chosen.take());
+                r
+            } else {
+                let r = command_button(ui, item);
+                if r.clicked() {
+                    chosen = Some(MenuAction::Run(item.command));
+                }
+                r
+            };
+            if first && item.enabled {
+                first = false;
+                if r.has_focus() {
+                    *focus = false;
+                } else {
+                    r.request_focus();
+                    ui.ctx().request_repaint();
+                }
             }
         }
     }
@@ -226,8 +244,8 @@ pub(super) fn context_menu(
     }
 }
 
-/// The commands of the selected object as a row of buttons in a panel
-/// (#27): the inspector's, a part of the object's context menu.
+/// Commands of the selected object as buttons in a panel: those that the
+/// inspector keeps in sight (#227).
 pub(super) fn command_row(
     ui: &mut egui::Ui,
     vm: &RibbonVm,
@@ -239,9 +257,7 @@ pub(super) fn command_row(
     ui.horizontal_wrapped(|ui| {
         for c in commands.iter().filter(|c| vm.offered(**c)) {
             let item = vm.item(*c);
-            if item.menu.is_some() {
-                chosen = submenu(ui, &item, &item.label).or(chosen.take());
-            } else if command_button(ui, &item) {
+            if command_button(ui, &item).clicked() {
                 chosen = Some(MenuAction::Run(item.command));
             }
         }
@@ -252,22 +268,28 @@ pub(super) fn command_row(
 }
 
 /// A command that is a menu, as a submenu of a context menu or a menu
-/// button in a panel, under `label`; the entry chosen.
-pub(super) fn submenu(ui: &mut egui::Ui, item: &CommandVm, label: &str) -> Option<MenuAction> {
+/// button in a panel, under `label`; the entry chosen, and its own button.
+pub(super) fn submenu(
+    ui: &mut egui::Ui,
+    item: &CommandVm,
+    label: &str,
+) -> (Option<MenuAction>, egui::Response) {
     let items = item.menu.as_deref().unwrap_or_default();
     if !item.enabled {
-        ui.add_enabled(false, egui::Button::new(label))
+        let r = ui
+            .add_enabled(false, egui::Button::new(label))
             .on_disabled_hover_text(&item.tooltip);
-        return None;
+        return (None, r);
     }
     let content = |ui: &mut egui::Ui| menu_items(ui, items);
     if menu::is_in_menu(ui) {
         // The UI font has no "⏵", egui's own arrow for a submenu.
         let b = egui::Button::new(label).right_text(SUBMENU_ARROW);
-        let (_, inner) = menu::SubMenuButton::from_button(b).ui(ui, content);
-        inner.and_then(|x| x.inner)
+        let (r, inner) = menu::SubMenuButton::from_button(b).ui(ui, content);
+        (inner.and_then(|x| x.inner), r)
     } else {
-        ui.menu_button(label, content).inner.flatten()
+        let menu = ui.menu_button(label, content);
+        (menu.inner.flatten(), menu.response)
     }
 }
 

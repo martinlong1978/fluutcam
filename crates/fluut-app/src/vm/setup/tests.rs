@@ -1647,8 +1647,4 @@ fn the_inspector_shows_the_machines_tool_change_style() {
         m.tool_change = ToolChangeStyle::Pause;
     }
     assert_eq!(info(&b).as_deref(), Some("One file with pauses"));
-    assert!(
-        crate::vm::ribbon::RibbonVm::inspector_commands(crate::vm::ribbon::Target::Setup)
-            .contains(&crate::vm::ribbon::Command::EditMachine)
-    );
 }

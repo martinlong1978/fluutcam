@@ -115,7 +115,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   3. Choose **M6, semi-automatic with touch off**.
   4. Choose **One file with pauses**. Clear **Re-probe Z after each change**, then click **Save** and open `machines/router-4x.machine.toml` in a text editor.
   5. Click **Undo change** three times, then **Save**, and look at the file again.
-  6. Close the window. Select the Setup "Top" and look at the bottom of its inspector, then click **Edit machine…** in the inspector's row of buttons.
+  6. Close the window. Select the Setup "Top" and look at the bottom of its inspector, then choose **Edit machine…** in the menu **⋯** of the inspector.
 - **Expected:** Step 1: it shows "M6, automatic with a tool table", the choice of the machine's file. Step 2: four choices: **One file per tool**, **One file with pauses**, **M6, semi-automatic with touch off** and **M6, automatic with a tool table** (the machine's post extends LinuxCNC). Step 3: under the list, a note says LinuxCNC runs `M6` only with a tool change set up in its INI and HAL files. Step 4: **Re-probe Z after each change** appears, ticked, under the list; the file's `[tool_changer]` table has `style = "pause"` and `reprobe_z = false`, and its comments are kept. Step 5: the list shows **M6, automatic with a tool table** again and the file has `style = "m6_tool_table"` and no `reprobe_z`. Under the list, **Park at program end** is shown in every step, cleared. Step 6: the inspector's last rows include **Tool change** with "M6, automatic with a tool table"; **Edit machine…** opens the Machines window at "Router with rotary axis".
 - [ ] Pass
 

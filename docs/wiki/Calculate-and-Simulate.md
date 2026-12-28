@@ -30,7 +30,7 @@ On a rotary machine the tool moves in X and Z while the A axis turns the part. F
 
 ![A rotary toolpath wrapped round the part](images/rotary-project.png)
 
-To see the machine's own X and Z travel instead, turn on **Machine axes**: in the ribbon's **Show** group (Toolpaths and Simulate stages), among the toolpath's inspector buttons under its title, on the toolpath's context menu in the Browser, or on the viewport's context menu. The path is then drawn as the machine moves, so a turn of A is only a point and the path looks like a row of lines above the part. Turn it off to go back.
+To see the machine's own X and Z travel instead, turn on **Machine axes**: in the ribbon's **Show** group (Toolpaths and Simulate stages), in the menu **⋯** of the toolpath's inspector, on the toolpath's context menu in the Browser, or on the viewport's context menu. The path is then drawn as the machine moves, so a turn of A is only a point and the path looks like a row of lines above the part. Turn it off to go back.
 
 ![The same toolpath in machine axes](images/rotary-machine-axes.png)
 

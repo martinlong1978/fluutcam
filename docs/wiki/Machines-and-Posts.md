@@ -75,7 +75,7 @@ A smaller program says nothing. It can still hit an end stop if you set the work
 
 ## The Machines window
 
-Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and click **Edit machine…** among the buttons under its name in the inspector (the window then opens at that Setup's machine). A project must be open: the window lists the machines it can use, and your machines live in its `machines/` folder or in the [user folder](#the-user-folder-definitions-shared-by-all-projects).
+Click **Machines** on the Library tab, or click **Edit machine…** on the Library tab, or right-click a Setup in the Browser and choose **Edit machine…**, or select a Setup and choose **Edit machine…** in the menu **⋯** at the right of its name in the inspector (the window then opens at that Setup's machine). A project must be open: the window lists the machines it can use, and your machines live in its `machines/` folder or in the [user folder](#the-user-folder-definitions-shared-by-all-projects).
 
 ![The Machines window](images/machines-window.png)
 

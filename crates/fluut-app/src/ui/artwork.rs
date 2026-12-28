@@ -3,7 +3,7 @@
 //! Artwork in the panels (D19 §5.2): its rows in the Browser, its inspector,
 //! and the question before artwork goes that a toolpath uses.
 
-use super::inspector::{Columns, GRID_SPACING, Reply, commit, inspector_commands, row, section};
+use super::inspector::{Columns, GRID_SPACING, Reply, commit, row, section, title};
 use super::{UiState, browser, ribbon};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
@@ -192,9 +192,8 @@ pub(super) fn inspector(
     p: &Palette,
 ) {
     let (jobs, state, dialogs) = run_with;
-    ui.heading(&a.title);
+    title(ui, &a.title, (jobs, state, dialogs));
     ui.label(egui::RichText::new(&a.subtitle).color(c(p.weak_text)));
-    inspector_commands(ui, (jobs, state, dialogs));
     for n in &a.notes {
         ui.add(egui::Label::new(egui::RichText::new(n).small()).wrap());
     }
@@ -257,8 +256,7 @@ pub(super) fn several(
     a: &ArtworksVm,
     p: &Palette,
 ) {
-    ui.heading(&a.title);
-    inspector_commands(ui, run_with);
+    title(ui, &a.title, run_with);
     ui.separator();
     for n in &a.names {
         ui.label(n);

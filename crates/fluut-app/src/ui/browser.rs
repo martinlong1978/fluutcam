@@ -147,7 +147,8 @@ pub(super) fn object_menu(
     item: &Selection,
 ) {
     let vm = ribbon::vm_for(jobs, state, item);
-    ribbon::context_menu(ui, &vm, Target::of(item), false, (jobs, state, dialogs));
+    let run_with = (jobs, state, dialogs);
+    ribbon::context_menu(ui, &vm, Target::of(item), false, &mut false, run_with);
 }
 
 /// A body under Model (#61): its eye, which shows or hides it, and its

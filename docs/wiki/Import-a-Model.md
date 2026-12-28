@@ -98,7 +98,7 @@ A face or curve that became longer, or moved by more than a few thousandths of a
 To go on, do one of these:
 
 - **Pick again.** Select the toolpath or Setup, take out the old pick and click the right face or curve.
-- **Confirm the picks as they are.** Select the toolpath or Setup and look at what is lit up in the viewport. If that is right, click **Confirm picks**: in the ribbon (Model stage, **Import**), on the right-click menu in the Browser, or in the inspector. It confirms all the picks of that one toolpath, or the Setup's own picks, in one undo step. It is greyed out when a pick is not in the model at all.
+- **Confirm the picks as they are.** Select the toolpath or Setup and look at what is lit up in the viewport. If that is right, click **Confirm picks**: in the ribbon (Model stage, **Import**), on the right-click menu in the Browser, or in the inspector (the button under the messages). It confirms all the picks of that one toolpath, or the Setup's own picks, in one undo step. It is greyed out when a pick is not in the model at all.
 
 **Re-import** uses the same fingerprints when the file changed while the project was closed. It never says that it found a pick it cannot prove. When the file changes while the project is open, Re-import also has the old model to compare with, so it can follow a face that only changed its size.
 

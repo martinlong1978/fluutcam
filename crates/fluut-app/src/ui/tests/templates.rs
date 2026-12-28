@@ -228,7 +228,7 @@ fn a_user_folder_template_is_listed_as_the_user_folders() {
 }
 
 #[test]
-fn both_commands_are_on_the_context_menu_and_in_the_inspector() {
+fn both_commands_are_on_the_context_menu() {
     let (mut h, _, _) = opened_with("tpl_reach", false, &[]);
     stage(&mut h, "MODEL");
     h.get_all_by_label("Top pocket")
@@ -237,9 +237,10 @@ fn both_commands_are_on_the_context_menu_and_in_the_inspector() {
         .click_secondary();
     h.run_steps(3);
     assert_eq!(app(&mut h).ui.selection, Selection::Toolpath("t1".into()));
-    // The ribbon is on another stage: the menu and the inspector have them.
+    // The ribbon is on another stage: the menu has them, as the inspector's
+    // menu does (`inspector_menu`).
     for label in ["New from template", "Save as template"] {
-        assert!(buttons(&h, label) >= 2, "{label} on the menu and inspector");
+        assert_eq!(buttons(&h, label), 1, "{label} on the menu");
     }
     super::editing::click_menu(&mut h, "Save as template");
     h.run_steps(3);

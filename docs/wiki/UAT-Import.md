@@ -389,7 +389,7 @@ The design lives in a folder of its own, `design/`, beside the work folder. To "
 - **Steps:**
   1. In CAD, move the large circle by 2 mm and save over the drawing. Open the project. Click **Calculate all**, then **Post** the program.
   2. Click **Re-import**. Click **Calculate all**.
-  3. Select the contour. Look at the picked curve in the viewport. Find **Confirm picks** in the ribbon (Model stage), on the toolpath's right-click menu and in the inspector. Click one of them. Click **Calculate all**.
+  3. Select the contour. Look at the picked curve in the viewport. Find **Confirm picks** in the ribbon (Model stage), on the toolpath's right-click menu and in the inspector (a button under the messages). Click one of them. Click **Calculate all**.
   4. Click **Undo**. Take the pick out, and pick the large circle again. Click **Calculate all**.
 - **Expected:** In step 1 the contour is marked as broken with `model.pick.unproven`, the message names it, and no program is written. Step 2 reports one selection that was not found, and the contour stays broken. In step 3 the three places have the same command; after the click the contour calculates. In step 4 Undo makes it broken again, and picking again repairs it.
 - [ ] Pass
