@@ -2,8 +2,9 @@
 
 //! Built-in posts (spec 05 §5.2.1, D10 §7), embedded in the binary.
 //!
-//! Embedding makes them read-only; their integrity is covered by the signed
-//! binary, so no separate hash check is needed at load (spec 05 §5.9).
+//! The integrity of these originals is covered by the signed binary, so no
+//! separate hash check is needed at load (spec 05 §5.9). `fluut-core` writes
+//! them as files that the user may change (D06 §4.1a).
 
 use fluut_model::MemStore;
 

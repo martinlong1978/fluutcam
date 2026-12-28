@@ -335,16 +335,11 @@ impl FluutH {
         };
         let mut p = fluut_model::project::Project::new("", machine);
         p.units = u;
-        let s = Session::new(
-            p,
-            PathBuf::new(),
-            fluut_core::ModelStore::new(),
-            fluut_core::builtin_library(),
-        );
+        let mut g = self.rt.lock()?;
+        let s = Session::start(p, None, g.open.user_dir.as_deref());
         if let Some(e) = s.machine_errors().first() {
             return fail(e.message.clone());
         }
-        let mut g = self.rt.lock()?;
         g.replace_session(s);
         Ok(ProjectH::new(self.rt.clone(), g.generation))
     }

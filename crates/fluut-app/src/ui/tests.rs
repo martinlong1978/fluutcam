@@ -14,6 +14,7 @@ use std::time::Duration;
 mod arrange;
 mod artwork;
 mod based_on;
+mod built_in;
 mod crash;
 mod data_folder;
 mod draw;

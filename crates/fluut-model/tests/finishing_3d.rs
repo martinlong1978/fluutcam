@@ -119,6 +119,7 @@ const HEIGHTS: ResolvedHeights = ResolvedHeights {
 fn codes(t: &Toolpath, tool_id: &str) -> Vec<String> {
     let tl = tool(tool_id);
     let cx = ValidateCx {
+        tool_problem: None,
         tool: Some(&tl),
         material: Some("MDF"),
         setup_kind: SetupKind::ThreeAxis,

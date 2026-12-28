@@ -5,7 +5,8 @@
 //! supports and the untested badge the post list shows (#88). No `egui`
 //! here.
 //!
-//! - Built-in posts are read-only. A copy goes to the project's `posts/`
+//! - Built-in posts are read-only here; the user can change their files in
+//!   the user folder (#226), and what a changed file says is shown. A copy goes to the project's `posts/`
 //!   folder or the user folder, as in the Machines window
 //!   ([`super::machines::Destination`]).
 //! - A post of the project or the user folder can be renamed (its display
@@ -21,11 +22,12 @@ use super::machines::{
 };
 use crate::posts::{badge, choice};
 use crate::text::{data, tr, tr_args};
-use fluut_model::Diagnostic;
 use fluut_model::library::{Entry, LayerKind};
 use fluut_model::post_file;
+use fluut_model::{ChangedFile, Diagnostic};
 use fluut_post::builtin::BUILTIN_POSTS;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// One post of the list.
 #[derive(Clone, PartialEq, Debug)]
@@ -45,6 +47,8 @@ pub struct PostRow {
     pub overridden: bool,
     /// The file; `None` for a built-in post.
     pub file: Option<PathBuf>,
+    /// The changed file of a built-in post (#226).
+    pub changed: Option<Arc<ChangedFile>>,
     /// The machine axes it writes: `X`, `Y`, `Z` and its rotary letters.
     pub axes: Vec<String>,
     /// The extension of the programs it writes.
@@ -66,7 +70,8 @@ impl PostRow {
 /// The text before `": "` in a load finding is the file; `None` when the
 /// finding is not about a post file.
 fn broken_post(d: &Diagnostic) -> Option<(&str, &str)> {
-    if !d.code.starts_with("def.") {
+    // A built-in post with an error has its entry.
+    if !d.code.starts_with("def.") || d.code.starts_with("def.builtin.") {
         return None;
     }
     let end = d.message.find(".post.toml")? + ".post.toml".len();
@@ -133,6 +138,7 @@ pub fn rows(
                     o.layer > e.layer && o.def.id == e.def.id && o.def.version == e.def.version
                 }),
                 file: (!builtin).then(|| PathBuf::from(&e.source)),
+                changed: e.def.changed.clone(),
                 axes,
                 extension,
                 untested,
@@ -171,6 +177,7 @@ pub fn rows(
             layer,
             overridden: false,
             file: Some(path),
+            changed: None,
             axes: Vec::new(),
             extension: String::new(),
             untested: None,
@@ -191,11 +198,13 @@ pub fn destinations(from: &PostRow) -> Vec<Destination> {
     }
 }
 
-/// The text of a post's file; for a built-in post, the embedded one.
+/// The text of a post's file; for a built-in post, the changed file or the
+/// embedded one.
 fn post_text(from: &PostRow) -> Result<String, String> {
-    match &from.file {
-        Some(f) => std::fs::read_to_string(f).map_err(|e| e.to_string()),
-        None => BUILTIN_POSTS
+    match (&from.file, &from.changed) {
+        (Some(f), _) => std::fs::read_to_string(f).map_err(|e| e.to_string()),
+        (None, Some(c)) => Ok(c.text.clone()),
+        (None, None) => BUILTIN_POSTS
             .iter()
             .find(|(id, _)| *id == from.id)
             .map(|(_, t)| (*t).to_owned())

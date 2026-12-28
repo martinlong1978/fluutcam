@@ -457,6 +457,9 @@ pub enum WarningKind {
     /// A file of one tool goes to more than one work offset, and each needs
     /// a Z zero for that tool (#180).
     ZeroInEachOffset,
+    /// The program is made with a built-in definition that the user changed,
+    /// and FluutCAM has a newer original of it (#226).
+    NewerOriginals,
     /// A comment longer than a line was shortened (#84).
     CommentsShortened,
     /// A comment that could not be shortened enough was left out (#84).
@@ -479,7 +482,7 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    pub const ALL: [WarningKind; 28] = [
+    pub const ALL: [WarningKind; 29] = [
         WarningKind::PostDefinition,
         WarningKind::ArcsAsLines,
         WarningKind::HelixesAsLines,
@@ -501,6 +504,7 @@ impl WarningKind {
         WarningKind::ParksDropped,
         WarningKind::ProbesAsPrompts,
         WarningKind::ZeroInEachOffset,
+        WarningKind::NewerOriginals,
         WarningKind::CommentsShortened,
         WarningKind::CommentsDropped,
         WarningKind::CommentTextReshaped,
@@ -535,6 +539,7 @@ impl WarningKind {
             WarningKind::ParksDropped => "parks_dropped",
             WarningKind::ProbesAsPrompts => "probes_as_prompts",
             WarningKind::ZeroInEachOffset => "zero_in_each_offset",
+            WarningKind::NewerOriginals => "newer_originals",
             WarningKind::CommentsShortened => "comments_shortened",
             WarningKind::CommentsDropped => "comments_dropped",
             WarningKind::CommentTextReshaped => "comment_text_reshaped",

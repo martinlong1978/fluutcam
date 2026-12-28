@@ -122,6 +122,7 @@ fn post(helix: bool, cycles: &[&str]) -> PostCaps {
 fn codes(t: &Toolpath, tool_id: &str, post: Option<PostCaps>) -> Vec<String> {
     let tool = tool(tool_id);
     let cx = ValidateCx {
+        tool_problem: None,
         tool: Some(&tool),
         material: Some("MDF"),
         setup_kind: SetupKind::ThreeAxis,

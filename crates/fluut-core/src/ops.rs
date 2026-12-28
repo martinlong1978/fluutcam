@@ -7,14 +7,14 @@
 //! Every operation that changes the project is one undo step. None of them
 //! asks anything: the caller supplies paths, kinds and names.
 
-use crate::session::{Session, builtin_library};
+use crate::session::Session;
 use crate::store::{LoadedSource, ModelStore};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
 use fluut_model::defs::DefRef;
 use fluut_model::edit::{Edit, InlayEdit};
 use fluut_model::hash::sha256_hex;
 use fluut_model::journal::{file_hash, journal_path};
-use fluut_model::library::{DefKind, LayerKind, check_tool_ref, resolve_tool_ref, tool_ref_for};
+use fluut_model::library::{DefKind, check_tool_ref, resolve_tool_ref, tool_ref_for};
 use fluut_model::params::{Num, ToolpathTypeId};
 use fluut_model::persist;
 use fluut_model::project::{
@@ -230,23 +230,29 @@ impl Session {
             .collect()
     }
 
-    /// The machines a new project at `path` can be on: the built-in ones
-    /// and those in the `machines` folder beside it, in id order.
-    pub fn new_project_machines(path: &Path) -> Vec<MachineChoice> {
+    /// The machines a new project at `path` can be on: the built-in ones,
+    /// those of the user folder `user_dir` and those in the `machines` folder
+    /// beside it, in id order.
+    pub fn new_project_machines_in(path: &Path, user_dir: Option<&Path>) -> Vec<MachineChoice> {
         let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-        let mut library = builtin_library();
-        let _ = library.load_dir(&dir, LayerKind::Project);
-        Session::new(Project::new("", ""), dir, ModelStore::new(), library).machine_choices()
+        Session::start(Project::new("", ""), Some(dir), user_dir).machine_choices()
+    }
+
+    /// [`Session::new_project_machines_in`] without a user folder.
+    pub fn new_project_machines(path: &Path) -> Vec<MachineChoice> {
+        Session::new_project_machines_in(path, None)
     }
 
     /// Starts a project at `path` (`.fluut` is added when there is no
     /// extension) on `machine` (`id@major`, #95) and writes it, so the file
-    /// exists and is valid. The name is the file name; definitions beside
-    /// the file are loaded. A machine they do not have is an error.
-    pub fn new_project(
+    /// exists and is valid. The name is the file name; the definitions of the
+    /// user folder `user_dir` and those beside the file are loaded. A machine
+    /// they do not have is an error.
+    pub fn new_project_in(
         path: &Path,
         units: DisplayUnit,
         machine: &str,
+        user_dir: Option<&Path>,
     ) -> Result<Session, Vec<Diagnostic>> {
         let mut path = path.to_path_buf();
         if path.extension().is_none() {
@@ -261,17 +267,23 @@ impl Session {
         let mut project = Project::new(&stem, machine);
         project.units = units;
         let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-        let mut library = builtin_library();
-        let warnings = library.load_dir(&dir, LayerKind::Project);
-        let mut s = Session::new(project, dir, ModelStore::new(), library);
+        let mut s = Session::start(project, Some(dir), user_dir);
         let unknown = s.machine_errors();
         if !unknown.is_empty() {
             return Err(unknown);
         }
-        s.warnings = warnings;
         s.path = Some(path);
         s.save().map_err(|d| vec![d])?;
         Ok(s)
+    }
+
+    /// [`Session::new_project_in`] without a user folder.
+    pub fn new_project(
+        path: &Path,
+        units: DisplayUnit,
+        machine: &str,
+    ) -> Result<Session, Vec<Diagnostic>> {
+        Session::new_project_in(path, units, machine, None)
     }
 
     /// Whether the project differs from the last save (or from the file as

@@ -165,6 +165,8 @@ pub struct UiState {
     pub guide: GuideState,
     /// Change detection for the linked models (spec 02 §2.6.3).
     pub links: crate::session::watch::LinkWatch,
+    /// Change detection for the shipped definitions in the user folder.
+    pub built_in: crate::session::watch::BuiltInWatch,
     /// The report of the last update, while it shows.
     pub update_report: Option<crate::vm::link::ReportVm>,
     /// "Update instead?" for a `.craftx` file the project links already.
@@ -263,6 +265,7 @@ impl Default for UiState {
             tool_lib_note: None,
             guide: GuideState::default(),
             links: Default::default(),
+            built_in: Default::default(),
             update_report: None,
             link_offer: None,
             launching: None,

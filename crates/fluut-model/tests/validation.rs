@@ -108,6 +108,7 @@ impl Default for Cx {
 
 fn diags(t: &Toolpath, c: &Cx) -> Vec<Diagnostic> {
     let cx = ValidateCx {
+        tool_problem: None,
         tool: c.tool.as_ref(),
         material: c.material,
         setup_kind: c.kind,

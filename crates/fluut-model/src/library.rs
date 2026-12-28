@@ -192,6 +192,21 @@ impl Library {
         }
     }
 
+    /// Puts the built-in layer of `other`, of all kinds, in the place of
+    /// this one's.
+    pub fn set_built_in(&mut self, other: Library) {
+        self.remove_defs(LayerKind::BuiltIn);
+        self.remove_tool_libs(LayerKind::BuiltIn);
+        let entries = other.entries.into_iter();
+        let tools = other.tool_libs.into_iter();
+        // In front: later layers replace earlier ones.
+        self.entries
+            .splice(0..0, entries.filter(|e| e.layer == LayerKind::BuiltIn));
+        self.tool_libs
+            .splice(0..0, tools.filter(|e| e.layer == LayerKind::BuiltIn));
+        self.broken_tools = other.broken_tools;
+    }
+
     /// Adds a tool library.
     pub fn add_tools(&mut self, layer: LayerKind, lib: ToolLibrary) -> Result<(), Diagnostic> {
         let source = lib.id.clone();

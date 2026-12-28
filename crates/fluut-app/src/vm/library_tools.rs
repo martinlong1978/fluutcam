@@ -19,11 +19,13 @@ use super::fmt_num;
 use super::form_history::History;
 use super::machines::{Destination, Made, destinations_from, same_file, slug, write_atomic};
 use crate::text::{data, tr, tr_args};
+use fluut_model::ChangedFile;
 use fluut_model::library::{LayerKind, ToolEntry};
 use fluut_model::tool_file;
 use fluut_model::tools::{BUILTIN_TOOLS, Holder, Preset, Tool, ToolLibrary, ToolShape};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// One tool of a library.
 #[derive(Clone, PartialEq, Debug)]
@@ -76,6 +78,8 @@ pub struct LibraryRow {
     pub overridden: bool,
     /// The file; `None` for a built-in library.
     pub file: Option<PathBuf>,
+    /// The changed file of a built-in library (#226).
+    pub changed: Option<Arc<ChangedFile>>,
     pub extends: Option<String>,
     pub tools: Vec<ToolRow>,
 }
@@ -113,6 +117,7 @@ pub fn rows(entries: &[ToolEntry]) -> Vec<LibraryRow> {
                     .iter()
                     .any(|o| o.lib.id == lib.id && o.lib.version() == lib.version()),
                 file: (!builtin).then(|| PathBuf::from(&e.source)),
+                changed: e.changed.clone(),
                 extends: lib.extends.clone(),
                 tools: lib
                     .tools
@@ -660,11 +665,13 @@ impl ToolEditor {
     }
 }
 
-/// The text of a library's file; for a built-in library, the embedded one.
+/// The text of a library's file; for a built-in library, the changed file or
+/// the embedded one.
 fn library_text(from: &LibraryRow) -> Result<String, String> {
-    match &from.file {
-        Some(f) => std::fs::read_to_string(f).map_err(|e| e.to_string()),
-        None => BUILTIN_TOOLS
+    match (&from.file, &from.changed) {
+        (Some(f), _) => std::fs::read_to_string(f).map_err(|e| e.to_string()),
+        (None, Some(c)) => Ok(c.text.clone()),
+        (None, None) => BUILTIN_TOOLS
             .iter()
             .find(|(id, _)| *id == from.id)
             .map(|(_, t)| (*t).to_owned())

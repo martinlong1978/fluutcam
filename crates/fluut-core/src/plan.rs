@@ -238,7 +238,7 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
             (order_note(&sizes, i, field, &tp.id).into_iter()).collect();
         if of == 1 && v.is_some() {
             // Only the whole toolpath still has the list that is not used.
-            let all = validate::validate(t, &ValidateCx::new(tools.get(t.tool_ref())));
+            let all = validate::validate(t, &ValidateCx::of(tools, t.tool_ref()));
             let unused = |d: &Diagnostic| d.code == "param.engrave.lines.unused";
             notes.extend(all.into_iter().filter(unused).map(|d| d.on(&tp.id)));
         }

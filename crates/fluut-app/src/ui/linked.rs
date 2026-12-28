@@ -8,7 +8,7 @@
 use super::UiState;
 use crate::brand::{self, Palette, c};
 use crate::dialogs::{DialogKind, Dialogs};
-use crate::jobs::{JobKind, Jobs, LinkRead, Outcome};
+use crate::jobs::{Edit, JobKind, Jobs, LinkRead, Outcome};
 use crate::text::{data, tr, tr_args};
 use crate::vm::link::{LinkPlan, ReportVm, broken_rows, panels, plan};
 use crate::vm::pick::{PickMode, remove_edit};
@@ -57,6 +57,24 @@ pub fn tick(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, dialogs: 
         wake.request_repaint()
     }) {
         ctx.request_repaint_after(wait);
+    }
+    let files = jobs
+        .snapshot
+        .as_ref()
+        .map(|s| s.built_in_watched.clone())
+        .unwrap_or_default();
+    let wake = ctx.clone();
+    let (read, wait) = state
+        .built_in
+        .tick(focused, Instant::now(), &files, move || {
+            wake.request_repaint()
+        });
+    if let Some(wait) = wait {
+        ctx.request_repaint_after(wait);
+    }
+    if read {
+        jobs.edit(Edit::ReloadDefinitions);
+        jobs.edit(Edit::ReloadToolLibraries);
     }
     if let Some(reports) = jobs.updated.take() {
         let sources: Vec<String> = reports.iter().map(|r| r.source.clone()).collect();

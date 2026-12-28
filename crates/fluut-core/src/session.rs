@@ -4,6 +4,7 @@
 //! result cache, and calculation and post jobs.
 
 use crate::artwork::Lying;
+use crate::builtins::{BuiltinFile, Builtins, Loaded};
 use crate::cache::{DiskCache, Index};
 use crate::fixture::clear::Clear;
 use crate::frame::SetupFrame;
@@ -16,12 +17,14 @@ use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodi
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use crate::unproven::{CHANGED, put_back};
+use crate::watch::LinkedFile;
 use fluut_cam::control::{Back, Moved};
 use fluut_cam::geometry::{SetupBody, SetupGeometry};
 use fluut_cam::stock::{LayeredStock, Profile, StockFrame, Sweep};
 use fluut_cam::{RotaryAxisInfo, RotaryInfo, StrategyInput};
 use fluut_model::document::{Document, Outcome};
 use fluut_model::edit::{Edit, EditError};
+use fluut_model::hash::sha256_hex;
 use fluut_model::journal::{Journal, Record, Waiting, file_hash, journal_path, recover};
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::{BUILTIN_MACHINES, Direction, Machine, ZProbe};
@@ -31,9 +34,9 @@ use fluut_model::project::{
 };
 use fluut_model::resolve::{Coolant, DrillCycle, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
-use fluut_model::tools::{BUILTIN_TOOLS, ToolLibrary, ToolStore};
+use fluut_model::tools::{BUILTIN_TOOLS, Tool, ToolLibrary, ToolStore};
 use fluut_model::validate::{CycleSet, PostCaps, ValidateCx, validate};
-use fluut_model::{DefRef, DefStore, Diagnostic, Severity};
+use fluut_model::{DefError, DefRef, DefStore, Diagnostic, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use fluut_post::{
     CompiledPost, Feeds, MachineInfo, Post, PostJob, PostOutput, Provenance, RotaryLetter,
@@ -183,6 +186,20 @@ pub fn builtin_library() -> Library {
     l
 }
 
+/// The layers below those of a project: the shipped definitions, with the
+/// files that the user changed, and the user folder `user`.
+fn base_layers(user: Option<&Path>) -> Loaded {
+    let Some(u) = user else {
+        return Loaded {
+            library: builtin_library(),
+            ..Loaded::default()
+        };
+    };
+    let mut l = Builtins::in_user_dir(u).load();
+    l.findings.extend(l.library.load_dir(u, LayerKind::User));
+    l
+}
+
 #[derive(Clone, Debug)]
 struct Cached {
     result: Arc<ToolpathResult>,
@@ -214,6 +231,8 @@ pub struct Session {
     /// The user definition folder this session loaded (D06 §4.1), read
     /// again by [`Session::reload_definitions`].
     pub(crate) user_dir: Option<PathBuf>,
+    /// The shipped definitions in the user folder, and their files as read.
+    built_in: (Arc<Vec<BuiltinFile>>, Vec<LinkedFile>),
     cache: BTreeMap<String, Cached>,
     disk: Option<DiskCache>,
     /// Undo history and journal; kept in step with `project` by `apply`.
@@ -258,6 +277,7 @@ impl Session {
             tool_refs: project.tool_libraries.clone(),
             extra_tool_files: Vec::new(),
             user_dir: None,
+            built_in: Default::default(),
             doc: Document::new(project.clone()),
             saved: project.clone(),
             project,
@@ -332,10 +352,9 @@ impl Session {
             .into_iter()
             .map(|w| Diagnostic::warning("model.project.warning", w))
             .collect();
-        let mut library = builtin_library();
-        if let Some(u) = &opts.user_dir {
-            warnings.extend(library.load_dir(u, LayerKind::User));
-        }
+        let base = base_layers(opts.user_dir.as_deref());
+        let mut library = base.library;
+        warnings.extend(base.findings);
         warnings.extend(library.load_dir(&dir, LayerKind::Project));
         warnings.extend(library.load_tool_references(
             &dir,
@@ -352,6 +371,7 @@ impl Session {
         let mut s = Session::new(loaded.project, dir, store, library);
         s.extra_tool_files = opts.tool_files.clone();
         s.user_dir = opts.user_dir.clone();
+        s.built_in = (base.files, base.watched);
         s.path = Some(path.to_owned());
         s.add_missing_prints();
         s.lock = lock;
@@ -412,6 +432,23 @@ impl Session {
         s.warnings = warnings;
         s.name_changed_files();
         Ok(s)
+    }
+
+    /// A session on a project without a file yet, with the definitions of
+    /// FluutCAM, of the user folder `user_dir` and, with `dir`, of the
+    /// folder that the project will be in.
+    pub fn start(project: Project, dir: Option<PathBuf>, user_dir: Option<&Path>) -> Session {
+        let mut base = base_layers(user_dir);
+        if let Some(d) = &dir {
+            let found = base.library.load_dir(d, LayerKind::Project);
+            base.findings.extend(found);
+        }
+        let dir = dir.unwrap_or_default();
+        let mut s = Session::new(project, dir, ModelStore::new(), base.library);
+        s.user_dir = user_dir.map(Path::to_owned);
+        s.built_in = (base.files, base.watched);
+        s.warnings = base.findings;
+        s
     }
 
     /// How many unsaved changes a crash left for the project file at
@@ -704,7 +741,7 @@ impl Session {
             material: rs.material.as_deref(),
             setup_kind: rs.kind,
             machine: Some(&limits),
-            ..ValidateCx::new(self.tools.get(t.tool_ref()))
+            ..ValidateCx::of(&self.tools, t.tool_ref())
         };
         for d in validate(t, &cx) {
             if MACHINE_CHECKS.contains(&d.code.as_str()) {
@@ -865,6 +902,30 @@ impl Session {
         Ok(out)
     }
 
+    /// Reads the shipped definitions of the user folder again, all kinds.
+    /// Without a user folder they are the originals and stay.
+    fn reload_built_in(&mut self) -> Vec<Diagnostic> {
+        let Some(u) = &self.user_dir else {
+            return Vec::new();
+        };
+        let l = Builtins::in_user_dir(u).load();
+        self.library.set_built_in(l.library);
+        self.tools = self.library.tools();
+        self.built_in = (l.files, l.watched);
+        l.findings
+    }
+
+    /// The shipped definitions with the state of their files, as last read;
+    /// empty without a user folder.
+    pub fn built_in_files(&self) -> &Arc<Vec<BuiltinFile>> {
+        &self.built_in.0
+    }
+
+    /// The files of [`Session::built_in_files`] to look at for changes.
+    pub fn built_in_watched(&self) -> &[LinkedFile] {
+        &self.built_in.1
+    }
+
     /// Loads the tool libraries again: the user folder's `tools/`, then the
     /// project's `tools/`, the files the project lists and the command line
     /// files. Load findings replace the earlier tool library findings in
@@ -873,7 +934,7 @@ impl Session {
     pub fn reload_tool_libraries(&mut self) {
         self.library.remove_tool_libs(LayerKind::User);
         self.library.remove_tool_libs(LayerKind::Project);
-        let mut found = Vec::new();
+        let mut found = self.reload_built_in();
         if let Some(u) = &self.user_dir {
             found.extend(self.library.load_tools_dir(u, LayerKind::User));
         }
@@ -889,7 +950,8 @@ impl Session {
         self.tool_refs = self.project.tool_libraries.clone();
         self.tools = self.library.tools();
         self.warnings.retain(|d| {
-            !d.code.starts_with("project.tools.") && !d.code.starts_with("model.tools.")
+            let of = ["project.tools.", "model.tools.", "def.builtin."];
+            !of.iter().any(|c| d.code.starts_with(c))
         });
         self.warnings.extend(found);
         self.keep_last();
@@ -903,7 +965,7 @@ impl Session {
     pub fn reload_definitions(&mut self) {
         self.library.remove_defs(LayerKind::User);
         self.library.remove_defs(LayerKind::Project);
-        let mut found = Vec::new();
+        let mut found = self.reload_built_in();
         if let Some(u) = &self.user_dir {
             found.extend(self.library.load_defs_dir(u, LayerKind::User));
         }
@@ -1370,14 +1432,16 @@ impl Session {
     /// `project.machine.unknown` when the library cannot load it, as when
     /// its file was removed while the project is open.
     pub fn project_machine(&self) -> Result<Machine, Diagnostic> {
-        self.resolve_machine(&self.project.machine).map_err(|e| {
-            Diagnostic::error(
-                "project.machine.unknown",
-                format!(
-                    "the project's machine `{}` cannot be loaded: {e}. {}",
-                    self.project.machine, MACHINE_FIX
-                ),
-            )
+        let name = &self.project.machine;
+        let r = DefRef::parse(name);
+        r.and_then(|r| self.library.machine(&r)).map_err(|e| {
+            let fix = match e {
+                // The message says what to correct, and where.
+                DefError::File(_) => "",
+                _ => MACHINE_FIX,
+            };
+            let m = format!("the project's machine `{name}` cannot be loaded: {e}. {fix}");
+            Diagnostic::error("project.machine.unknown", m.trim_end())
         })
     }
 
@@ -1411,6 +1475,26 @@ impl Session {
             reference,
             from_machine: true,
         })
+    }
+
+    /// What a program of the post `post` is made with besides the project:
+    /// the post, the machine and the tools as they are now. It differs when
+    /// a change in one of their files would make another program.
+    pub fn definitions_key(&self, post: &str) -> String {
+        let machine = self.project_machine();
+        let r = DefRef::parse(post);
+        let post = r.and_then(|r| {
+            let store = self.library.mem_store(DefKind::Post);
+            resolve_post(&store, &r, None)
+        });
+        let machine = machine.map(|m| (m.fields, m.resolved.changed));
+        let post = post.map(|p| (p.table, p.changed));
+        let divided = self.divided();
+        let paths = divided.project().setups.iter().flat_map(|s| &s.toolpaths);
+        let tools: BTreeMap<&str, Option<&Tool>> = paths
+            .map(|t| (t.tool_ref(), self.tools.get(t.tool_ref())))
+            .collect();
+        sha256_hex(format!("{post:?}\n{machine:?}\n{tools:?}").as_bytes())
     }
 
     /// Refuses an edit that chooses a post the library cannot load.
@@ -2120,7 +2204,7 @@ impl Session {
                     continue;
                 }
                 let Some(tool) = self.tools.get(t.tool_ref()) else {
-                    let d = validate(t, &ValidateCx::new(None));
+                    let d = validate(t, &ValidateCx::of(&self.tools, t.tool_ref()));
                     reports.push(report(JobState::Failed, d, None));
                     continue;
                 };
@@ -2450,10 +2534,13 @@ impl Session {
             .filter(|(t, _)| !t.is_empty());
         let resolved = resolve_post(posts, &r, overrides)
             .map_err(|e| err("post.load", format!("{post_id}: {e}")))?;
-        let loaded =
-            Post::load(&resolved).map_err(|e| err("post.load", format!("{post_id}: {e}")))?;
+        let loaded = Post::load(&resolved).map_err(|e| {
+            let e = resolved.place(&e.to_string());
+            err("post.load", format!("{post_id}: {e}"))
+        })?;
         let cp = CompiledPost::compile(loaded).map_err(|es| {
             es.into_iter()
+                .map(|e| resolved.place(&e.to_string()))
                 .map(|e| Diagnostic::error("post.compile", format!("{post_id}: {e}")))
                 .collect::<Vec<_>>()
         })?;
@@ -2517,7 +2604,7 @@ impl Session {
                 let cx = ValidateCx {
                     material: material.as_deref(),
                     post: Some(&caps),
-                    ..ValidateCx::new(self.tools.get(t.tool_ref()))
+                    ..ValidateCx::of(&self.tools, t.tool_ref())
                 };
                 for d in validate(t, &cx) {
                     let post_rule = POST_RULES.contains(&d.code.as_str());
@@ -2885,7 +2972,7 @@ impl Session {
             notes: opts.notes.clone(),
             date: opts.date.clone(),
             time: opts.time.clone(),
-            provenance: Provenance::of(resolved, post_id),
+            provenance: Provenance::of(resolved, post_id).on_machine(&m.resolved),
             machine: MachineInfo {
                 name: if m.fields.name.is_empty() {
                     m.id.clone()

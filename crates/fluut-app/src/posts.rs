@@ -64,11 +64,12 @@ pub struct LibraryPosts {
 }
 
 impl LibraryPosts {
-    /// The choices of `library`. The built-in posts never change, so they
-    /// are loaded once in the program's life: no other layer can take their
-    /// place, the `fluut/` namespace being theirs. Those of the user's and
-    /// the project's folders are loaded again when a definition differs
-    /// from last time.
+    /// The choices of `library`. The built-in posts are loaded once in the
+    /// program's life: no other layer can take their place, the `fluut/`
+    /// namespace being theirs. All are loaded again while the user has
+    /// changed one of their files (#226), for others may be made from it.
+    /// Those of the user's and the project's folders are loaded again when a
+    /// definition differs from last time.
     pub fn choices(&mut self, library: &Library) -> &[PostChoice] {
         let posts = library.entries().iter().filter(|e| e.kind == DefKind::Post);
         let from: Vec<_> = posts.map(|e| (e.layer, e.def.clone())).collect();
@@ -87,6 +88,12 @@ impl LibraryPosts {
     fn load(&mut self, library: &Library, from: &[(LayerKind, Arc<Def>)]) -> Vec<PostChoice> {
         let (built_in, own): (Vec<_>, Vec<_>) =
             from.iter().partition(|(l, _)| *l == LayerKind::BuiltIn);
+        let as_shipped = built_in.iter().all(|(_, d)| d.changed.is_none());
+        let (built_in, own) = if as_shipped {
+            (built_in, own)
+        } else {
+            (Vec::new(), from.iter().collect())
+        };
         let built_in: BTreeSet<&str> = built_in.iter().map(|(_, d)| d.id.as_str()).collect();
         let own: BTreeSet<&str> = own.iter().map(|(_, d)| d.id.as_str()).collect();
         let kept = choices()
@@ -231,6 +238,44 @@ mod tests {
         let edited = with_post("test/own", "two");
         assert_eq!(extension_in(kept.choices(&edited), "test/own"), "two");
         assert_eq!(kept.loaded(), 2);
+    }
+
+    /// A built-in post whose file the user changed is read from the library,
+    /// with those that extend it; one with an error cannot be chosen.
+    #[test]
+    fn a_changed_built_in_post_is_loaded_again() {
+        let (id, text) = BUILTIN_POSTS[0];
+        assert_eq!(id, "fluut/gcode");
+        let changed = |text: &str, error: Option<&str>| {
+            let mut l = fluut_core::session::builtin_library();
+            let mut built_in = Library::new();
+            for (i, t) in BUILTIN_POSTS.iter().filter(|(i, _)| *i != id) {
+                built_in
+                    .add(DefKind::Post, LayerKind::BuiltIn, i, t)
+                    .unwrap();
+            }
+            let file = fluut_model::ChangedFile {
+                id: id.to_owned(),
+                file: "gcode.post.toml".to_owned(),
+                text: text.to_owned(),
+                newer_original: false,
+                error: error.map(str::to_owned),
+            };
+            let v = fluut_model::Version { major: 1, minor: 0 };
+            built_in.add_changed(DefKind::Post, v, file).unwrap();
+            l.set_built_in(built_in);
+            l
+        };
+        let mut kept = LibraryPosts::default();
+        let mine = text.replacen("\"nc\"", "\"mine\"", 1);
+        assert_ne!(mine, text);
+        let list = kept.choices(&changed(&mine, None));
+        assert_eq!(extension_in(list, "fluut/gcode"), "mine");
+        assert_eq!(list.len(), choices().len());
+        let list = kept.choices(&changed("", Some("gcode.post.toml:1: what")));
+        assert!(!list.iter().any(|p| p.id == "fluut/gcode"));
+        let built_in = fluut_core::session::builtin_library();
+        assert_eq!(kept.choices(&built_in), choices());
     }
 
     #[test]

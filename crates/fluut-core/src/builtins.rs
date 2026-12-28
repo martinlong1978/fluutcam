@@ -327,8 +327,12 @@ pub struct Loaded {
 
 enum Read {
     Missing,
-    Text { text: String, hash: String },
-    Unreadable(String),
+    Text {
+        text: String,
+        hash: String,
+    },
+    /// Why, and the hash of what is not text.
+    Unreadable(String, Option<String>),
 }
 
 /// The folder of the shipped definitions, and the originals it is made from.
@@ -423,7 +427,7 @@ impl Builtins {
             Read::Missing => return State::Missing,
             Read::Text { text, .. } => text,
             // Nothing says that it is the original.
-            Read::Unreadable(_) => {
+            Read::Unreadable(..) => {
                 return State::Changed {
                     newer_original: false,
                 };
@@ -550,9 +554,9 @@ impl Builtins {
         };
         let (changed, problem, hash) = match read {
             Read::Missing => (None, None, None),
-            Read::Unreadable(why) => {
+            Read::Unreadable(why, hash) => {
                 let msg = format!("the file cannot be read: {why}");
-                (Some("".into()), Some(shown((None, msg))), None)
+                (Some("".into()), Some(shown((None, msg))), hash)
             }
             Read::Text { text, hash } if state.is_changed() => {
                 let problem = check(o, &text).err().map(shown);
@@ -771,7 +775,7 @@ fn read(path: &Path) -> Read {
                         text: normal(&t),
                         hash,
                     },
-                    Err(_) => Read::Unreadable("it is not UTF-8 text".to_owned()),
+                    Err(_) => Read::Unreadable("it is not UTF-8 text".to_owned(), Some(hash)),
                 };
             }
             Err(e) => e,
@@ -781,7 +785,7 @@ fn read(path: &Path) -> Read {
         }
         // An editor or a virus scanner may hold it for a moment.
         if n == FILE_TRIES {
-            return Read::Unreadable(e.to_string());
+            return Read::Unreadable(e.to_string(), None);
         }
         std::thread::sleep(PAUSE);
     }

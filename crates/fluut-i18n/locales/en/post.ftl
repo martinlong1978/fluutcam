@@ -79,6 +79,9 @@ post-warning-probes_as_prompts-many = { $count } re-probes
 post-warning-zero_in_each_offset = Z zero needed in more than one work offset
 post-warning-zero_in_each_offset-one = 1 file
 post-warning-zero_in_each_offset-many = { $count } files
+post-warning-newer_originals = changed built-in definitions with a newer original, which may correct an error
+post-warning-newer_originals-one = 1 definition
+post-warning-newer_originals-many = { $count } definitions
 post-warning-comments_shortened = comments shortened
 post-warning-comments_shortened-one = 1 comment
 post-warning-comments_shortened-many = { $count } comments
@@ -96,6 +99,7 @@ post-warning-line_numbers_restarted-one = 1 time
 post-warning-line_numbers_restarted-many = { $count } times
 
 # Why: the reason after each Setup and toolpath.
+post-reason-newer-original = you changed the { $kind } `{ $id }`, and this FluutCAM has a newer original of it. The program is made with your file
 post-reason-arc-tilted = the arc is in a tilted plane, which G2 and G3 cannot write
 post-reason-helix-tilted = the helix is in a tilted plane, which G2 and G3 cannot write
 post-reason-arc-rapid = it is a rapid move, and G2 and G3 move only at a feed

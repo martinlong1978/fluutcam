@@ -188,9 +188,83 @@ impl LinkWatch {
     }
 }
 
+/// The window's watch on the shipped definitions in the user folder (#226):
+/// a change of one counts at once.
+#[derive(Debug, Default)]
+pub struct BuiltInWatch {
+    watch: LinkWatch,
+    /// The change that the definitions were last read again for.
+    told: Vec<ChangedLink>,
+}
+
+impl BuiltInWatch {
+    /// Called every frame, as [`LinkWatch::tick`], with the files as the open
+    /// project has read them. Returns whether to read the definitions again,
+    /// once for each change, and how long until the next check.
+    pub fn tick(
+        &mut self,
+        focused: bool,
+        now: Instant,
+        files: &[LinkedFile],
+        wake: impl Fn() + Send + 'static,
+    ) -> (bool, Option<Duration>) {
+        let wait = self.watch.tick(focused, now, files, wake);
+        let changed: Vec<ChangedLink> = self.watch.changed(files).into_iter().cloned().collect();
+        let read = !changed.is_empty() && changed != self.told;
+        self.told = changed;
+        (read, wait)
+    }
+
+    /// The next tick checks, however short ago the last one did.
+    #[cfg(test)]
+    pub fn check_soon(&mut self) {
+        self.watch.schedule = Schedule::new();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Read again once for each change, also for one back to an earlier
+    /// text, and not again while the answer is on its way.
+    #[test]
+    fn built_in_files_are_read_again_once_for_each_change() {
+        let d = std::env::temp_dir().join(format!("fluut-app-watch-b-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let write = |text: &[u8]| std::fs::write(d.join("m.craftx"), text).unwrap();
+        let mut w = BuiltInWatch::default();
+        let mut now = Instant::now();
+        let mut read = |files: &[LinkedFile]| {
+            let mut n = 0;
+            for _ in 0..3 {
+                now += Duration::from_secs(3);
+                n += usize::from(w.tick(true, now, files, || {}).0);
+                // The check has its own thread.
+                while w.watch.rx.is_some() {
+                    std::thread::sleep(Duration::from_millis(2));
+                    n += usize::from(w.tick(true, now, files, || {}).0);
+                }
+            }
+            n
+        };
+        write(b"one");
+        let one = [file(&d, b"one")];
+        assert_eq!(read(&one), 0);
+        write(b"two, longer");
+        assert_eq!(read(&one), 1);
+        let two = [file(&d, b"two, longer")];
+        assert_eq!(read(&two), 0);
+        write(b"one");
+        assert_eq!(read(&two), 1);
+        assert_eq!(read(&one), 0);
+        write(b"two, longer");
+        assert_eq!(read(&one), 1);
+        // No project open.
+        assert_eq!(read(&[]), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn file(dir: &std::path::Path, hash: &[u8]) -> LinkedFile {
         LinkedFile {
