@@ -540,7 +540,7 @@ Everything but the window (5.2, Show fit in 7.1).
 - **Ridges on the floor.** This was missing above. The V tool leaves ridges on a floor, up to (stepover − Rt) / tan α high where passes turn a corner (4.5). On the floor of the pocket they stand in the glue gap, and round the plug in the surface gap. So the stepover of the V tool is at most Rt + min(g, s)·tan α. FluutCAM takes a smaller one by itself. One that is typed too large is the error `inlay.stepover.ridges`. With a pointed tool and a gap near 0 no stepover is small enough: `inlay.gap.small`. Found by the measure below: 0.029 mm of overlap with a gap of 0.05 mm.
 - **Floor round the plug.** It is flat up to the border. The V tool does not go along the border after end mills: the wall there is cut off with the rest of the sheet.
 - **Halves on one Sheet.** What is cut at the surface is compared, with the slope of the plug's outer wall. Two plugs may share a floor. Otherwise `inlay.overlap`, an error on both, with the place. This is looked at in every calculation and is not kept with a result: another half may have moved.
-- **Two Sheets in one program.** The Sheets of the two halves are two pieces of material. A program that goes from one to the other in the same work offset without a Manual NC stop is refused: `inlay.sheet.change`. 3.10 compares only the zeros on the table, which are the same here. In another work offset the second sheet can lie ready beside the first. Other pairs of Sheets have no such check, because FluutCAM cannot know whether they are two pieces.
+- **Two Sheets in one program.** The Sheets of the two halves are two pieces of material, so the check for any two Sheets applies (`setup.sheet.change`, #232): a Manual NC stop between them, or a program for each Setup.
 - **Numbers.** `pocket_depth` has no default. `glue_gap` 0.5, `surface_gap` 1, `border` 10. The border is one distance of the shapes: borders of letters that are close to each other run together. The largest clearing tool needs a border of more than its diameter + s·tan α.
 - **Limits** are strict: a depth that is equal to the thickness of the sheet is an error. The flutes are an error here, not a warning as for `engrave`: the plug is cut deeper than the pocket, which is easy to miss.
 - **Clearing tools** must be flat or bull nosed.
@@ -797,7 +797,6 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 | `inlay.tool.missing`, `inlay.tool.shape`, `inlay.tool.flute` | E | {name} needs a V tool with its angle, and with flutes that are long enough. |
 | `inlay.clear_tools.missing`, `inlay.clear_tools.shape` | E | The clearing tool is in no library, or has no flat end. |
 | `inlay.overlap` | E | The {half} of {name} cuts into the {half} of {other}. |
-| `inlay.sheet.change` | E | The program does not stop to change the sheet. |
 | `inlay.detail.none` | E | Nothing is wider than the tip. |
 | `inlay.detail.lost` | W | {n} places are too narrow for the tool. They are not cut. |
 | `inlay.detail.joined` | W | {n} pairs of edges are closer together than the tip is wide. |

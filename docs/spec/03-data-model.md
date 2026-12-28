@@ -579,8 +579,7 @@ stock is the sheet.
 - **Inlays** (#147). An inlay is one object of the project with two halves, each on a Sheet. Both
   halves are calculated from the same artwork, V tool and numbers. A change of any of them MUST put
   both out of date, and an error MUST stop both. A half on no Sheet has the warning
-  `inlay.half.missing`. A program with both halves on two Sheets in one work offset MUST stop
-  between them (`inlay.sheet.change`).
+  `inlay.half.missing`.
 
 ## 3.10 Toolpath types and parameters
 

@@ -57,7 +57,7 @@ The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep: 5.5 mm for a
    If the halves do not fit, it says where, and the command ends with status 1. Read the warnings too: they name shapes that are too narrow.
 5. **Post.** Make a program for each sheet, or one with a stop:
    - A script makes a program for one Sheet: `p.post(lid, "lid.ngc", …)`.
-   - The window and `fluut post` make one program for all Setups. For that, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, and write `after = "t1"` with its id into `plug`, so that the plug comes after it. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `inlay.sheet.change`.
+   - The window and `fluut post` make one program for all Setups. For that, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, and write `after = "t1"` with its id into `plug`, so that the plug comes after it. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `setup.sheet.change`.
 6. **Cut both sheets.** Set the work zero on the top of each sheet with care: an error of the height goes into the glue gap.
 7. **Cut the plug out of its sheet**, through the floor that was cleared round it. Nothing of the sheet outside the border may stay on: it is as high as the plug, and would lie on the sheet with the pocket before the plug is in.
 8. **Glue.** Put glue on the walls and the floor of the pocket. Turn the plug over, press it in, and clamp it. The two sheets do not touch: the surface gap stays between them.

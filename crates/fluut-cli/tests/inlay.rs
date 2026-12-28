@@ -105,7 +105,7 @@ fn a_program_for_both_sheets_needs_a_stop() {
     let out = p.with_file_name("out.ngc");
     let (ok, _, err) = post(&p, &out);
     assert!(!ok && !out.exists());
-    assert!(err.contains("inlay.sheet.change"), "{err}");
+    assert!(err.contains("setup.sheet.change"), "{err}");
 }
 
 /// What is wrong with the inlay is said with the inlay and the half, and no

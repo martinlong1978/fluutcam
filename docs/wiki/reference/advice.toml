@@ -1000,10 +1000,6 @@ match = "inlay.overlap"
 text = "Move the plug, or the artwork of the pocket, so that the two do not touch. A plug needs its border and the width of its wall round it, and nothing else may be cut there. Two plugs may share the floor between them."
 
 [[advice]]
-match = "inlay.sheet.change"
-text = "The two halves are on two Sheets with the same work offset. A program for both would go on with the plug in the sheet that has the pocket, so posting stops. Post each Setup on its own. Or add a **Manual NC** toolpath of the kind **Stop** at the start of the second Sheet, and change the sheet there. If both sheets lie on the table at one time, give the second one its own work offset. An optional stop does not count."
-
-[[advice]]
 match = "inlay.detail.none"
 text = "The flat tip of the V tool is wider than everything in the artwork. Take a V tool with a smaller tip, or make the artwork larger."
 

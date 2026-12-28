@@ -329,7 +329,7 @@ fn ids(r: &[JobReport]) -> Vec<&str> {
     r.iter().map(|r| r.toolpath.as_str()).collect()
 }
 
-const CHANGE: &str = "inlay.sheet.change";
+const CHANGE: &str = "setup.sheet.change";
 
 /// The messages, without that a floor is too narrow to ramp into, and that
 /// one program for both Sheets has to stop between them.
@@ -959,6 +959,9 @@ fn both_halves_go_out_of_date_together() {
 #[test]
 fn a_program_has_both_halves() {
     let mut s = simple().open("program");
+    // The second Sheet has nothing but the plug, which is in no toolpath of
+    // the project: only of the divided one.
+    assert!(s.project.setups[1].toolpaths.is_empty());
     // One program for both would cut the plug into the sheet of the pocket.
     let change = |r: &[JobReport]| -> Vec<String> {
         let has = |r: &&JobReport| r.diagnostics.iter().any(|d| d.code == CHANGE);

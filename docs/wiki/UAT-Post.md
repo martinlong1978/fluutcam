@@ -1617,7 +1617,7 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   1. Open the project and post it with `fluut/linuxcnc`.
   2. In the file, delete the toolpath "Change the sheet" and `after = "t1", ` in the line of the plug. Open the project and post it again.
   3. Give the Setup "Contrast" the work offset G55. Post it again.
-- **Expected:** Step 1: the program cuts the pocket, stops with `M0`, and then cuts the plug. Step 2: no program is written; `inlay.sheet.change` says that both halves would be cut into one sheet. Step 3: the program is written, with `G55` before the plug.
+- **Expected:** Step 1: the program cuts the pocket, stops with `M0`, and then cuts the plug. Step 2: no program is written; `setup.sheet.change` says that "Contrast" would be cut into the material of "Lid". Step 3: the program is written, with `G55` before the plug.
 - [ ] Pass
 
 ### UAT-PST-132 The plug is mirrored and as deep as it has to be
