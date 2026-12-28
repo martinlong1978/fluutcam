@@ -649,3 +649,47 @@ fn a_shape_as_wide_as_the_v_is_carved() {
         }
     }
 }
+
+/// The same for a part of a larger shape: the arms of a T that are as wide as
+/// the V at max depth, beside a stem that is wider and has a flat area
+/// (#147). They were not cut at all when rounding made them a hair wider.
+#[test]
+fn an_arm_as_wide_as_the_v_is_carved() {
+    for d in [
+        11.99,
+        12.0,
+        12.0 + 1e-13,
+        12.0 + 1e-9,
+        12.0 + 1e-5,
+        12.005,
+        12.03,
+    ] {
+        let t = vec![vec![
+            (0.0, 0.0, 0.0),
+            (100.0, 0.0, 0.0),
+            (100.0, d, 0.0),
+            (60.0, d, 0.0),
+            (60.0, 40.0, 0.0),
+            (40.0, 40.0, 0.0),
+            (40.0, d, 0.0),
+            (0.0, d, 0.0),
+        ]];
+        let r = run(&wire_loops(&t), &tp("engrave", "v90", W), stock());
+        let moves: Vec<_> = cuts(&r).iter().map(|s| (start(s), end(s))).collect();
+        for x in [10.0, 20.0, 30.0, 70.0, 80.0, 90.0] {
+            for y in [0.5, 3.0, 0.5 * d, d - 3.0, d - 0.5] {
+                // How deep the cone goes here: the V of the arm.
+                let deep = moves
+                    .iter()
+                    .flat_map(|(a, b)| (0..=200).map(move |k| *a + (*b - *a) * (k as f64 / 200.0)))
+                    .map(|p| {
+                        let far = libm::hypot(p.x() - x, p.y() - y);
+                        TOP - p.z() - (far - 0.1).max(0.0)
+                    })
+                    .fold(0.0, f64::max);
+                let want = y.min(d - y).min(5.9);
+                assert!(deep > want - 0.03, "{d}: {deep} at {x} {y}, not {want}");
+            }
+        }
+    }
+}
