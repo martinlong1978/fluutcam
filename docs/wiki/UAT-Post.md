@@ -1628,3 +1628,22 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. Change the lengths back (`flat-6` 100, `rest-6` 20) and post again.
 - **Expected:** Step 1: the program is written, with no `cam.tool.number_shared`: the tool of the toolpath with no moves is not in it. Step 2: no program is written, with `setup.clearance.index_travel` for "Bottom" and the tool `flat-6`.
 - [ ] Pass
+
+### UAT-PST-137 Two Sheets need a stop to change the sheet
+
+- **Preconditions:** A project with one Sheet that has a calculated toolpath, on work offset `G54`. A second Sheet from **New Setup based on selected**, with artwork placed on it and a toolpath that cuts.
+- **Steps:**
+  1. Calculate all and look at the toolpath of the second Sheet.
+  2. **Post** the project.
+  3. Add a **Manual NC** toolpath of the kind **Stop** at the start of the second Sheet and post again.
+- **Expected:** Step 1: the toolpath has the warning `setup.sheet.change`, which names both Setups. Step 2: no program is written; the error has the same text. Step 3: the program is written, with `M0` between the cuts of the two Sheets.
+- [ ] Pass
+
+### UAT-PST-138 Two Sheets with their own work offsets
+
+- **Preconditions:** The project of UAT-PST-137 after step 1.
+- **Steps:**
+  1. Set the work offset of the second Sheet to `G55` and post the project.
+  2. Set it back to `G54` and post each Setup on its own.
+- **Expected:** Step 1: one program is written, with no `setup.sheet.change`, and `G55` before the cuts of the second Sheet. Step 2: both programs are written.
+- [ ] Pass

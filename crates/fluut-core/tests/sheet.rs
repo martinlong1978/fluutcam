@@ -175,6 +175,10 @@ fn open(name: &str, setups: &str) -> Session {
     let d = tmp(name);
     std::fs::write(d.join("tools/shop.toml"), TOOLS).unwrap();
     std::fs::write(d.join("part.dxf"), dxf()).unwrap();
+    if setups.contains("block.step") {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fluut-cli/tests/projects/block");
+        std::fs::copy(from.join("block.step"), d.join("block.step")).unwrap();
+    }
     let artwork: String = [("a1", "PART"), ("a2", "HOLES"), ("a3", "BIG")]
         .map(|(id, layer)| {
             format!(
@@ -772,23 +776,205 @@ fn the_head_says_where_zero_is() {
     assert!(table.contains("Z0 is the TABLE under the sheet"), "{table}");
 }
 
-/// Two Sheets of one program whose zeros are not at the same place on the
-/// table must not run on one work offset as if they were.
+const CHANGE: &str = "setup.sheet.change";
+
+/// Sheet `id` with one hole drilled by toolpath `t` (`t1` for Sheet `s1`),
+/// and `more` keys. `first` comes before the cut, `last` after it.
+fn drilled(id: &str, t: &str, more: &str, first: &str, last: &str) -> String {
+    let cut = path(t, "drill", "drill", Some("a2"), &bottom(1.0));
+    let mut sh = Sheet::new(&format!("{first}{cut}{last}"));
+    sh.more = more.into();
+    sh.setup(id)
+}
+
+/// A Manual NC toolpath of `kind`.
+fn manual(id: &str, kind: &str) -> String {
+    format!(
+        "\n  [[setup.toolpath]]\n  id = \"{id}\"\n  name = \"Change\"\n  type = \"manual_nc\"\n  \
+         [setup.toolpath.passes]\n    kind = \"{kind}\"\n"
+    )
+}
+
+/// The toolpaths with the warning that the sheet is not changed, after the
+/// check that posting stops for the same ones with nothing else wrong. A
+/// program of each Setup of `each` alone is written.
+fn unchanged(s: &mut Session, each: &[&str]) -> Vec<String> {
+    let reports = s.calculate(&Targets::All);
+    let brief = |d: &Diagnostic| (d.toolpath.clone().unwrap(), d.severity);
+    let of_reports: Vec<_> = (reports.iter())
+        .flat_map(|r| {
+            let d = r.diagnostics.iter().filter(|d| d.code == CHANGE);
+            d.map(|d| (r.toolpath.clone(), d.severity))
+        })
+        .collect();
+    let live = s.program_warnings();
+    let found: Vec<_> = live
+        .iter()
+        .filter(|d| d.code == CHANGE)
+        .map(brief)
+        .collect();
+    assert_eq!(of_reports, found);
+    assert!(found.iter().all(|f| f.1 == Severity::Warning));
+    let errors = match post(s) {
+        Ok(_) => Vec::new(),
+        Err(e) => e,
+    };
+    let refused: Vec<_> = errors.iter().filter(|d| d.code == CHANGE).collect();
+    assert!(refused.iter().all(|d| d.severity == Severity::Error));
+    let on: Vec<String> = found.into_iter().map(|f| f.0).collect();
+    let stops: Vec<_> = refused.iter().filter_map(|d| d.toolpath.clone()).collect();
+    assert_eq!(on, stops, "{errors:#?}");
+    for id in each {
+        let store = fluut_post::builtin::builtin_store();
+        let only = [(*id).to_owned()];
+        s.post_setups("fluut/linuxcnc", &store, &options(), Some(&only))
+            .unwrap_or_else(|e| panic!("{id}: {e:#?}"));
+    }
+    on
+}
+
+/// Two Sheets are two pieces of material: a program that goes from one to the
+/// other in one work offset needs a stop (#232).
+#[test]
+fn two_sheets_in_one_offset_need_a_stop() {
+    let s1 = drilled("s1", "t1", "", "", "");
+    let s2 = |more: &str, first: &str| drilled("s2", "t2", more, first, "");
+    let stop = manual("m1", "stop");
+    let optional = manual("m1", "optional_stop");
+    let cases = [
+        ("same", s1.clone() + &s2("", ""), true),
+        (
+            "offset",
+            s1.clone() + &s2("work_offset = \"G55\"", ""),
+            false,
+        ),
+        (
+            "stop-last",
+            drilled("s1", "t1", "", "", &stop) + &s2("", ""),
+            false,
+        ),
+        ("stop-first", s1.clone() + &s2("", &stop), false),
+        (
+            "stop-before",
+            drilled("s1", "t1", "", &stop, "") + &s2("", ""),
+            true,
+        ),
+        ("optional", s1.clone() + &s2("", &optional), true),
+    ];
+    for (name, setups, refused) in cases {
+        let mut s = open(&format!("change-{name}"), &setups);
+        let on = unchanged(&mut s, &["s1", "s2"]);
+        assert_eq!(on, ["t2"][..usize::from(refused)], "{name}");
+        if refused {
+            let e = post(&mut s).unwrap_err();
+            assert_eq!(errors(&e), [CHANGE], "{name}: {e:#?}");
+            for part in ["\"Sheet s1\"", "\"Sheet s2\"", "G54", "Manual NC", "Stop"] {
+                assert!(e[0].message.contains(part), "{name}: {}", e[0].message);
+            }
+        } else {
+            post(&mut s).unwrap_or_else(|e| panic!("{name}: {e:#?}"));
+        }
+    }
+}
+
+/// A Sheet with nothing to cut neither needs a stop nor stands for one.
+#[test]
+fn a_sheet_with_no_cuts_does_not_count() {
+    let off = |id: &str, t: &str| {
+        let text = drilled(id, t, "", "", "");
+        text.replace("type = \"drill\"", "type = \"drill\"\n  enabled = false")
+    };
+    let setups = drilled("s1", "t1", "", "", "") + &off("s2", "t2");
+    let mut s = open("change-none", &setups);
+    assert!(unchanged(&mut s, &[]).is_empty());
+    post(&mut s).unwrap();
+    let setups = setups + &drilled("s3", "t3", "", "", "");
+    let mut s = open("change-between", &setups);
+    assert_eq!(unchanged(&mut s, &[]), ["t3"]);
+    let e = post(&mut s).unwrap_err();
+    assert!(e[0].message.contains("\"Sheet s1\""), "{}", e[0].message);
+}
+
+/// A Sheet based on another one is a piece of material of its own too.
+#[test]
+fn a_sheet_based_on_another_needs_the_stop() {
+    let child = |more: &str| {
+        format!(
+            "\n[[setup]]\nid = \"s2\"\nname = \"Sheet s2\"\nbased_on = \"s1\"\n{more}\n{ON_SHEET}\n{}",
+            path("t2", "drill", "drill", Some("a2"), &bottom(1.0))
+        )
+    };
+    let s1 = drilled("s1", "t1", "", "", "");
+    let mut s = open("change-based", &(s1.clone() + &child("")));
+    assert_eq!(unchanged(&mut s, &["s1", "s2"]), ["t2"]);
+    let g55 = child("work_offset = \"G55\"");
+    let mut s = open("change-based-offset", &(s1 + &g55));
+    assert!(unchanged(&mut s, &[]).is_empty());
+    post(&mut s).unwrap();
+}
+
+/// A 3-axis Setup between two Sheets does not change the sheet, and a stop on
+/// either side of it does.
+#[test]
+fn a_setup_between_two_sheets_does_not_change_the_sheet() {
+    let block = "\n[[geometry]]\nid = \"g2\"\npath = \"block.step\"\nkind = \"step\"\n  \
+                 [[geometry.body]]\n  id = \"b-494\"\n  name = \"pocket_block\"\n";
+    let between = |first: &str| {
+        format!(
+            "\n[[setup]]\nid = \"s3\"\nname = \"Block\"\nkind = \"three_axis\"\n\
+             material = \"MDF\"\nstock = {{ kind = \"block\", margin = [5, 5, 0] }}\n\
+             zero = {{ method = \"stock_top_corner\", corner = \"front_left\" }}\n{first}\n  \
+             [[setup.toolpath]]\n  id = \"u1\"\n  name = \"Sides\"\n  type = \"contour_2d\"\n  \
+             tool = \"shop#flat\"\n  [setup.toolpath.geometry]\n    drive_faces = \
+             [{{ face = \"f-494.0\" }}, {{ face = \"f-494.1\" }}]\n"
+        )
+    };
+    let stop = manual("m1", "stop");
+    for (name, first, refused) in [("no-stop", "", true), ("stop", stop.as_str(), false)] {
+        let setups = format!(
+            "{}{}{}{block}",
+            drilled("s1", "t1", "", "", ""),
+            between(first),
+            drilled("s2", "t2", "", "", "")
+        );
+        let mut s = open(&format!("change-3axis-{name}"), &setups);
+        let on = unchanged(&mut s, &[]);
+        assert_eq!(on, ["t2"][..usize::from(refused)], "{name}");
+        // Of the two Sheets there is one finding: not the zeros as well.
+        let zero = "setup.zero.shared_offset";
+        let other = s.program_warnings();
+        let both = other.iter().filter(|d| d.toolpath.as_deref() == Some("t2"));
+        assert!(both.clone().all(|d| d.code != zero), "{name}: {other:#?}");
+    }
+}
+
+/// Two Sheets whose zeros are not at the same place on the table get one
+/// finding, the change of the sheet; a stop or another offset answers both.
 #[test]
 fn a_program_of_two_sheets_minds_the_zero() {
-    let two = |t: f64, z: SheetZ| {
+    let two = |name: &str, t: f64, z: SheetZ, second: &str| {
         let paths = &every_type(0.0)[0].1;
         let mut a = Sheet::new(paths);
-        let mut b = Sheet::new(&paths.replace("\"t1\"", "\"t2\"").replace("t1 ", "t2 "));
+        let other = paths.replace("\"t1\"", "\"t2\"").replace("t1 ", "t2 ");
+        let mut b = Sheet::new(&other);
         (a.z, b.z, b.size[2]) = (z, z, t);
-        let mut s = open("two", &(a.setup("s1") + &b.setup("s2")));
+        b.more = second.into();
+        let mut s = open(&format!("two-{name}"), &(a.setup("s1") + &b.setup("s2")));
         post(&mut s).map(|(g, _)| g)
     };
     // The top of a thicker sheet is higher, so the zero is not the same.
-    let e = two(6.0, SheetZ::Top).unwrap_err();
-    assert_eq!(errors(&e), ["setup.zero.shared_offset"], "{e:#?}");
-    // The table stays where it is, and so does the top of an equal sheet.
-    two(6.0, SheetZ::Table).unwrap();
-    let g = two(4.0, SheetZ::Top).unwrap();
-    assert!(g.contains("Sheet s2: sheet 110 x 70 x 4 mm"), "{g}");
+    for (name, t, z) in [
+        ("top", 6.0, SheetZ::Top),
+        ("table", 6.0, SheetZ::Table),
+        ("equal", 4.0, SheetZ::Top),
+    ] {
+        let e = two(name, t, z, "").unwrap_err();
+        assert_eq!(errors(&e), [CHANGE], "{name}: {e:#?}");
+        let g = two(name, t, z, "work_offset = \"G55\"").unwrap();
+        assert!(g.contains("G55"), "{g}");
+        assert!(
+            g.contains(&format!("Sheet s2: sheet 110 x 70 x {t} mm")),
+            "{g}"
+        );
+    }
 }

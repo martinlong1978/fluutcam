@@ -297,7 +297,7 @@ The browser shows the inlay as a row in both Setups, with its half ("pocket", "p
 - **Clamps** are measured from the origin of the sheet, for the same reason.
 - **Loops start at the same place for every zero.** On a Sheet `StrategyInput::near` takes the first of places that are equally near. In the other kinds the last digit still decides, so their programs stay as they are.
 - **Drawings.** What lies on a Sheet, and where, is in 3.11.
-- **Two Sheets in one program** with one work offset compare their zeros on the table, so a thicker sheet with its zero on the top needs a stop or another offset (`setup.zero.shared_offset`).
+- **Two Sheets in one program** with one work offset need a stop between them, since they are two pieces of material (`setup.sheet.change`, #232). It is given in place of `setup.zero.shared_offset`.
 
 In the window:
 

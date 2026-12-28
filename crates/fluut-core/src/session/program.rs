@@ -17,6 +17,9 @@
 //! each work offset. Without a stop to set it again, the second Setup would
 //! run with the zero of the first.
 //!
+//! **Two Sheets, one work offset (#232).** They are two pieces of material.
+//! Without a stop to change it, the second would be cut into the first.
+//!
 //! Besides those, what the user should know before the program runs (#174):
 //! which Setups have no good simulation ([`Session::simulation_checks`]), and
 //! which warnings mean that the machine may hit something ([`machine_risks`]).
@@ -38,11 +41,12 @@ const NUMBER: &str = "cam.tool.number_shared";
 const NO_NUMBER: &str = "cam.tool.number_missing";
 const TURNED: &str = "setup.part.turned";
 const ZERO: &str = "setup.zero.shared_offset";
+const SHEET: &str = "setup.sheet.change";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
-pub const PROGRAM_CHECKS: [&str; 4] = [NUMBER, NO_NUMBER, TURNED, ZERO];
+pub const PROGRAM_CHECKS: [&str; 5] = [NUMBER, NO_NUMBER, TURNED, ZERO, SHEET];
 
 /// The codes of the warnings that mean a possible collision, a cut into what
 /// should stay, or an end of the travel; one that ends with a dot stands for
@@ -231,7 +235,12 @@ impl Session {
         let mut notes = self.missing_numbers(&setups, &moves);
         notes.extend(self.shared_numbers(&setups, &moves));
         notes.extend(self.turned_parts(&setups, &moves));
-        notes.extend(self.new_zeros(&setups, &moves).0);
+        let sheets = self.new_sheets(&setups, &moves);
+        let mut zeros = self.new_zeros(&setups, &moves).0;
+        // Of two Sheets, the change of the material says more (#232).
+        zeros.retain(|z| !sheets.iter().any(|s| s.toolpaths == z.toolpaths));
+        notes.extend(zeros);
+        notes.extend(sheets);
         notes
     }
 
@@ -371,6 +380,56 @@ impl Session {
             }
         }
         (out, again)
+    }
+
+    /// Each Sheet with a work offset in which an earlier Sheet of the program
+    /// has cut, with no stop since to change the material (#232). Setups of
+    /// other kinds between them change nothing.
+    fn new_sheets(&self, setups: &[&Setup], moves: &dyn Fn(&Toolpath) -> bool) -> Vec<ProgramNote> {
+        let resolved = resolve_all(&self.project);
+        let mut out = Vec::new();
+        // The last Sheet that cut in each work offset, with no stop since.
+        let mut cut: BTreeMap<&str, &Setup> = BTreeMap::new();
+        for &s in setups {
+            let sheet = resolved.iter().flatten();
+            let sheet = sheet
+                .filter(|r| r.kind == SetupKind::Sheet)
+                .find(|r| r.id == s.id);
+            let mut first = true;
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                if !moves(t) {
+                    if is_stop(t) {
+                        cut.clear();
+                    }
+                    continue;
+                }
+                let Some(r) = sheet else {
+                    continue;
+                };
+                if std::mem::take(&mut first)
+                    && let Some(last) = cut.get(r.work_offset.as_str())
+                {
+                    out.push(ProgramNote {
+                        code: SHEET,
+                        toolpaths: vec![t.id.clone()],
+                        message: format!(
+                            "Setups \"{last}\" and \"{next}\" are two Sheets with the same work \
+                             offset, {offset}, and the program does not stop between them to \
+                             change the sheet: \"{next}\" would be cut into the material of \
+                             \"{last}\". Make a program for each Setup, add a Manual NC toolpath \
+                             of the kind Stop at the start of \"{next}\", or give \"{next}\" a work \
+                             offset of its own. If both are one piece of material, put their \
+                             toolpaths into one Sheet",
+                            last = last.name,
+                            next = s.name,
+                            offset = r.work_offset,
+                        ),
+                    });
+                }
+                cut.insert(&r.work_offset, s);
+            }
+        }
+        out
     }
 
     /// The Setups of a program whose work zero the operator sets again at a

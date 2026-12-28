@@ -396,6 +396,10 @@ match = "setup.zero.shared_offset"
 text = "Two Setups have the same work offset, but their work zeros are at different places on the part. The controller keeps one zero for each work offset, so the second Setup would run with the zero of the first, and posting stops. Give the second Setup a work offset of its own and set both zeros before you start. Or add a Manual NC toolpath of the kind Stop between the two, and set the zero again there. An optional stop does not count."
 
 [[advice]]
+match = "setup.sheet.change"
+text = "Two Sheets are two pieces of material, and both have the same work offset. The program does not stop to change the sheet, so it would cut the second drawing into the first piece, and posting stops. Make a program for each Setup. Or add a Manual NC toolpath of the kind Stop at the start of the second Sheet, and change the sheet there. If both sheets lie on the table at one time, give the second one its own work offset. An optional stop does not count. If it is one piece of material, put the toolpaths into one Sheet."
+
+[[advice]]
 match = "setup.fixtures.change"
 text = "Two Setups that follow each other have different clamps or vises, and the program does not stop between them. Add a Manual NC stop at the end of the first Setup, or make a program for each. If all of them are on the table from the start, give them to both Setups."
 
