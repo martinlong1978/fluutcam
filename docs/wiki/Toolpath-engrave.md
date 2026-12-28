@@ -33,8 +33,8 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 |---|---|---|---|---|
 | Drive curves | `geometry.drive_curves` | selection of bodies, faces or edges | not set | The curves this toolpath follows or fills. 2-D types need curves or faces. In the app, click Pick, then click edges, wire curves or flat faces on the model. After an edge, the inspector offers its closed loop as one button. Allowed: edges, wire curves, planar faces. Depends on: Setup `geometry`. |
 | Border | `geometry.border` | group of settings (below) |  | Raises the shapes: what lies between them and a border round them is cut, and the shapes stay. |
-| Border curves | `geometry.border.curves` | selection of bodies, faces or edges | not set | Closed curves that go round all the shapes. Give these or a border distance. |
-| Border distance | `geometry.border.distance` | mm | not set | How far the cut goes outward from the shapes. Give this or border curves. |
+| Border curves | `geometry.border.curves` | selection of bodies, faces or edges | not set | Closed curves that go round all the shapes. Give these or a border distance. Allowed: closed curves round all the shapes. |
+| Border distance | `geometry.border.distance` | mm | not set | How far the cut goes outward from the shapes. Give this or border curves. Allowed: > 0. |
 | Rest from | `geometry.rest_from` | `off`, `previous` | `off` | `previous` starts from the material left after the earlier toolpaths in the Setup (rest machining). `off` starts from the full stock. Depends on: earlier toolpaths in the Setup. |
 
 ## Heights
@@ -65,10 +65,10 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Step down | `passes.flat_tools[].step_down` | mm | from the tool's cutting data (`step_down`) | Step down of this tool, in place of the one in its cutting data. |
 | Stepover | `passes.flat_tools[].stepover` | mm | from the tool's cutting data (`stepover`) | Stepover of this tool, in place of the one in its cutting data. |
 | V tool clears flat areas | `passes.clear_flat` | yes or no | yes | The V tool clears what the tools before it left on the flat areas. Off, that stays, and a message shows where. |
-| Stepover | `passes.stepover` | mm | calculated from ridges of at most 0.1 mm | How far apart the passes are with which the V tool clears a flat area. It leaves a ridge between two passes, which is lower with a smaller stepover. Left empty, the ridges between straight passes are at most 0.1 mm high. |
+| Stepover | `passes.stepover` | mm | calculated from ridges of at most 0.1 mm | How far apart the passes are with which the V tool clears a flat area. It leaves a ridge between two passes, which is lower with a smaller stepover. Left empty, the ridges between straight passes are at most 0.1 mm high. Allowed: (0, 2·(Rt + `max_depth`·tan α)]. Depends on: tool. |
 | Curves cut as lines | `passes.lines` | `open`, `all` | `open` | Which curves are cut as one line along the curve, and not as a shape: only the open ones, or all of them. Text in a single-line font needs `all` where its letters are closed, like an O. |
-| Line depth | `passes.line_depth` | mm | not set | How deep the lines are cut. Give this or the line width. |
-| Line width | `passes.line_width` | mm | not set | How wide the lines are at the surface. The tool goes as deep as that takes. Give this or the line depth. |
+| Line depth | `passes.line_depth` | mm | not set | How deep the lines are cut. Give this or the line width. Allowed: (0, cone height]. Depends on: tool. |
+| Line width | `passes.line_width` | mm | not set | How wide the lines are at the surface. The tool goes as deep as that takes. Give this or the line depth. Allowed: > 2·Rt. Depends on: tool. |
 
 ## Linking
 

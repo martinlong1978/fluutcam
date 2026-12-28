@@ -144,7 +144,9 @@ frame (§6).
 
 ### 1.9 Tool-shape checks
 
-Types that need a tool shape report `param.<type>.tool_shape`. Shapes come from the tool
+Types that need a tool shape report `param.<type>.tool_shape`. The two that calculate
+with the cone of the tool, `engrave` and `chamfer_2d`, refuse one with a corner radius:
+`param.<type>.tip_shape` (D19 §4.5). Shapes come from the tool
 `shape` key [S 02 §2.4]: `flat`, `ball`, `bull`, `v`, `taper`, `drill` (§9, decision 3). "V tool" below means `v` or
 `taper` with half-angle α > 0 (D07 §1).
 
@@ -465,7 +467,6 @@ only.
 | Code | Sev | Rule |
 |---|---|---|
 | `param.engrave.tool_shape` | E | tool is not a V tool (D09 §7) |
-| `param.engrave.tip_shape` | E | the tool has a corner radius: the depths are for a sharp or a flat tip |
 | `param.engrave.max_depth.cone` | E | `max_depth` > cone height (the shank side would cut the walls) |
 | `param.engrave.max_depth.flute` | W | `max_depth` > flute length |
 | `param.engrave.max_depth.sheet` | E | `max_depth` goes further below the sheet than `cut_through`; also `line_depth` and `line_width` |

@@ -289,7 +289,7 @@ pub fn carving_too_deep(s: &ResolvedSetup, t: &Toolpath, tool: &Tool) -> Vec<Dia
         "stock_bottom" => under,
         _ => return Vec::new(),
     } + h.offset.map_or(0.0, |o| o.v);
-    let below = |d: f64| (top - d < floor - SLACK).then(|| under - top + d);
+    let below = |d: f64| (top - d < floor - SLACK).then_some(under - top + d);
     let allowed = s.cut_through.v;
     let mut out = Vec::new();
     let deep = e.max_depth.filter(|_| t.params.is_set("passes.max_depth"));
