@@ -1462,6 +1462,9 @@ fn main() {
         (s.run)(&mut rig);
         // No pointer in the picture.
         rig.h.input_mut().events.push(egui::Event::PointerGone);
+        // The cursor of a text field stays on: how far its blinking is depends on
+        // how long the jobs before it took.
+        (rig.h.ctx).all_styles_mut(|s| s.visuals.text_cursor.blink = false);
         rig.h.run_steps(2);
         let img = rig.h.render().expect("render the window");
         let path = out.join(format!("{}.png", s.name));
