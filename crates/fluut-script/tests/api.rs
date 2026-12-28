@@ -915,3 +915,24 @@ try { n.calculate(); } catch (e) { print(e) }
     let end = ["true", "1 5", "inlay `i2` is no longer in the project"];
     assert_eq!(rest[1..], end, "{text}");
 }
+
+/// A new project knows the machines of the user folder, as an opened one
+/// does.
+#[test]
+fn a_new_project_can_be_on_a_machine_of_the_user_folder() {
+    let user = tmp("new_project_user");
+    std::fs::create_dir_all(user.join("machines")).unwrap();
+    std::fs::write(
+        user.join("machines/shop.machine.toml"),
+        "format = \"fluut.machine/1\"\nid = \"user/shop\"\nversion = \"1.0\"\n\
+         extends = \"fluut/generic-3axis-router@1\"\n",
+    )
+    .unwrap();
+    let c = Arc::new(Console::new());
+    let mut o = opts(Default::default(), Default::default());
+    o.open.user_dir = Some(user);
+    let src = "print(fluut.new_project(\"mm\", \"user/shop@1\").machine);";
+    let o = run(src, None, o, c.clone());
+    ok(&o, &c);
+    assert_eq!(c.lines()[0].1, "user/shop@1");
+}
