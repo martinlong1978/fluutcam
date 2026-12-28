@@ -455,3 +455,22 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   2. Play back the end mill alone, then the V tool.
 - **Expected:** Step 1: the tops of the letters are not cut and their edges are sharp. The ground is one level: you see no step between the part that the end mill cut and the part that the V tool cut, only fine ridges of about 0.1 mm, a little higher in the corners. No gouge and no hit is listed. Step 2: the end mill leaves a strip beside every wall, and the V tool takes it away.
 - [ ] Pass
+
+### UAT-SIM-50 The halves of an inlay together
+
+- **Preconditions:** The folder `inlay` of the reference projects, copied to a work folder.
+- **Steps:**
+  1. Run `fluut sim inlay.fluut`.
+  2. Run `fluut sim inlay.fluut --error 0.05`.
+- **Expected:** Both exit with 0 and have a line `i1 "Star": the halves fit`. The glue gap is at most 0.50 mm, and the gap between the sheets at most 1.00 mm. Step 2: it says that the simulation is exact to 0.10 mm. The widest gap in a wall is smaller than in step 1.
+- [ ] Pass
+
+### UAT-SIM-51 An inlay cut from real material
+
+- **Preconditions:** The programs of UAT-CLI-38 for your machine, a 60 degree V tool and a 6 mm end mill that match the tool library, and two sheets of 9 mm in different colours.
+- **Steps:**
+  1. Cut both sheets, with the work zero on the top of each.
+  2. Cut the plug out of its sheet inside the cleared border. Turn it over and put it into the pocket without glue. Measure between the two sheets with a feeler gauge.
+  3. Glue it, and saw off what stands out.
+- **Expected:** Step 2: the plug goes in by hand and does not wobble. The gap between the sheets is 1 mm, more or less by the error of your work zeros. Step 3: no gap is seen round the star, and its points and inside corners are sharp.
+- [ ] Pass

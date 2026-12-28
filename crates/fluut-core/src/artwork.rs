@@ -66,6 +66,8 @@ pub struct Lying {
     /// The box round what the drawing shows, or round everything when it
     /// shows nothing. `None` without a curve.
     pub bounds: Option<Box2>,
+    /// From the drawing to the sheet.
+    pub place: Affine,
     /// X and Y have different factors, and it has arcs: they are parts of
     /// ellipses now.
     pub bent_arcs: bool,
@@ -349,6 +351,7 @@ fn lay(a: &Artwork, p: &Placed, bodies: Vec<SetupBody>, sheet: [f64; 2]) -> Lyin
         bodies: Vec::new(),
         bounds: (!round.is_empty())
             .then(|| [b[0] + by.x(), b[1] + by.y(), b[2] + by.x(), b[3] + by.y()]),
+        place,
         bent_arcs,
         curves: Vec::new(),
         whole: String::new(),

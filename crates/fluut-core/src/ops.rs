@@ -11,15 +11,15 @@ use crate::session::{Session, builtin_library};
 use crate::store::{LoadedSource, ModelStore};
 use fluut_cam::geometry::{BodyGeom, SetupGeometry};
 use fluut_model::defs::DefRef;
-use fluut_model::edit::Edit;
+use fluut_model::edit::{Edit, InlayEdit};
 use fluut_model::hash::sha256_hex;
 use fluut_model::journal::{file_hash, journal_path};
 use fluut_model::library::{DefKind, LayerKind, check_tool_ref, resolve_tool_ref, tool_ref_for};
 use fluut_model::params::{Num, ToolpathTypeId};
 use fluut_model::persist;
 use fluut_model::project::{
-    AxisX, BodyEntry, ClearanceSpec, DisplayUnit, GeometrySource, Link, Project, Setup, SetupKind,
-    SourceKind, StockSpec, Toolpath, ZeroSpec,
+    AxisX, BodyEntry, ClearanceSpec, DisplayUnit, GeometrySource, Half, Inlay, Link, Project,
+    Setup, SetupKind, SourceKind, StockSpec, Toolpath, ZeroSpec,
 };
 use fluut_model::setup::{default_zero, resolve_setup};
 use fluut_model::{Diagnostic, PValue, Sel, Severity};
@@ -756,6 +756,53 @@ impl Session {
         self.apply(Edit::add_toolpath(setup, None, &t))
             .map_err(|e| Diagnostic::error("toolpath.add", e.to_string()))?;
         Ok(id)
+    }
+}
+
+impl Session {
+    /// Adds the inlay `new` with a free id, each half at the end of its Sheet
+    /// (D19 §3.9): one undo step. Its own id is not used, and without a V
+    /// tool it gets the usual one. A Setup that is no Sheet, artwork that is
+    /// not in the project and numbers that cannot be are errors, and change
+    /// nothing. The depth of the pocket may be given later. Returns the id.
+    pub fn add_inlay(&mut self, new: Inlay) -> Result<String, Diagnostic> {
+        let id = next_id(&self.taken_ids(), "i");
+        let mut i = Inlay { id, ..new };
+        if self.project.artwork(&i.artwork).is_none() {
+            return Err(Diagnostic::error(
+                "inlay.artwork.missing",
+                format!("artwork `{}` is not in the project", i.artwork),
+            ));
+        }
+        for half in Half::ALL {
+            let Some(s) = &i.half(half).setup else {
+                continue;
+            };
+            if self.project.setup(s).is_none() {
+                return Err(Diagnostic::error(
+                    "setup.missing",
+                    format!("Setup `{s}` is not in the project"),
+                ));
+            }
+            if !self.is_sheet(s) {
+                return Err(Diagnostic::error(
+                    "inlay.setup.kind",
+                    format!("Setup `{s}` is no Sheet: an inlay is cut from sheets"),
+                ));
+            }
+        }
+        let wrong = crate::inlay::numbers(&i).into_iter();
+        let mut wrong = wrong.filter(|d| d.code != "inlay.pocket_depth.missing");
+        if let Some(d) = wrong.next() {
+            return Err(d);
+        }
+        let tool = default_tool(ToolpathTypeId::Engrave);
+        if i.tool.is_empty() && self.tools.get(tool).is_some() {
+            i.tool = tool.to_owned();
+        }
+        self.apply(Edit::Inlay(InlayEdit::add(None, &i)))
+            .map_err(|e| Diagnostic::error("inlay.add", e.to_string()))?;
+        Ok(i.id)
     }
 }
 

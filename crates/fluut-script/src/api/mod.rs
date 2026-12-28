@@ -9,6 +9,7 @@
 //! the current document on every access (D12 §3.1).
 
 mod artwork;
+mod inlay;
 mod library;
 mod model;
 mod project;
@@ -513,6 +514,7 @@ pub fn register(e: &mut Engine, rt: &Rt) {
     toolpath::register(e);
     model::register(e);
     artwork::register(e);
+    inlay::register(e);
     library::register(e);
 }
 

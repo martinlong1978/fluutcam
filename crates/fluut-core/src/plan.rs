@@ -12,14 +12,16 @@
 //! The parts are never in the project: they are not saved, and an edit names
 //! the toolpath in the project. [`plan_id`] gives it for the id of a part.
 //!
-//! [`parts`] is the only place that knows how a type is divided.
+//! [`parts`] is the only place that knows how a type is divided. The halves
+//! of an inlay are divided in [`crate::inlay`], and take their turn among the
+//! toolpaths of their Sheets.
 
 use fluut_cam::StrategyInput;
-use fluut_cam::strategy::{FlatOf, Reach, flat_depth, pocket_left};
+use fluut_cam::strategy::{FlatOf, InlayCut, Reach, flat_depth, pocket_left};
 use fluut_model::hash::toolpath_r_text;
 use fluut_model::params::{Group, HeightSpec, Num, PValue, ParamMap, Params, ToolpathTypeId};
 use fluut_model::project::{
-    FLAT_TOOLS, PART, Project, TOOL_LIST, Toolpath, plan_id, tool_list_field,
+    FLAT_TOOLS, PART, Project, Row, TOOL_LIST, Toolpath, rows, tool_list_field,
 };
 use fluut_model::resolve::{Lines, resolve};
 use fluut_model::tools::{Tool, ToolStore};
@@ -30,9 +32,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// What a part of a plan is, beside the toolpath made for it.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Part {
-    /// The toolpath of the project.
+    /// The toolpath of the project, or the inlay.
     pub plan: String,
     /// Its place in the plan, from 1.
     pub number: usize,
@@ -44,8 +46,13 @@ pub struct Part {
     /// Of a tool that clears the flat areas of a V-carving: the part of the
     /// V tool, whose floor it is.
     pub flat_of: Option<Toolpath>,
+    /// What it cuts of an inlay.
+    pub inlay: Option<InlayCut>,
     /// What is not as usual about the plan here.
     pub notes: Vec<Diagnostic>,
+    /// Why it cannot be calculated: it stands for a half of an inlay that
+    /// could not be divided.
+    pub errors: Vec<Diagnostic>,
 }
 
 impl Part {
@@ -61,6 +68,12 @@ impl Part {
         if let Some(v) = &self.flat_of {
             let v = toolpath_r_text(v, tools.get(v.tool_ref()), material);
             s.push_str(&format!("\nflat areas of:\n{v}"));
+        }
+        if let Some(i) = &self.inlay {
+            s.push_str(&format!("\ninlay = {i:?}"));
+        }
+        for e in &self.errors {
+            s.push_str(&format!("\nerror {}: {}", e.code, e.message));
         }
         s
     }
@@ -111,15 +124,23 @@ impl<'a> Divided<'a> {
             parts: BTreeMap::new(),
         };
         for (i, s) in p.setups.iter().enumerate() {
-            if s.toolpaths.iter().all(|t| t.tool_list().is_none()) {
+            let rows = rows(p, &s.id);
+            let whole = |r: &Row| matches!(r, Row::Toolpath(t) if t.tool_list().is_none());
+            if rows.iter().all(whole) {
                 continue;
             }
             let mut toolpaths = Vec::new();
-            for t in &s.toolpaths {
-                let made = parts(t, tools);
-                if made.is_empty() {
-                    toolpaths.push(t.clone());
-                }
+            for r in rows {
+                let made = match r {
+                    Row::Toolpath(t) => {
+                        let made = parts(t, tools);
+                        if made.is_empty() {
+                            toolpaths.push(t.clone());
+                        }
+                        made
+                    }
+                    Row::Half(i, half) => crate::inlay::parts(p, tools, i, half),
+                };
                 for (tp, part) in made {
                     out.parts.insert(tp.id.clone(), part);
                     toolpaths.push(tp);
@@ -127,6 +148,15 @@ impl<'a> Divided<'a> {
             }
             let s = &mut out.project.to_mut().setups[i];
             Arc::make_mut(s).toolpaths = toolpaths;
+        }
+        for i in &p.inlays {
+            let plug = i.plug.setup.as_ref().and_then(|s| p.setup_index(s));
+            let (Some(k), Some((art, placed))) = (plug, crate::inlay::plug_on_sheet(p, i)) else {
+                continue;
+            };
+            let q = out.project.to_mut();
+            q.artwork.push(art);
+            Arc::make_mut(&mut q.setups[k]).artwork.push(placed);
         }
         out
     }
@@ -149,11 +179,21 @@ impl<'a> Divided<'a> {
     }
 
     /// The toolpaths that `id` of the project is calculated as, in their
-    /// order: itself when it is no plan. For the id of a part, that part.
+    /// order: itself when it is no plan. For the id of a part, that part. An
+    /// inlay is all toolpaths of its two halves, and `i1~plug` those of one.
     pub fn parts_of(&self, id: &str) -> Vec<&Toolpath> {
         let all = self.project.setups.iter().flat_map(|s| &s.toolpaths);
-        all.filter(|t| t.id == id || (self.parts.contains_key(&t.id) && plan_id(&t.id) == id))
-            .collect()
+        all.filter(|t| self.is_of(&t.id, id)).collect()
+    }
+
+    /// Whether the toolpath `t` of the divided project is `id`, or a part of
+    /// it.
+    pub fn is_of(&self, t: &str, id: &str) -> bool {
+        let part = || {
+            let rest = t.strip_prefix(id).and_then(|r| r.strip_prefix(PART));
+            rest.is_some() && self.parts.contains_key(t)
+        };
+        t == id || part()
     }
 
     /// The notes on the parts, as warnings of a calculation.
@@ -193,24 +233,9 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
         })
         .collect();
     let part = |(i, tp): (usize, Toolpath)| {
-        let mut notes = Vec::new();
-        if let (Some(Some(d)), Some(before)) = (sizes.get(i), i.checked_sub(1))
-            && let Some(Some(b)) = sizes.get(before)
-            && d > b
-        {
-            let d = Diagnostic::warning(
-                "param.tools.order",
-                format!(
-                    "tool {} of the list is larger than the one before it ({d} mm after {b} mm): \
-                     it finds little left to cut. Put the larger tools first",
-                    i + 1
-                ),
-            );
-            notes.push(
-                d.at(tool_list_field(t.kind()).unwrap_or(TOOL_LIST))
-                    .on(&tp.id),
-            );
-        }
+        let field = tool_list_field(t.kind()).unwrap_or(TOOL_LIST);
+        let mut notes: Vec<Diagnostic> =
+            (order_note(&sizes, i, field, &tp.id).into_iter()).collect();
         if of == 1 && v.is_some() {
             // Only the whole toolpath still has the list that is not used.
             let all = validate::validate(t, &ValidateCx::new(tools.get(t.tool_ref())));
@@ -228,10 +253,34 @@ fn parts(t: &Toolpath, tools: &ToolStore) -> Vec<(Toolpath, Part)> {
             },
             flat_of: v.clone().filter(|_| i + 1 < of),
             notes,
+            ..Part::default()
         };
         (tp, p)
     };
     made.into_iter().enumerate().map(part).collect()
+}
+
+/// The warning that tool `i` of a list, from 0, whose diameters are `sizes`,
+/// is larger than the one before it.
+pub(crate) fn order_note(
+    sizes: &[Option<f64>],
+    i: usize,
+    field: &str,
+    toolpath: &str,
+) -> Option<Diagnostic> {
+    let d = (*sizes.get(i)?)?;
+    let b = (*sizes.get(i.checked_sub(1)?)?)?;
+    (d > b).then(|| {
+        let d = Diagnostic::warning(
+            "param.tools.order",
+            format!(
+                "tool {} of the list is larger than the one before it ({d} mm after {b} mm): it \
+                 finds little left to cut. Put the larger tools first",
+                i + 1
+            ),
+        );
+        d.at(field).on(toolpath)
+    })
 }
 
 /// Whether a message with this code, which one part gives, is about the plan
@@ -258,7 +307,7 @@ fn no_wall_pass(t: &Toolpath) -> bool {
     t.params.get("passes.wall_pass") == Some(&PValue::Enum("none".into()))
 }
 
-fn tool_of(entry: &ParamMap) -> &str {
+pub(crate) fn tool_of(entry: &ParamMap) -> &str {
     match entry.get("tool") {
         Some(PValue::Enum(s)) => s,
         _ => "",
@@ -267,7 +316,12 @@ fn tool_of(entry: &ParamMap) -> &str {
 
 /// The toolpath `t` with the tool of `entry` alone, and what the entry has in
 /// place of the tool's preset, as part `number`.
-fn with_tool(t: &Toolpath, entry: &ParamMap, number: usize, tools: &ToolStore) -> Toolpath {
+pub(crate) fn with_tool(
+    t: &Toolpath,
+    entry: &ParamMap,
+    number: usize,
+    tools: &ToolStore,
+) -> Toolpath {
     let r = tool_of(entry);
     let name = tools.get(r).map_or(r, tool_name);
     let mut tp = Toolpath {
@@ -290,12 +344,12 @@ fn with_tool(t: &Toolpath, entry: &ParamMap, number: usize, tools: &ToolStore) -
     tp
 }
 
-fn tool_name(t: &Tool) -> &str {
+pub(crate) fn tool_name(t: &Tool) -> &str {
     if t.name.is_empty() { &t.id } else { &t.name }
 }
 
 /// Sets a field that the type has, to a value of its kind.
-fn set(t: &mut Toolpath, path: &str, v: Option<PValue>) {
+pub(crate) fn set(t: &mut Toolpath, path: &str, v: Option<PValue>) {
     let r = t.params.set(path, v);
     debug_assert!(r.is_ok(), "{path}: {r:?}");
 }
@@ -376,7 +430,7 @@ fn carving(t: &Toolpath, list: &[ParamMap], tools: &ToolStore) -> Vec<Toolpath> 
 /// The flat areas of the V-carving `t` as a pocket, `deep` below the surface
 /// and `foot` inside the edge, without a tool. It has all settings of `t`
 /// that are not about the V tool itself.
-fn clearing(t: &Toolpath, deep: f64, foot: f64) -> Toolpath {
+pub(crate) fn clearing(t: &Toolpath, deep: f64, foot: f64) -> Toolpath {
     let kind = ToolpathTypeId::Pocket2d;
     let mut tp = Toolpath {
         params: Params::new(kind),

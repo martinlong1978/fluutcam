@@ -1194,9 +1194,7 @@ fn selected_toolpaths(s: &Snapshot, selection: &Selection) -> Vec<String> {
         }
         Selection::Setup(id)
         | Selection::Face { setup: id, .. }
-        | Selection::Edge { setup: id, .. } => s.project.setup(id).map_or_else(Vec::new, |st| {
-            st.toolpaths.iter().map(|t| t.id.clone()).collect()
-        }),
+        | Selection::Edge { setup: id, .. } => s.ids_on(id),
     }
 }
 

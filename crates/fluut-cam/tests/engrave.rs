@@ -72,6 +72,7 @@ fn run_tool(
         post: None,
         in_process: None,
         flat_of: None,
+        inlay: None,
         rotary: None,
         monitor: None,
     };
@@ -202,6 +203,7 @@ fn wide_shapes_leave_a_flat_area() {
         post: None,
         in_process: None,
         flat_of: None,
+        inlay: None,
         rotary: None,
         monitor: None,
     };

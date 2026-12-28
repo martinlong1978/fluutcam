@@ -177,7 +177,7 @@ pub(crate) const PLACED_KEYS: [&str; 7] = [
     "anchor", "at", "turn", "scale", "mirror", "locked", "hidden",
 ];
 
-fn pair(n: &[Num; 2]) -> String {
+pub(super) fn pair(n: &[Num; 2]) -> String {
     format!("[{}, {}]", n[0].to_toml(), n[1].to_toml())
 }
 
@@ -500,7 +500,7 @@ impl Cx<'_> {
         Ok(())
     }
 
-    fn num2(&self, v: &Value, k: &str) -> R<[Num; 2]> {
+    pub(super) fn num2(&self, v: &Value, k: &str) -> R<[Num; 2]> {
         match v.as_array().map(Vec::as_slice) {
             Some([x, y]) => Ok([self.num(x, k)?, self.num(y, k)?]),
             _ => err(format!("`{}`: expected [x, y]", self.key(k))),

@@ -83,6 +83,7 @@ fn try_run(
         post: None,
         in_process: stock,
         flat_of: None,
+        inlay: None,
         rotary: Some(info(dx, axis)),
         monitor: None,
     };
@@ -512,6 +513,7 @@ fn run_monitored(
         post: None,
         in_process: None,
         flat_of: None,
+        inlay: None,
         rotary: Some(info(0.0, CONTINUOUS)),
         monitor: Some(m),
     };

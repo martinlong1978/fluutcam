@@ -576,6 +576,10 @@ stock is the sheet.
   `cam.sheet.beyond_edge`.
 - **Out of date.** A result depends on the curves that its toolpath picks, where they lie, and not
   on the other artwork of the Sheet. Lock, hide, a new name and the drawing order change no result.
+- **Inlays** (#147). An inlay is one object of the project with two halves, each on a Sheet. Both
+  halves are calculated from the same artwork, V tool and numbers. A change of any of them MUST put
+  both out of date, and an error MUST stop both. A half on no Sheet has the warning
+  `inlay.half.missing`.
 
 ## 3.10 Toolpath types and parameters
 

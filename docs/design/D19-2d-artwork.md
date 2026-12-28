@@ -491,7 +491,23 @@ The plug must be driven by S at depth u₀. It must not be driven by the smaller
 1. Both halves use S with its *inside* corners rounded by Rt. The outside of the plug cannot be cut sharper there.
 2. **Ridge pass.** The plug would have sharp edges and thin ridges where the pocket is not as deep. The same V tool follows the middle line of S inside the plug, with its tip at pocket depth (ρ − Rt)/t, and at 0 where ρ < Rt. This cuts off what does not fit.
 
-Without the ridge pass the plug stands too high by up to Rt/t, and in a corner of angle θ it is too long by up to Rt·(1/sin(θ/2) − 1). With a sharp inside corner of 90° it stands too high by 0.29·Rt/t. With both corrections the plug fits at every depth, and gaps of up to 2·Rt/t deep are left in those places only. The same grid check gave: strip 3 mm wide, 60° tool, Rt 0.25: 0.43 mm too high without, 0 within the grid with the ridge pass; an L shape with Rt 0.5: 0.25 mm too high if the inside corner stays sharp. #147 must repeat this with exact regions.
+Without the ridge pass the plug stands too high by up to Rt/t, and in a corner of angle θ it is too long by up to Rt·(1/sin(θ/2) − 1). With a sharp inside corner of 90° in the pocket it stands too high by (√2 − 1)·Rt/t = 0.41·Rt/t. With both corrections the plug fits at every depth, and gaps of up to 2·Rt/t deep are left in those places only.
+
+**Why it fits, for every shape** (checked for #147). Let S′ be S with its inside corners rounded by Rt.
+
+- *Pocket.* At h the tool cuts what a disc of radius Rt reaches in S′ made smaller by h·t. With a pointed tool that is S′ made smaller by h·t.
+- *Plug before the ridge pass.* The V tool round S′, with its tip at u₀ + (σ − Rt)/t at the distance σ from S′, leaves S′ made smaller by h·t. So a pointed tool gives the same region in both halves, and a flat tip leaves too much where no disc of radius Rt fits into it.
+- *Ridge pass.* A point p of the middle line with the clearance ρ holds a disc of radius ρ − h·t at h, and that is too much when ρ < Rt + h·t. The cone of the ridge pass has the radius 2·Rt + h·t − ρ there, or Rt + h·t where ρ < Rt. Both are at least ρ − h·t. So all that is too much goes. The pass has to follow the middle line right to the end of each corner.
+- *The gap.* What the ridge pass cuts at h has a clearance below 2·Rt + h·t, so the pocket is less than 2·Rt/t deeper there than the plug.
+
+**Checked with exact regions** (`fluut-cam/src/strategy/inlay/tests.rs`), in place of the grid of an earlier draft of this section:
+
+| Shape | Result |
+|---|---|
+| Strip 3 mm wide, 60° tool, Rt 0.25 | 0.433 mm too high without the ridge pass, 0 with it. Gaps at its corners of up to 0.61 mm; the limit 2·Rt/t is 0.87 mm |
+| L shape, 60° tool, Rt 0.5, inside corner sharp in the pocket | 0.357 mm too high (0.41·Rt/t). Only if the tip also climbs into the corner as far as the cone has room is it 0.252 mm (0.29·Rt/t), the number of the draft. 0 when the corner is round in both |
+| Wedge of 19°, pointed 60° tool, Dp 4, g 0.5 | gaps of up to 2.92 mm when driven by the outline of the face, which is u₀·(1 − sin(θ/2)). 0 when driven by S |
+| 400 random shapes and letters, half angles of 10° to 60°, Rt 0 to 0.6, Dp 0.8 to 5 | the plug at most 0.000100 mm outside the hole (the arcs in the test stand for polygons that are up to 0.0003 mm off), 0.000000 mm of the hole not filled with a pointed tool, and the deepest gap 0.999 of 2·Rt/t |
 
 **Limits, checked before calculation:**
 
@@ -510,7 +526,46 @@ Example: pointed 60° tool, Dp 5, g 0.5, s 1. H is 5.5. Strips narrower than 5.8
 
 **Clearing.** The tools of `clear_tools` clear the pocket floor as in 4.5. Around the plug, their centres stay s·t + r or more away from S. The outer limit is the border.
 
-**Kept in step.** Both halves are divided from one object. The hash of each part holds the whole inlay, S, and the V tool. A change of any of them makes both halves out of date. If the V tool in the library changes, the same happens. The plug is mirrored by the inlay.
+**Kept in step.** Both halves are divided from one object. The hash of each part holds everything of the inlay that changes a path, S, and the V tool. A change of any of them makes both halves out of date. If the V tool in the library changes, the same happens. The plug is mirrored by the inlay.
+
+#### As built (#147), the engine
+
+Everything but the window (5.2, Show fit in 7.1).
+
+- **Where.** `fluut-model` `project/inlay.rs` (the object, its halves, the order of rows) and `edit/inlay.rs`. `fluut-core` `inlay.rs` (the parts, the numbers, the errors), called by `plan.rs`; `session/inlays.rs` (halves that cut into each other, halves on no Sheet); `session/inlay_fit.rs` (Show fit); `session/program.rs` (the stop between the sheets). `fluut-cam` `strategy/inlay.rs` (the shapes) and `strategy/engrave.rs` (the passes).
+- **Parts.** Each half is a `pocket_2d` for each clearing tool, then an `engrave` with the V tool; the plug has a second `engrave` for the ridge pass when the tip is flat. Their ids are `i1~pocket~1`, `i1~plug~2`. They are in the divided project only, at the place of their half, and everything that works with toolpaths works with them.
+- **The plug's artwork** is `i1~plug` in the divided project: the artwork of the inlay in the size that it has in the pocket, mirrored, at the place of the plug. A new place of one half leaves the other one up to date.
+- **Order.** A half names the row that it comes `after`. Without it the half is the first row. When that row is removed or moved to another Sheet, the half stays where it was.
+- **Errors stop both halves**, also when only one could not be cut, because the correction changes the other one too. The half is then one toolpath with the errors on it, so no program is made without it. A half on no Sheet has the warning `inlay.half.missing`, on the other half; when both are on none, on the first toolpath of the project.
+- **Ridges on the floor.** This was missing above. The V tool leaves ridges on a floor, up to (stepover − Rt) / tan α high where passes turn a corner (4.5). On the floor of the pocket they stand in the glue gap, and round the plug in the surface gap. So the stepover of the V tool is at most Rt + min(g, s)·tan α. FluutCAM takes a smaller one by itself. One that is typed too large is the error `inlay.stepover.ridges`. With a pointed tool and a gap near 0 no stepover is small enough: `inlay.gap.small`. Found by the measure below: 0.029 mm of overlap with a gap of 0.05 mm.
+- **Floor round the plug.** It is flat up to the border. The V tool does not go along the border after end mills: the wall there is cut off with the rest of the sheet.
+- **Halves on one Sheet.** What is cut at the surface is compared, with the slope of the plug's outer wall. Two plugs may share a floor. Otherwise `inlay.overlap`, an error on both, with the place. This is looked at in every calculation and is not kept with a result: another half may have moved.
+- **Two Sheets in one program.** The Sheets of the two halves are two pieces of material, so the check for any two Sheets applies (`setup.sheet.change`, #232): a Manual NC stop between them, or a program for each Setup.
+- **Numbers.** `pocket_depth` has no default. `glue_gap` 0.5, `surface_gap` 1, `border` 10. The border is one distance of the shapes: borders of letters that are close to each other run together. The largest clearing tool needs a border of more than its diameter + s·tan α.
+- **Limits** are strict: a depth that is equal to the thickness of the sheet is an error. The flutes are an error here, not a warning as for `engrave`: the plug is cut deeper than the pocket, which is easy to miss.
+- **Clearing tools** must be flat or bull nosed.
+- **A V tool with a corner radius** is refused with `param.engrave.tip_shape`.
+- **Show fit.** `Session::inlay_fit` reads the simulated stock of both halves and gives the gap at each place of a grid (`InlayFit::gaps`), what touches and what overlaps there (`contact`), and the numbers. It compares up to 1.5 cells short of the border, because the upright wall of an end mill is not known between two rays. `error` is how far the simulation can be wrong; `fits()` is false only beyond that. `fluut sim` prints it and exits with 1 on an overlap. Scripts have no simulation, so they have no fit.
+- **In the window** until it has a row: a toolpath of an inlay is drawn, on the timeline and in the messages (`Snapshot::runs`); a click selects its Sheet.
+
+**Measured** on the posted G-code of both halves (`fluut-core/tests/inlay.rs`), by a measure that shares no code with the calculation: it places the drawing itself, reads the program, and looks how deep the tools go at a point of the pocket and at the same point of the plug turned over. Random shapes and letters, six V tools (half angles of 10° to 45°, pointed and flat), with and without end mills, the plug on another Sheet or on the same one, both turned, moved and scaled. A run with 150 inlays and 455,000 points (`INLAY_CASES=150`), with a tolerance of 0.01 mm:
+
+| | |
+|---|---|
+| The plug in the wall of the pocket | at most 0.0087 mm |
+| One floor in the other | at most 0.0027 mm |
+| Gap between the walls, pointed tool | at most 0.0046 mm deep |
+| Gap beyond the typed ones, flat tip | at most 0.90 of 2·Rt/t |
+| Glue gap | the typed one, or up to 0.142 mm less on the ridges of the V tool |
+| Gap between the sheets | the typed one, or up to 0.146 mm less on the ridges |
+
+One of the 150 (`INLAY_FIRST=112 INLAY_CASES=7`) was not calculated: a union of regions failed when the second end mill cleared round the plug, `cam.region.boolean_failed`. It is an error on the toolpath, and nothing is posted.
+
+The measure also found a mistake in `engrave` from before the inlays: an arm of a larger shape that is exactly as wide as the V at full depth was not cut at all when rounding made it a hair wider. It was taken as a flat area without a floor. It is carved now, for every V-carving.
+
+Three mistakes made on purpose (the wall of the plug 0.05 mm too deep, the ridge pass 0.1 mm too shallow, corners that are not rounded) each make this test fail.
+
+Simulated at 0.2 mm, the star of the reference project has a glue gap of 0.41 to 0.50 mm for 0.5, 0.95 to 1.00 mm between the sheets for 1, and at most 0.11 mm across a wall; at 0.1 mm the widest gap across a wall is 0.04 mm.
 
 ### 4.7 Straight inlay
 
@@ -734,9 +789,21 @@ New members: `project.artwork`, `project.add_artwork(map)`, `project.import_artw
 | `inlay.tool.cone` | E | {name} needs {d} of cone. The tool has {h}. |
 | `inlay.sheet.thin` | E | The {half} needs {d}. The sheet is {t}. |
 | `inlay.border.small` | E | The border is {b}. The clearing tool needs {d}. |
+| `inlay.artwork.missing`, `inlay.artwork.unplaced` | E | The artwork is not in the project, or not on the Sheet of the pocket. |
+| `inlay.setup.kind` | E | The Setup of a half is not a Sheet. |
+| `inlay.pocket_depth.missing`, `inlay.pocket_depth.range` | E | Give the depth of the pocket. |
+| `inlay.glue_gap.range`, `inlay.surface_gap.range`, `inlay.border.range`, `inlay.plug.place` | E | The number is not possible. |
+| `inlay.gap.small`, `inlay.stepover.ridges` | E | The ridges of the V tool are higher than the gap over them. |
+| `inlay.tool.missing`, `inlay.tool.shape`, `inlay.tool.flute` | E | {name} needs a V tool with its angle, and with flutes that are long enough. |
+| `inlay.clear_tools.missing`, `inlay.clear_tools.shape` | E | The clearing tool is in no library, or has no flat end. |
+| `inlay.overlap` | E | The {half} of {name} cuts into the {half} of {other}. |
+| `inlay.detail.none` | E | Nothing is wider than the tip. |
 | `inlay.detail.lost` | W | {n} places are too narrow for the tool. They are not cut. |
-| `inlay.detail.shallow` | N | {n} places do not reach the full depth. |
+| `inlay.detail.joined` | W | {n} pairs of edges are closer together than the tip is wide. |
+| `inlay.detail.shallow` | W | {n} of {all} shapes do not reach the full depth. |
+| `inlay.detail.sharp` | W | {n} of {all} shapes have no flat face on the plug. |
 | `inlay.straight.reach` | E | A corner of {name} cannot be cut by both tools. |
+| `inlay.missing` | E | The inlay is not in the project. |
 | `inlay.fit.stale` | E | Simulate both halves first. |
 | `sim.part.none` | N | There is no model to compare with. Cuts that are too deep in the drawing are not found. |
 

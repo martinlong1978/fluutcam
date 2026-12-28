@@ -175,6 +175,21 @@ sheet.place(hole, #{ at: [-80, 0] });
 
 An artwork has `id`, `name`, `kind`, `source`, `layers` and `remove()`. A shape has no `source`. `curves()` gives a map for each curve: `id`, `layer`, `group`, `name`, `color`, `hidden`, `fill`, `stroke` (the width of its line), `kind` (`"line"`, `"circle"`, `"arc"`, `"ellipse"` or `"curve"`), `radius`, `bounds` and `pick`. Use `pick` for a toolpath: `t.geometry.drive_curves = a.curves().filter(|c| c.layer == "Holes").map(|c| c.pick)`.
 
+### Inlays
+
+An [inlay](Make-an-Inlay) is a pocket and the plug that fits in it.
+
+| Member | What it does |
+|---|---|
+| `project.add_inlay(map)` | Makes an inlay from `artwork`, `tool` and `pocket_depth`, and gives it an id |
+| `project.inlays`, `project.inlay(name)` | All inlays, or one by its name or id |
+
+The keys are those of the [project file](Make-an-Inlay#the-numbers): `name`, `artwork`, `tool`, `pocket_depth`, `glue_gap`, `surface_gap`, `border`, `clear_tools`, and for the V tool `rpm`, `feed`, `step_down` and `stepover`. What you leave out gets its usual value. Lengths take units: `glue_gap: "0.02in"`.
+
+`pocket` and `plug` say where the halves are: a Setup, or a map with `setup`, `after` (the id of the toolpath that comes before the half) and `enabled`. `plug` also has its place on the sheet: `anchor`, `at` and `turn`. When you set `pocket` or `plug` later, only the keys of the map change.
+
+All keys are properties that can be read and set. An inlay also has `id`, `calculate()` (both halves), `state`, `diagnostics` and `remove()`. The page [Make an inlay](Make-an-Inlay#with-a-script) has a whole script. A script cannot simulate, so use `fluut sim` to see how the halves fit.
+
 ### Toolpath
 
 `id` and `type` are read only. `name`, `tool` (as `"library#tool"`) and `enabled` can be set. `setup` is the Setup it is in.

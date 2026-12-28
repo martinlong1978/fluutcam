@@ -14,6 +14,7 @@ pub mod entities;
 pub mod fixture;
 pub mod frame;
 pub mod graph;
+pub mod inlay;
 mod linked;
 pub mod lock;
 pub mod names;
@@ -39,8 +40,8 @@ pub use graph::{Graph, NodeId};
 pub use linked::BrokenPick;
 pub use plan::Divided;
 pub use session::{
-    JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session, SetupCheck, SimState,
-    Targets, builtin_library, leftover_files, machine_risks, post_files,
+    Contact, InlayFit, JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session,
+    SetupCheck, SimState, Targets, builtin_library, leftover_files, machine_risks, post_files,
 };
 pub use sim::{SimNote, SimResult, SimSettings};
 pub use store::{LinkInfo, LoadedSource, ModelStore};

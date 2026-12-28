@@ -906,3 +906,119 @@ text = "A border raises closed shapes, and only open lines are picked. Pick the 
 [[advice]]
 match = "cam.engrave.border.heights"
 text = "The surface between the shapes and the border needs one height. Use `stock_top` for the start depth, or make a toolpath for each height."
+
+[[advice]]
+match = "inlay.add"
+text = "The inlay could not be added. The message says why."
+
+[[advice]]
+match = "inlay.missing"
+text = "Name an inlay of the project by its id, such as `i1`."
+
+[[advice]]
+match = "inlay.artwork.missing"
+text = "The artwork that the inlay is made from was taken out of the project. Bring it back with Undo, or give the inlay other artwork."
+
+[[advice]]
+match = "inlay.artwork.unplaced"
+text = "The pocket is cut where its artwork lies on the Sheet. Place the artwork on the Sheet of the pocket. The plug has a place of its own and needs no artwork on its Sheet."
+
+[[advice]]
+match = "inlay.setup.kind"
+text = "Both halves are cut from flat sheets. Put the half on a Setup of the kind `sheet`."
+
+[[advice]]
+match = "inlay.half.missing"
+text = "One half of the inlay is on no Sheet, so no program cuts it. Give its `setup`, or leave it if you only want the other half."
+
+[[advice]]
+match = "inlay.pocket_depth.missing"
+text = "There is no usual depth, because a guess would be cut. 4 to 6 mm is common in sheets of 9 mm and more."
+
+[[advice]]
+match = "inlay.pocket_depth.range"
+text = "Give the depth of the pocket in the sheet, above 0."
+
+[[advice]]
+match = "inlay.glue_gap.range"
+text = "The glue gap is the space between the floor of the pocket and the face of the plug. It must be 0 or more, and less than the depth of the pocket."
+
+[[advice]]
+match = "inlay.surface_gap.range"
+text = "The surface gap is the space that stays between the two sheets when they are glued together. It must be 0 or more."
+
+[[advice]]
+match = "inlay.gap.small"
+text = "The V tool clears the floors in passes and leaves small ridges between them. The gap must have room for them. An end mill in `clear_tools` does not change this: the V tool still cuts where the end mill cannot reach."
+
+[[advice]]
+match = "inlay.stepover.ridges"
+text = "Leave `stepover` out: FluutCAM then takes one that leaves ridges lower than both gaps. Or give a smaller one, or larger gaps."
+
+[[advice]]
+match = "inlay.border.range"
+text = "The border is how far the sheet is cleared round the plug. It must be above 0."
+
+[[advice]]
+match = "inlay.border.small"
+text = "The tools that clear the sheet round the plug must fit between the plug and the border. Give a larger border, or a smaller tool in `clear_tools`."
+
+[[advice]]
+match = "inlay.plug.place"
+text = "Type numbers for the place and the turn of the plug."
+
+[[advice]]
+match = "inlay.sheet.thin"
+text = "The pocket must not go through its sheet, and the plug must stay on its sheet until you cut it off. Give a smaller depth, or a thicker sheet. The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep."
+
+[[advice]]
+match = "inlay.tool.missing"
+text = "Choose the V tool of the inlay. One V tool cuts both halves, so that their walls have the same angle."
+
+[[advice]]
+match = "inlay.tool.shape"
+text = "The walls of an inlay need a tool of the shape `v` with its angle. Choose another tool, or give its angle in the tool library."
+
+[[advice]]
+match = "inlay.tool.cone"
+text = "The V tool must reach the floor of both halves with its cone. Above the cone it is a cylinder, which would cut into the walls. The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep, which can be more than the pocket."
+
+[[advice]]
+match = "inlay.tool.flute"
+text = "The cutting edges of the V tool are shorter than the cut is deep. Take a smaller depth or another tool, or correct the flute length in the tool library."
+
+[[advice]]
+match = "inlay.clear_tools.missing"
+text = "Load the tool library that has the tool, or take the tool out of `clear_tools`."
+
+[[advice]]
+match = "inlay.clear_tools.shape"
+text = "`clear_tools` takes flat and bull nose end mills. Without one the V tool clears the floors itself, which takes longer."
+
+[[advice]]
+match = "inlay.overlap"
+text = "Move the plug, or the artwork of the pocket, so that the two do not touch. A plug needs its border and the width of its wall round it, and nothing else may be cut there. Two plugs may share the floor between them."
+
+[[advice]]
+match = "inlay.detail.none"
+text = "The flat tip of the V tool is wider than everything in the artwork. Take a V tool with a smaller tip, or make the artwork larger."
+
+[[advice]]
+match = "inlay.detail.lost"
+text = "These places are no wider than the flat tip of the V tool. They are in neither half, so the halves still fit. For the full detail take a V tool with a smaller tip, or make the artwork larger."
+
+[[advice]]
+match = "inlay.detail.joined"
+text = "The tool does not go between two edges that are this close. The material between them is cut away in the pocket and stays on the plug, so the halves still fit, but the line between the shapes is gone. Take a V tool with a smaller tip, or move the shapes apart."
+
+[[advice]]
+match = "inlay.detail.shallow"
+text = "Nothing to do if you accept it. The two walls meet above the depth of the pocket, so there is no floor and less glue. The halves still fit. A smaller depth or a V tool with a smaller angle gives these shapes a floor."
+
+[[advice]]
+match = "inlay.detail.sharp"
+text = "Nothing to do if you accept it. The plug ends in an edge there and has no flat face, so only the walls hold the glue. The halves still fit."
+
+[[advice]]
+match = "inlay.fit.stale"
+text = "The halves are compared as the simulation left them. Calculate and simulate the Sheets of both halves, and ask again."

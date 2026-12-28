@@ -69,6 +69,7 @@ mod user;
 use fluut_core::settings::{Settings, settings_path};
 use fluut_core::update::{self, Channel, Outcome, UpdateError};
 use fluut_core::{JobReport, JobState, PostOptions, Session, Targets, leftover_files, post_files};
+use fluut_model::project::{Half, Inlay};
 use fluut_model::{DefStore, Diagnostic, Severity};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -564,11 +565,31 @@ fn sim(a: &Args) -> ExitCode {
             Err(d) => failed |= print_named(&s, &d),
         }
     }
+    // The halves of each inlay put together, as "Show fit" does.
+    let inlays: Vec<Inlay> = s.project.inlays.clone();
+    for i in inlays {
+        if failed || Half::ALL.iter().any(|h| !on_sheet(&i, *h)) {
+            continue;
+        }
+        match s.inlay_fit(&i.id, &settings) {
+            Ok(f) => {
+                outln!("{} \"{}\": {}", i.id, i.title(), f.text());
+                failed |= !f.fits();
+            }
+            Err(d) => failed |= print_named(&s, &d),
+        }
+    }
     if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// Whether the `half` of `i` is cut.
+fn on_sheet(i: &Inlay, half: Half) -> bool {
+    let h = i.half(half);
+    h.setup.is_some() && h.enabled
 }
 
 fn post(a: &Args) -> ExitCode {

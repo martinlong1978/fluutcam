@@ -21,6 +21,7 @@ mod findings;
 mod fixtures;
 mod guide;
 mod help;
+mod inlay;
 mod leave_simulate;
 mod library_posts;
 mod library_tools;

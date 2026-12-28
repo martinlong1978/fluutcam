@@ -31,7 +31,7 @@ use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
-use fluut_core::session::{MACHINE_CHECKS, PROGRAM_CHECKS};
+use fluut_core::session::{INLAY_CHECKS, MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
     Divided, JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
@@ -40,7 +40,7 @@ use fluut_geom::{Aabb3, Point3};
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
-use fluut_model::project::{SetupKind, Toolpath, plan_id};
+use fluut_model::project::{SetupKind, Toolpath, half_of, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::ToolStore;
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
@@ -108,6 +108,9 @@ pub struct Snapshot {
     /// are not in the project, so no edit names them. The maps by toolpath
     /// id below have them too, and [`Snapshot::calculated_as`] gives them.
     pub parts: BTreeMap<String, Vec<Toolpath>>,
+    /// All that is calculated for a Setup, by its id, in machining order:
+    /// [`Snapshot::runs`].
+    runs: BTreeMap<String, Vec<Toolpath>>,
     pub tools: ToolStore,
     /// The machines the project can be on.
     pub machines: Vec<MachineChoice>,
@@ -407,8 +410,37 @@ impl Snapshot {
 
     /// The toolpath `id`: of the project, or a part of one.
     pub fn toolpath(&self, id: &str) -> Option<&Toolpath> {
-        let parts = || self.parts.get(plan_id(id))?.iter().find(|t| t.id == id);
+        let parts = || self.runs.values().flatten().find(|t| t.id == id);
         (self.project.toolpath(id).map(|(_, t)| t)).or_else(parts)
+    }
+
+    /// The ids of the toolpaths of `setup` in the project, and of those that
+    /// inlays have on it.
+    pub fn ids_on(&self, setup: &str) -> Vec<String> {
+        let own = self.project.setup(setup).into_iter();
+        let own = own.flat_map(|s| s.toolpaths.iter());
+        let inlays = self.runs(setup).iter();
+        own.chain(inlays.filter(|t| half_of(&t.id).is_some()))
+            .map(|t| t.id.clone())
+            .collect()
+    }
+
+    /// What is calculated for the Setup `setup`, in machining order: its
+    /// toolpaths, one with a list of tools as its parts, and the toolpaths
+    /// of the halves of inlays on it, which have no toolpath in the project
+    /// (#147).
+    pub fn runs(&self, setup: &str) -> &[Toolpath] {
+        self.runs.get(setup).map_or(&[], Vec::as_slice)
+    }
+
+    /// The Setup with the toolpath `id` of an inlay, or with a half of the
+    /// inlay `id`.
+    pub fn setup_of_inlay(&self, id: &str) -> Option<&str> {
+        self.project.inlay(plan_id(id))?;
+        let of = |t: &Toolpath| t.id == id || plan_id(&t.id) == id;
+        let mut all = self.runs.iter();
+        all.find(|(_, made)| made.iter().any(of))
+            .map(|(s, _)| s.as_str())
     }
 
     /// What the view draws of a toolpath, and whether it is out of date.
@@ -755,7 +787,9 @@ impl Worker {
                 format!("no Setup `{setup}`"),
             )]);
         };
-        let ids = s.toolpaths.iter().map(|t| t.id.clone()).collect();
+        let divided = st.session.divided();
+        let all = divided.project().setup(&s.id).unwrap_or(s);
+        let ids = all.toolpaths.iter().map(|t| t.id.clone()).collect();
         match self.calculate(cx, &CalcTargets::Toolpaths(ids), 2) {
             Outcome::Calculated { .. } => {}
             other => return other,
@@ -1313,7 +1347,10 @@ impl Worker {
             .flat_map(|s| s.toolpaths.iter())
             .filter(|t| match targets {
                 CalcTargets::All => true,
-                CalcTargets::Toolpaths(ids) => ids.iter().any(|x| x == plan_id(&t.id)),
+                // A toolpath of an inlay is named by its own id.
+                CalcTargets::Toolpaths(ids) => {
+                    ids.iter().any(|x| *x == t.id || x == plan_id(&t.id))
+                }
             })
             .map(|t| t.id.clone())
             .collect();
@@ -1832,6 +1869,12 @@ impl State {
                 parts.insert(t.id.clone(), made.into_iter().cloned().collect());
             }
         }
+        let runs: BTreeMap<String, Vec<Toolpath>> = (divided.project().setups.iter())
+            .map(|s| (s.id.clone(), s.toolpaths.clone()))
+            .collect();
+        // What is wrong with the inlays, before they are calculated too.
+        let (inlays, no_half): (Vec<Diagnostic>, Vec<Diagnostic>) =
+            (self.session.inlay_notes(&divided).into_iter()).partition(|d| d.toolpath.is_some());
         let mut status = BTreeMap::new();
         let mut diagnostics: BTreeMap<String, Vec<Diagnostic>> = BTreeMap::new();
         let mut stats: BTreeMap<String, PathStats> = BTreeMap::new();
@@ -1848,11 +1891,10 @@ impl State {
             let rs = rs.as_ref().ok();
             // Each toolpath, and each part of one with a list of tools: the
             // picks are those of the toolpath in the project.
-            let all = s.toolpaths.iter().flat_map(|whole| {
-                let made = parts.get(&whole.id);
-                made.map_or(std::slice::from_ref(whole), Vec::as_slice)
-                    .iter()
-                    .map(move |t| (whole, t))
+            // A toolpath of an inlay has none in the project.
+            let all = runs[&s.id].iter().map(|t| {
+                let whole = s.toolpaths.iter().find(|w| w.id == plan_id(&t.id));
+                (whole.unwrap_or(t), t)
             });
             for (whole, t) in all {
                 let tool = self.session.tools.get(&t.tool);
@@ -1867,8 +1909,15 @@ impl State {
                 for d in divided.part(&t.id).iter().flat_map(|p| &p.notes) {
                     push_unique(&mut diags, d.clone());
                 }
+                let of_inlay = half_of(&t.id).is_some();
+                for d in inlays.iter().filter(|d| d.toolpath.as_ref() == Some(&t.id)) {
+                    push_unique(&mut diags, d.clone());
+                }
+                let blocked = of_inlay && diags.iter().any(Diagnostic::is_error);
                 if let Some(r) = rs {
-                    for d in self.session.wrong_picks(r, whole) {
+                    // The place of a plug is in the divided project only.
+                    let picks = (!of_inlay).then(|| self.session.wrong_picks(r, whole));
+                    for d in picks.into_iter().flatten() {
                         push_unique(&mut diags, d.on(&t.id));
                     }
                     for d in self.session.carving_too_deep(r, &divided, t) {
@@ -1896,6 +1945,7 @@ impl State {
                     .iter()
                     .filter(|d| !MACHINE_CHECKS.contains(&d.code.as_str()))
                     .filter(|d| !PROGRAM_CHECKS.contains(&d.code.as_str()))
+                    .filter(|d| !INLAY_CHECKS.contains(&d.code.as_str()))
                 {
                     let mut d = d.clone();
                     if d.toolpath.is_some() {
@@ -1921,6 +1971,8 @@ impl State {
                     ToolpathStatus::Disabled
                 } else if !broken_picks.is_empty() || !unproven_picks.is_empty() {
                     ToolpathStatus::Broken
+                } else if blocked {
+                    ToolpathStatus::Error
                 } else if let Some(res) = &result {
                     stats.insert(t.id.clone(), *res.stats());
                     if diags.iter().any(|d| d.severity == Severity::Warning) {
@@ -2018,11 +2070,13 @@ impl State {
             .collect();
         let mut warnings = self.session.warnings.clone();
         warnings.extend(self.frame_errors.values().cloned());
+        warnings.extend(no_half);
         Snapshot {
             revision,
             path: self.path.clone(),
             project,
             parts,
+            runs,
             tools: self.session.tools.clone(),
             machines: self.session.machine_choices(),
             machine_defs: self

@@ -325,7 +325,7 @@ fn floor_of(input: &StrategyInput, f: FlatOf) -> Result<Shape, CamError> {
         CamError::Invalid(d) => own(d),
         e => e,
     })?;
-    let Some(w) = Walls::of(f.toolpath, f.tool) else {
+    let Some(w) = Walls::of_input(input) else {
         return Err(CamError::Unavailable("engrave needs a V tool".into()));
     };
     let mut prep = prepare(input, c.selection).map_err(|e| match e {

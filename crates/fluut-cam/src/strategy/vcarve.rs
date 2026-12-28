@@ -55,6 +55,17 @@ pub(crate) struct Walls {
 }
 
 impl Walls {
+    /// Those that `input` cuts, or whose floor it clears.
+    pub fn of_input(input: &StrategyInput) -> Option<Walls> {
+        if let Some(i) = &input.inlay {
+            return Some(i.walls());
+        }
+        match input.flat_of {
+            Some(f) => Walls::of(f.toolpath, f.tool),
+            None => Walls::of(input.toolpath, input.tool),
+        }
+    }
+
     /// Those of the V-carving `tp` with `tool`: `None` for a tool or a depth
     /// that the validation refuses.
     pub fn of(tp: &Toolpath, tool: &Tool) -> Option<Walls> {
@@ -106,6 +117,8 @@ pub(crate) struct Carving {
     pub prep: Prepared,
     /// The heights that the picked curves lie between.
     pub selection: Option<(f64, f64)>,
+    /// Of an inlay: the shapes as they are drawn.
+    pub artwork: Option<Region2>,
 }
 
 /// The closed `chains` as the edges of shapes, and the others as lines.
@@ -192,7 +205,7 @@ pub(crate) fn carving(input: &StrategyInput) -> Result<Carving, CamError> {
     if !errors.is_empty() {
         return stopped(&mut prep, errors);
     }
-    let shapes = match shapes(input, &prep.params, chains, border, 0.5 * tol) {
+    let mut shapes = match shapes(input, &prep.params, chains, border, 0.5 * tol) {
         Ok(s) => s,
         Err(d) => return stopped(&mut prep, vec![d]),
     };
@@ -201,8 +214,16 @@ pub(crate) fn carving(input: &StrategyInput) -> Result<Carving, CamError> {
         let h = heights_at(input, &prep.params, c.z).map_err(|d| fail(vec![d]))?;
         lines.push((h.top, c));
     }
+    let artwork = (input.inlay.is_some()).then(|| Region2 {
+        loops: shapes.iter().flat_map(|s| s.1.loops.clone()).collect(),
+    });
+    if let (Some(i), Some(a), Some(&(top, _))) = (&input.inlay, &artwork, shapes.first()) {
+        // A Sheet has one surface.
+        shapes = vec![(top, i.region(a))];
+    }
     Ok(Carving {
         shapes,
+        artwork,
         lines,
         tol,
         prep,

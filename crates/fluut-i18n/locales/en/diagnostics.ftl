@@ -25,3 +25,4 @@ param-trace-curve_depth-unused = curve_depth is ignored with depth_mode = "heigh
 param-parallel-stepover_and_scallop = set either stepover or scallop_height, not both
 param-parallel-scallop-radius = scallop height needs a tool with a corner radius
 param-parallel-slope-range = slope limits must lie in [0, 90]
+inlay-plug-place = the place of the plug is no number

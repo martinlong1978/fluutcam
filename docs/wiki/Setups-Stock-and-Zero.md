@@ -253,6 +253,8 @@ For heights use `stock_top`, the top of the sheet, and `stock_bottom`, its under
 
 **Simulation.** There is no model to compare with, so the simulation cannot tell you that a cut is too deep in the drawing. It says so (`sim.part.none`). The holder, the fixtures and the stock are checked as in a 3-axis Setup.
 
+**Inlays.** The pocket and the plug of an [inlay](Make-an-Inlay) each lie on a Sheet, on two or on the same one.
+
 **Based on another.** A Sheet can be based on another Sheet, and starts with a full sheet of the same size. It starts without artwork. A Sheet and a Setup of another kind cannot be based on each other. Each Sheet is a piece of material of its own: one program for two Sheets with the same work offset needs a **Manual NC** stop between them (`setup.sheet.change`, [Post G-code](Post-G-code#from-one-setup-to-the-next)).
 
 ### Artwork on a Sheet
