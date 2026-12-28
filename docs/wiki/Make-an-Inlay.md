@@ -59,13 +59,13 @@ The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep: 5.5 mm for a
    - A script makes a program for one Sheet: `p.post(lid, "lid.ngc", …)`.
    - The window and `fluut post` make one program for all Setups. For that, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, and write `after = "t1"` with its id into `plug`, so that the plug comes after it. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `inlay.sheet.change`.
 6. **Cut both sheets.** Set the work zero on the top of each sheet with care: an error of the height goes into the glue gap.
-7. **Cut the plug out of its sheet**, somewhere in the cleared border. Leave enough of it for the clamps.
+7. **Cut the plug out of its sheet**, through the floor that was cleared round it. Nothing of the sheet outside the border may stay on: it is as high as the plug, and would lie on the sheet with the pocket before the plug is in.
 8. **Glue.** Put glue on the walls and the floor of the pocket. Turn the plug over, press it in, and clamp it. The two sheets do not touch: the surface gap stays between them.
 9. **Take off what stands out** when the glue is dry: saw along the surface gap, then plane or sand, or use a **Face** toolpath.
 
 ## With a script
 
-This script makes the star of the picture above, in a project that has a machine, and writes a program for each sheet. It is also the project `inlay` of the [test projects](UAT).
+This script makes a star inlay in a project that has a machine, and writes a program for each sheet. It is also the project `inlay` of the [test projects](UAT).
 
 ```
 // A star for a lid, and the plug that fits in it.

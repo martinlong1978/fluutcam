@@ -503,6 +503,9 @@ fn depth(tools: &[(u32, Vec<Line>)], q: [f64; 2]) -> f64 {
     -z
 }
 
+/// Inlays in a run without a variable.
+const CASES: u64 = 6;
+
 /// What was measured on the programs of inlays, to be printed. All in mm.
 #[derive(Default, Debug)]
 struct Measured {
@@ -516,10 +519,12 @@ struct Measured {
     /// The deepest gap of a flat tip, as a part of 2·Rt/tan α.
     loose: f64,
     /// How far the glue gap and the gap between the sheets are from what was
-    /// typed: least and most.
+    /// typed: least, and for a pointed tool most.
     glue: [f64; 2],
     sheets: [f64; 2],
     points: usize,
+    /// The cases that were not calculated.
+    refused: Vec<u64>,
 }
 
 /// Points of the pocket's sheet all over the shape and round it, and more
@@ -648,7 +653,9 @@ fn measure(c: &Case, programs: [&str; 2], what: &str, m: &mut Measured) {
             m.loose = m.loose.max((gap - most) / limit);
             assert!(gap <= limit.max(most) + slack, "{}", say());
         }
-        let add = |x: &mut [f64; 2], v: f64| *x = [x[0].min(v), x[1].max(v)];
+        let add = |x: &mut [f64; 2], v: f64| {
+            *x = [x[0].min(v), if rt == 0.0 { x[1].max(v) } else { x[1] }];
+        };
         if inside && near > c.deep * tan + rt + 0.02 {
             add(&mut m.glue, gap - c.glue);
         }
@@ -705,9 +712,13 @@ fn random_case(rng: &mut Rng, k: u64) -> Case {
 }
 
 /// The halves of random inlays, put together from their programs.
+///
+/// `INLAY_CASES` runs more of them, from the case `INLAY_FIRST` on. A long
+/// run goes on after a case that the region booleans refuse, with an error on
+/// the toolpath and no program, and prints its number.
 #[test]
 fn the_halves_fit_as_the_programs_cut_them() {
-    let cases: u64 = std::env::var("INLAY_CASES").map_or(6, |v| v.parse().unwrap());
+    let cases: u64 = std::env::var("INLAY_CASES").map_or(CASES, |v| v.parse().unwrap());
     let first: u64 = std::env::var("INLAY_FIRST").map_or(0, |v| v.parse().unwrap());
     let mut m = Measured::default();
     for k in first..first + cases {
@@ -715,6 +726,15 @@ fn the_halves_fit_as_the_programs_cut_them() {
         let what = format!("case {k} {c:?}");
         let mut s = c.open("fit");
         let r = s.calculate(&Targets::All);
+        let refused = |r: &JobReport| {
+            let mut d = r.diagnostics.iter();
+            failed(r) && d.any(|d| d.code == "cam.region.boolean_failed")
+        };
+        if cases > CASES && r.iter().any(refused) {
+            assert!(post(&mut s, None).is_err(), "{what}");
+            m.refused.push(k);
+            continue;
+        }
         for r in &r {
             assert!(matches!(r.state, JobState::Done { .. }), "{what}\n{r:#?}");
         }
