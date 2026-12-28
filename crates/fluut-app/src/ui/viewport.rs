@@ -13,6 +13,7 @@ use super::flat::Flat;
 use super::triad::{MODEL_FRAME, Triad, arm_length};
 use crate::brand::{self, Palette, c};
 use crate::dialogs::Dialogs;
+use crate::gpu::GpuErrors;
 use crate::jobs::Jobs;
 use crate::plane::Map2;
 use crate::scene::{PathFrame, SetupScene};
@@ -312,7 +313,7 @@ pub(super) fn shown_scene(s: &Snapshot, sel: &Selection) -> Option<Arc<SetupScen
 fn upload(
     vs: &mut ViewportState,
     rs: &egui_wgpu::RenderState,
-    s: &Snapshot,
+    (s, errors): (&Snapshot, &GpuErrors),
     (setup, frame): (&str, PathFrame),
     stock: Option<&[Arc<StockMesh>]>,
 ) {
@@ -353,6 +354,8 @@ fn upload(
         .as_ref()
         .is_some_and(|u| u.setup == key.setup && u.scene == key.scene);
     if !same_scene {
+        // What could not be drawn of the scene before is gone with it.
+        errors.clear();
         r.set_scene(&rs.device, &scene.mesh, &scene.edges, scene.stock.as_ref());
     }
     let lines: Vec<Option<&crate::scene::Lines>> = ids
@@ -734,7 +737,13 @@ pub fn show(
     };
     let frame = sim_frame(jobs, &snap, &setup);
     let stock = shown_stock(frame.as_deref(), state);
-    upload(vs, rs, &snap, (&setup, state.path_frame), stock);
+    upload(
+        vs,
+        rs,
+        (&snap, &state.gpu_errors),
+        (&setup, state.path_frame),
+        stock,
+    );
     let size = rect.size();
     let on_sheet = keep_view(vs, state, &snap, &setup, size);
     super::places::go(vs, state);
@@ -1169,6 +1178,8 @@ pub fn show(
         banner(&painter, rect, tr("measure-banner"), None);
     } else if let Some(text) = resolved.as_ref().and_then(sheet::unfinished) {
         banner(&painter, rect, text, None);
+    } else if let Some(why) = state.gpu_errors.get() {
+        banner(&painter, rect, tr("viewport-draw-failed"), Some(&why));
     }
     // What is selected in the view, and the controls.
     let picked = match &state.selection {

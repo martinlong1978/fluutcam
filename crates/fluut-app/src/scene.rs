@@ -21,8 +21,11 @@ use fluut_path::{Motion, Segment, ToolpathResult, linearize};
 use fluut_topo::BrepBody;
 use fluut_topo::region::{SMOOTH_COS, border_edges, rings};
 use fluut_topo::trim::{loop_polyline, winding};
+use rayon::prelude::*;
 use spade::{ConstrainedDelaunayTriangulation, Triangulation};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// A face mesh: triangles with a pick index per vertex.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -46,6 +49,23 @@ pub struct Lines {
     pub pick: Vec<u32>,
     /// Point range `[start, end)` of each pickable edge, by pick index.
     pub ranges: Vec<[u32; 2]>,
+}
+
+impl Mesh {
+    /// Adds the triangles of `m` as those of the face with pick index
+    /// `pick`. What would not fit in the `u32` vertex numbers is left out.
+    fn append(&mut self, m: Mesh, pick: u32) {
+        let base = self.positions.len();
+        if u32::try_from(base + m.positions.len()).is_err() {
+            return;
+        }
+        self.face
+            .extend(std::iter::repeat_n(pick, m.positions.len()));
+        self.indices
+            .extend(m.indices.iter().map(|i| base as u32 + i));
+        self.positions.extend(m.positions);
+        self.normals.extend(m.normals);
+    }
 }
 
 impl Lines {
@@ -409,6 +429,64 @@ const MIN_CHORD: f64 = 1e-3;
 /// degrees: a quarter turn gets at least five triangles), however small its
 /// radius.
 const FACET_COS: f64 = 0.939_692_620_785_908_4;
+/// The display chord tolerance of a body as a fraction of the size of all
+/// bodies together: a small part of a large assembly is not seen as finely
+/// as the large ones.
+const SCENE_CHORD_FRACTION: f64 = 2e-4;
+/// The most triangles the B-rep faces of a scene are meant to have. Above
+/// it every body is meshed more coarsely, one of [`LEVELS`] at a time.
+pub const TRIANGLE_BUDGET: usize = 1_500_000;
+/// Grid cells along a face and the cosine of the most a surface may turn
+/// across one triangle (20, 30, 40, 50 and 60 degrees), by how coarse the
+/// mesh is; the chord doubles from each to the next.
+const LEVELS: [(usize, f64); 5] = [
+    (GRID, FACET_COS),
+    (16, 0.866_025_403_784_438_6),
+    (10, 0.766_044_443_118_978),
+    (6, 0.642_787_609_686_539_4),
+    (4, 0.5),
+];
+/// The smallest grid cell of a coarsened body, in chords.
+const MIN_CELL_CHORDS: f64 = 8.0;
+
+/// How finely the faces of one body are meshed.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Detail {
+    /// The most a triangle may stand off its surface, mm.
+    chord: f64,
+    /// Grid cells along the longer side of a face.
+    grid: usize,
+    /// The cosine of the most the surface may turn across one triangle.
+    facet_cos: f64,
+    /// Coarser than a body on its own is drawn: the loops are thinned to
+    /// the chord, cells are no smaller than some chords, and a turn alone
+    /// does not split a triangle that stands off by less than a quarter of
+    /// the chord.
+    coarse: bool,
+}
+
+impl Detail {
+    /// A body whose own display chord is `own`, in a scene that asks for no
+    /// less than `floor`, at coarseness `level`.
+    fn of(own: f64, floor: f64, level: usize) -> Detail {
+        let (grid, facet_cos) = LEVELS[level];
+        Detail {
+            chord: own.max(floor) * (1 << level) as f64,
+            grid,
+            facet_cos,
+            coarse: level > 0 || floor > own,
+        }
+    }
+
+    fn min_cell(&self) -> f64 {
+        if self.coarse {
+            MIN_CELL_CHORDS * self.chord
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Rounds of refinement of a face, and the most points it may add.
 const REFINE_ROUNDS: usize = 8;
 const REFINE_POINTS: usize = 20_000;
@@ -500,27 +578,37 @@ impl SetupScene {
     /// The scene of a Setup's bodies, already in its work frame, with its
     /// stock box.
     pub fn new(geometry: &SetupGeometry, stock: Option<&Aabb3>) -> SetupScene {
+        SetupScene::with_progress(geometry, stock, &|_, _| {})
+    }
+
+    /// As [`SetupScene::new`], telling `progress` how many of how many faces
+    /// are meshed. A scene over [`TRIANGLE_BUDGET`] is meshed again, so the
+    /// count may start over.
+    pub fn with_progress(
+        geometry: &SetupGeometry,
+        stock: Option<&Aabb3>,
+        progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> SetupScene {
         let mut s = SetupScene {
             stock: stock.map(Bounds::from_aabb),
             ..SetupScene::default()
         };
         let (mut flat, mut other) = (Vec::new(), Vec::new());
-        for body in &geometry.bodies {
+        let breps: Vec<Option<Cow<'_, BrepBody>>> = geometry
+            .bodies
+            .par_iter()
+            .map(|body| match &body.geom {
+                BodyGeom::Brep(b) => Some(with_pcurves(b)),
+                BodyGeom::Wire(_) => None,
+            })
+            .collect();
+        let mut meshes = mesh_faces(&breps, progress).into_iter();
+        for (body, brep) in geometry.bodies.iter().zip(&breps) {
             let body_index = s.body_ids.len() as u32;
             s.body_ids.push(body.id.clone());
             match &body.geom {
-                BodyGeom::Brep(b) => {
-                    // Moving a body into W drops its p-curves; the trim
-                    // polylines need them.
-                    let mut owned;
-                    let b = if b.pcurves.len() == b.coedges.len() {
-                        b
-                    } else {
-                        owned = b.clone();
-                        fluut_topo::pcurve::compute(&mut owned);
-                        &owned
-                    };
-                    let chord = display_chord(b);
+                BodyGeom::Brep(_) => {
+                    let b: &BrepBody = brep.as_deref().expect("a B-rep");
                     for face in b.pick_faces() {
                         let pick = s.faces.len() as u32;
                         s.faces.push(face_id(&body.id, face.id));
@@ -536,8 +624,8 @@ impl SetupScene {
                             surface.map_or(FaceGeom::Other, |(s, sense)| FaceGeom::of(s, sense)),
                         );
                         let start = s.mesh.positions.len() as u32;
-                        for &f in face.faces.iter() {
-                            face_mesh(b, f, pick, chord, &mut s.mesh);
+                        if let Some(m) = meshes.next() {
+                            s.mesh.append(m, pick);
                         }
                         s.mesh.ranges.push([start, s.mesh.positions.len() as u32]);
                     }
@@ -610,6 +698,75 @@ impl SetupScene {
             .union(&s.stock.unwrap_or(Bounds::EMPTY));
         s.bounds = (!b.is_empty()).then_some(b);
         s
+    }
+}
+
+/// `b` with p-curves: moving a body into W drops them, and the trim
+/// polylines need them.
+fn with_pcurves(b: &BrepBody) -> Cow<'_, BrepBody> {
+    if b.pcurves.len() == b.coedges.len() {
+        return Cow::Borrowed(b);
+    }
+    let mut owned = b.clone();
+    fluut_topo::pcurve::compute(&mut owned);
+    Cow::Owned(owned)
+}
+
+/// The mesh of every pick face of the bodies, in order, on all cores. Each
+/// body is meshed for its own size and for that of all of them together,
+/// and more coarsely while there are more than [`TRIANGLE_BUDGET`]
+/// triangles.
+fn mesh_faces(
+    breps: &[Option<Cow<'_, BrepBody>>],
+    progress: &(dyn Fn(usize, usize) + Sync),
+) -> Vec<Mesh> {
+    let mut all = Bounds::EMPTY;
+    let mut jobs = Vec::new();
+    for b in breps.iter().flatten() {
+        for v in &b.vertices {
+            all.add(f(v.p));
+        }
+        let own = display_chord(b);
+        jobs.extend(b.pick_faces().map(|face| (&**b, own, face)));
+    }
+    let floor = if all.is_empty() {
+        0.0
+    } else {
+        diagonal(&all) * SCENE_CHORD_FRACTION
+    };
+    let mut level = 0;
+    loop {
+        let last = level + 1 == LEVELS.len();
+        let (triangles, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let meshes: Vec<Mesh> = jobs
+            .par_iter()
+            .map(|(b, own, face)| {
+                let mut m = Mesh::default();
+                // Once over, the rest is meshed again anyway.
+                if last || b.from_mesh || triangles.load(Ordering::Relaxed) <= TRIANGLE_BUDGET {
+                    let detail = Detail::of(*own, floor, level);
+                    for &fi in face.faces.iter() {
+                        face_mesh(b, fi, 0, &detail, &mut m);
+                    }
+                    if !b.from_mesh {
+                        triangles.fetch_add(m.indices.len() / 3, Ordering::Relaxed);
+                    }
+                    progress(done.fetch_add(1, Ordering::Relaxed) + 1, jobs.len());
+                }
+                m
+            })
+            .collect();
+        // Triangles of a mesh body are what they are: no level helps them,
+        // and they do not coarsen the exact bodies beside them.
+        let exact: usize = (jobs.iter().zip(&meshes))
+            .filter(|(j, _)| !j.0.from_mesh)
+            .map(|(_, m)| m.indices.len() / 3)
+            .sum();
+        let complete = done.load(Ordering::Relaxed) == jobs.len();
+        if last || (complete && exact <= TRIANGLE_BUDGET) {
+            return meshes;
+        }
+        level += 1;
     }
 }
 
@@ -879,7 +1036,7 @@ impl Region {
 
 /// Adds the triangles of face `fi` to `mesh`. Faces whose loops have no
 /// p-curves are skipped (their edges still show).
-fn face_mesh(b: &BrepBody, fi: u32, pick: u32, chord: f64, mesh: &mut Mesh) {
+fn face_mesh(b: &BrepBody, fi: u32, pick: u32, detail: &Detail, mesh: &mut Mesh) {
     let face = &b.faces[fi as usize];
     if b.from_mesh {
         return triangle(b, fi, pick, mesh);
@@ -898,6 +1055,13 @@ fn face_mesh(b: &BrepBody, fi: u32, pick: u32, chord: f64, mesh: &mut Mesh) {
         .collect();
     if pts.len() < 3 {
         return;
+    }
+    let surface = &b.surfaces[face.surface as usize];
+    let mut loops = loops;
+    if detail.coarse {
+        for l in &mut loops {
+            l.points = thinned(surface, std::mem::take(&mut l.points), detail.chord);
+        }
     }
     let region = if loops.iter().any(|l| l.wraps) {
         Region::Band
@@ -919,9 +1083,8 @@ fn face_mesh(b: &BrepBody, fi: u32, pick: u32, chord: f64, mesh: &mut Mesh) {
     if !span.iter().all(|s| *s > 0.0 && s.is_finite()) {
         return;
     }
-    let surface = &b.surfaces[face.surface as usize];
     let flip = !face.same_sense;
-    for tri in trim_triangles(surface, &region, lo, span, chord) {
+    for tri in trim_triangles(surface, &region, lo, span, detail) {
         for (u, v) in tri {
             let n = surface.normal(u, v).map_or([0.0, 0.0, 1.0], |n| {
                 let n = n.get();
@@ -993,13 +1156,23 @@ fn lengths(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [f64; 2] {
 /// direction and proportionally fewer (at least one) along the shorter.
 /// The parameter ranges alone mislead: SolidWorks writes B-spline faces
 /// whose u range is a thousandth of their v range for a square patch.
-fn cell_counts(s: &Surface, lo: [f64; 2], span: [f64; 2]) -> [usize; 2] {
+fn cell_counts(s: &Surface, lo: [f64; 2], span: [f64; 2], detail: &Detail) -> [usize; 2] {
     let [len_u, len_v] = lengths(s, lo, span);
     let longest = len_u.max(len_v);
     if !(longest > 0.0 && longest.is_finite()) {
-        return [GRID; 2];
+        return [detail.grid; 2];
     }
-    let n = |len: f64| ((GRID as f64 * len / longest).ceil() as usize).clamp(1, GRID);
+    let smallest = detail.min_cell();
+    let n = |len: f64| {
+        let n = (detail.grid as f64 * len / longest).ceil();
+        // Zero, and so no limit, for a body that is not coarsened.
+        let n = if smallest > 0.0 {
+            n.min((len / smallest).ceil())
+        } else {
+            n
+        };
+        (n as usize).clamp(1, detail.grid)
+    };
     [n(len_u), n(len_v)]
 }
 
@@ -1015,8 +1188,9 @@ fn trim_triangles(
     region: &Region,
     lo: [f64; 2],
     span: [f64; 2],
-    chord: f64,
+    detail: &Detail,
 ) -> Vec<[(f64, f64); 3]> {
+    let chord = detail.chord;
     type P = spade::Point2<f64>;
     let [len_u, len_v] = lengths(surface, lo, span);
     let longest = len_u.max(len_v);
@@ -1038,7 +1212,7 @@ fn trim_triangles(
     let to = |u: f64, v: f64| P::new((u - lo[0]) * scale[0], (v - lo[1]) * scale[1]);
     let back = |p: P| (lo[0] + p.x / scale[0], lo[1] + p.y / scale[1]);
 
-    let [nu, nv] = cell_counts(surface, lo, span);
+    let [nu, nv] = cell_counts(surface, lo, span, detail);
     let cell = [k[0] / nu as f64, k[1] / nv as f64];
     // The loops in scaled (u, v), their long segments split to the cell
     // size so the border triangles are no longer than the inner ones.
@@ -1140,7 +1314,8 @@ fn trim_triangles(
                     ))
                 })
                 .fold(at(centroid).distance(flat), f64::max);
-            let bent = turn(a, b).min(turn(b, c)).min(turn(c, a)) < FACET_COS;
+            let bent = turn(a, b).min(turn(b, c)).min(turn(c, a)) < detail.facet_cos
+                && (!detail.coarse || sag > chord / 4.0);
             if sag > chord || bent {
                 wanted.push(centroid);
             }
@@ -1160,6 +1335,78 @@ fn trim_triangles(
         .collect()
 }
 
+/// The points of a loop, thinned so that the drawn border stays within
+/// `tol` mm of the true one: a point is kept when leaving it out would move
+/// the border by more (Douglas and Peucker, measured on the surface).
+fn thinned(s: &Surface, points: Vec<Point2>, tol: f64) -> Vec<Point2> {
+    let n = points.len();
+    if n <= 4 {
+        return points;
+    }
+    let at = |p: Point2| s.eval(p.x(), p.y());
+    let pts: Vec<Point3> = points.iter().map(|&p| at(p)).collect();
+    // The ring from the first point to itself, cut in two at the point
+    // farthest from it.
+    let far = (1..n)
+        .max_by(|&a, &b| pts[0].distance(pts[a]).total_cmp(&pts[0].distance(pts[b])))
+        .unwrap_or(n / 2);
+    let mut keep = vec![false; n];
+    (keep[0], keep[far]) = (true, true);
+    let mut spans = vec![(0, far), (far, n)];
+    while let Some((a, z)) = spans.pop() {
+        let (p, q) = (points[a], points[z % n]);
+        let (du, dv) = (q.x() - p.x(), q.y() - p.y());
+        let (from, along) = (pts[a], pts[z % n] - pts[a]);
+        let len2 = along.dot(along);
+        let off = |i: usize| {
+            // From the chord in space, and from the surface under the
+            // straight line in (u, v), which is what is drawn.
+            let t = if len2 > 0.0 {
+                ((pts[i] - from).dot(along) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let on_chord = pts[i].distance(from + along * t);
+            let uv2 = du * du + dv * dv;
+            let t = if uv2 > 0.0 {
+                (((points[i].x() - p.x()) * du + (points[i].y() - p.y()) * dv) / uv2)
+                    .clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let under = at(Point2::new(p.x() + du * t, p.y() + dv * t));
+            on_chord.max(pts[i].distance(under))
+        };
+        let worst = (a + 1..z)
+            .map(|i| (off(i), i))
+            .max_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((d, i)) = worst
+            && d > tol
+        {
+            keep[i] = true;
+            spans.extend([(a, i), (i, z)]);
+        }
+    }
+    let out: Vec<Point2> = (points.iter().zip(&keep))
+        .filter_map(|(p, k)| k.then_some(*p))
+        .collect();
+    // A loop that thins to nothing (a sliver narrower than the chord) stays
+    // as it was.
+    let area = |l: &[Point2]| {
+        (0..l.len())
+            .map(|i| {
+                let (a, b) = (l[i], l[(i + 1) % l.len()]);
+                a.x() * b.y() - b.x() * a.y()
+            })
+            .sum::<f64>()
+            .abs()
+    };
+    if out.len() < 3 || area(&out) < 0.8 * area(&points) {
+        return points;
+    }
+    out
+}
+
 /// The display chord tolerance of `b`: [`CHORD_FRACTION`] of the diagonal
 /// of its vertices' box, at least [`MIN_CHORD`].
 fn display_chord(b: &BrepBody) -> f64 {
@@ -1176,11 +1423,14 @@ fn chord_of(bounds: &Bounds) -> f64 {
     if bounds.is_empty() {
         return 0.05;
     }
-    let d = (0..3)
-        .map(|i| f64::from(bounds.max[i] - bounds.min[i]).powi(2))
+    (diagonal(bounds) * CHORD_FRACTION).max(MIN_CHORD)
+}
+
+fn diagonal(b: &Bounds) -> f64 {
+    (0..3)
+        .map(|i| f64::from(b.max[i] - b.min[i]).powi(2))
         .sum::<f64>()
-        .sqrt();
-    (d * CHORD_FRACTION).max(MIN_CHORD)
+        .sqrt()
 }
 
 /// The distance from `p` to the segment `s`.
@@ -1265,6 +1515,47 @@ mod tests {
         b
     }
 
+    /// `n` flat 5 mm square bodies spread over a `spread` mm square.
+    fn many_small_bodies(n: usize, spread: f64) -> fluut_cam::geometry::SetupGeometry {
+        use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry};
+        let side = (1..).find(|k| k * k >= n).unwrap();
+        let step = spread / side as f64;
+        let bodies = (0..n)
+            .map(|i| {
+                let at = [(i % side) as f64 * step, (i / side) as f64 * step];
+                let a = fluut_geom::Affine::translation(Vec3::new(at[0], at[1], 0.0));
+                let body = SetupBody {
+                    id: format!("b-{i}"),
+                    geom: BodyGeom::Brep(stretched_face(5.0, 5.0, 1.0)),
+                };
+                SetupGeometry::transformed(&[body], &a)
+                    .unwrap()
+                    .bodies
+                    .remove(0)
+            })
+            .collect();
+        SetupGeometry { bodies }
+    }
+
+    #[test]
+    fn many_small_bodies_in_a_large_space_keep_to_the_triangle_budget() {
+        let s = SetupScene::new(&many_small_bodies(2000, 2000.0), None);
+        let triangles = s.mesh.indices.len() / 3;
+        assert!(triangles <= TRIANGLE_BUDGET, "{triangles}");
+        // Every body is still drawn, with its whole area, and in its place.
+        assert!(s.mesh.ranges.iter().all(|r| r[1] > r[0]));
+        let a = mesh_area(&s.mesh);
+        assert!((a - 2000.0 * 25.0).abs() < 100.0, "{a}");
+        assert!(s.mesh.face.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn a_small_body_far_from_the_others_is_drawn_more_coarsely() {
+        let alone = SetupScene::new(&many_small_bodies(1, 1.0), None);
+        let two = SetupScene::new(&many_small_bodies(2, 2000.0), None);
+        assert!(two.mesh.indices.len() / 2 < alone.mesh.indices.len() / 4);
+    }
+
     fn mesh_area(m: &Mesh) -> f64 {
         let p = |i: u32| {
             let q = m.positions[i as usize];
@@ -1283,7 +1574,7 @@ mod tests {
         for du in [1.0, 1e-3, 1e-5] {
             let b = stretched_face(10.0, 10.0, du);
             let mut m = Mesh::default();
-            face_mesh(&b, 0, 0, display_chord(&b), &mut m);
+            face_mesh(&b, 0, 0, &Detail::of(display_chord(&b), 0.0, 0), &mut m);
             let a = mesh_area(&m);
             assert!((a - 100.0).abs() < 0.5, "du {du}: area {a}");
         }
@@ -1301,7 +1592,7 @@ mod tests {
             &[p(0.0, 0.0), p(100.0, 0.0), p(100.0, 3.0)],
         );
         let mut m = Mesh::default();
-        face_mesh(&b, 0, 0, display_chord(&b), &mut m);
+        face_mesh(&b, 0, 0, &Detail::of(display_chord(&b), 0.0, 0), &mut m);
         let area = mesh_area(&m);
         assert!((area - 150.0).abs() < 0.15, "area {area}");
         let tip = m
@@ -1359,7 +1650,7 @@ mod tests {
         b.pcurves.clear();
         fluut_topo::pcurve::compute(&mut b);
         let mut m = Mesh::default();
-        face_mesh(&b, 0, 0, display_chord(&b), &mut m);
+        face_mesh(&b, 0, 0, &Detail::of(display_chord(&b), 0.0, 0), &mut m);
         let area = mesh_area(&m);
         assert!((area - 84.0).abs() < 0.05, "area {area}");
     }
@@ -1370,7 +1661,7 @@ mod tests {
         // parameter range along the length: the cells follow the 3-D shape.
         let b = stretched_face(100.0, 1.0, 0.05);
         let mut m = Mesh::default();
-        face_mesh(&b, 0, 0, display_chord(&b), &mut m);
+        face_mesh(&b, 0, 0, &Detail::of(display_chord(&b), 0.0, 0), &mut m);
         assert!((mesh_area(&m) - 100.0).abs() < 0.5);
         let longest = m
             .indices

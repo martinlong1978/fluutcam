@@ -788,6 +788,7 @@ clearance-radius = Radius
 # Viewport
 viewport-label = 3-D viewport
 viewport-help = Drag: orbit · right or middle drag: pan · wheel: zoom · click: pick · double-click: fit
+viewport-draw-failed = Not everything could be drawn. The project is open and can be saved.
 viewport-no-gpu = No GPU device: the viewport is off
 viewport-help-flat = Drag artwork: move · drag beside it: select · right drag: pan · wheel: zoom · double-click: one curve · Shift: add · Esc: up
 drag-x = X by

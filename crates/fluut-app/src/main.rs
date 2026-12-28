@@ -93,6 +93,9 @@ fn main() -> eframe::Result {
             if let Some(dir) = &crashes {
                 app = app.with_crash_reports(dir);
             }
+            if let Some(rs) = &cc.wgpu_render_state {
+                app.ui.gpu_errors.watch(&rs.device);
+            }
             Ok(Box::new(app.with_updates(updates)))
         }),
     )

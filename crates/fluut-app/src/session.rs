@@ -16,7 +16,7 @@
 
 use crate::jobs::{
     CalcTargets, Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest,
-    Program, Recovery, RecoveryOffer, Request,
+    Program, Progress, Recovery, RecoveryOffer, Request,
 };
 use crate::plane::Plane;
 use crate::posts::LibraryPosts;
@@ -36,7 +36,7 @@ use fluut_core::{
     Divided, JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
 use fluut_core::{SimResult, SimSettings, SimState};
-use fluut_geom::Point3;
+use fluut_geom::{Aabb3, Point3};
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
@@ -522,6 +522,8 @@ struct State {
     sim_views: BTreeMap<String, Arc<SimView>>,
     /// The stock shown per Setup, with the result it plays.
     players: BTreeMap<String, (Arc<SimResult>, Player)>,
+    /// Where to show how far the scenes are, while a job waits for them.
+    progress: Option<Arc<Progress>>,
 }
 
 struct Worker {
@@ -580,7 +582,7 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::Import(cx, path, unit) => {
-                let outcome = self.import(&path, unit.as_deref());
+                let outcome = self.import(&cx, &path, unit.as_deref());
                 self.finish(&cx, outcome);
             }
             Request::Reimport(cx) => {
@@ -882,7 +884,8 @@ impl Worker {
     }
 
     fn open(&mut self, cx: &JobCx, path: PathBuf, recovery: Recovery, lock: LockChoice) {
-        cx.progress.set_total(1);
+        // Loading; the scenes are counted once the project is read.
+        cx.progress.set_total(2);
         // Opening the project that is already open starts it afresh: its
         // own journal is not a crash's, and its lock is released.
         if self.state.as_ref().is_some_and(|s| s.path == path)
@@ -974,8 +977,8 @@ impl Worker {
                 // with those that are still current, and shows the others
                 // as stale.
                 st.load_results();
+                st.show_steps(&cx.progress);
                 self.replace_state(st);
-                cx.progress.advance();
                 self.snapshot();
                 let file = file_name(&path);
                 let outcome = match found {
@@ -1087,10 +1090,12 @@ impl Worker {
 
     /// Imports a model file. In a project with a Sheet a drawing comes in as
     /// artwork, in the middle of the first one.
-    fn import(&mut self, path: &Path, unit: Option<&str>) -> Outcome {
+    fn import(&mut self, cx: &JobCx, path: &Path, unit: Option<&str>) -> Outcome {
         let Some(st) = self.state.as_mut() else {
             return Outcome::Failed(vec![no_project()]);
         };
+        cx.progress
+            .set(0, st.session.project.setups.len() as u64 + 3);
         let done = st.session.import_model_unit(path, unit);
         match done {
             Ok(r) => {
@@ -1098,6 +1103,7 @@ impl Worker {
                     push_unique(&mut st.session.warnings, d);
                 }
                 st.edit_error = None;
+                st.show_steps(&cx.progress);
                 self.snapshot();
                 Outcome::Imported {
                     file: file_name(path),
@@ -1445,6 +1451,21 @@ impl Worker {
     }
 }
 
+/// The scene of `g`, whose meshing shows in `progress` as the part of its
+/// current step.
+fn scene_of_bodies(
+    g: &SetupGeometry,
+    stock: Option<&Aabb3>,
+    progress: Option<&Progress>,
+) -> SetupScene {
+    match progress {
+        Some(p) => SetupScene::with_progress(g, stock, &|done, total| {
+            p.set_part(done as u64, total as u64)
+        }),
+        None => SetupScene::new(g, stock),
+    }
+}
+
 /// Engine progress and cancel through a job's context: the engine's
 /// `done` of `total` is how far the job's current step is.
 struct JobMonitor<'a>(&'a JobCx);
@@ -1605,8 +1626,17 @@ impl State {
         }
     }
 
+    /// The steps of showing a project that was just loaded: reading it, a
+    /// scene for each Setup and one of the whole model. The bar counts them
+    /// as [`State::snapshot`] makes the scenes (#231).
+    fn show_steps(&mut self, progress: &Arc<Progress>) {
+        progress.set(1, self.session.project.setups.len() as u64 + 2);
+        self.progress = Some(progress.clone());
+    }
+
     fn new(session: Session, path: PathBuf) -> State {
         State {
+            progress: None,
             session,
             path,
             reports: BTreeMap::new(),
@@ -1643,7 +1673,8 @@ impl State {
             let g = SetupGeometry {
                 bodies: self.session.store.bodies().cloned().collect(),
             };
-            self.model_scene = Some((key, Arc::new(SetupScene::new(&g, None))));
+            let scene = scene_of_bodies(&g, None, self.progress.as_deref());
+            self.model_scene = Some((key, Arc::new(scene)));
         }
         self.model_scene.as_ref().map(|(_, s)| s.clone())
     }
@@ -1722,7 +1753,8 @@ impl State {
                 let scene = match frame {
                     Ok(fr) => {
                         self.frame_errors.remove(&s.id);
-                        let mut scene = SetupScene::new(&fr.geometry, Some(&fr.stock));
+                        let progress = self.progress.as_deref();
+                        let mut scene = scene_of_bodies(&fr.geometry, Some(&fr.stock), progress);
                         scene.snap = snap_points_of(&fr);
                         scene.model_axes = Some(model_axes_of(&fr));
                         scene.add_fixtures(&fixtures, &fr.held);
@@ -1739,6 +1771,9 @@ impl State {
                 self.scenes.insert(s.id.clone(), (hash, Arc::new(scene)));
             }
             scenes.insert(s.id.clone(), self.scenes[&s.id].1.clone());
+            if let Some(p) = &self.progress {
+                p.advance();
+            }
         }
         let artwork = self.artwork();
         let lying = (resolved.iter().flatten())
@@ -1746,6 +1781,10 @@ impl State {
             .map(|r| (r.id.clone(), self.session.artwork_on(r)))
             .collect();
         let all_bodies = self.model_scene();
+        // The scenes are made: what is left of the snapshot is quick.
+        if let Some(p) = self.progress.take() {
+            p.advance();
+        }
         if project.setups.is_empty()
             && let Some(m) = &all_bodies
         {
