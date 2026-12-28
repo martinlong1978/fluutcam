@@ -165,7 +165,7 @@ fn each_shape_has_its_exact_size_and_is_closed() {
         // Across the corners, with a side in front.
         (
             "kind = \"polygon\"\nsides = 6\ndiameter = 40",
-            [40.0, 34.641016151377546],
+            [40.0, 34.64101615137755],
             &[0, 1, 2, 3, 4, 5],
             0,
         ),

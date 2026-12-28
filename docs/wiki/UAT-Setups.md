@@ -1320,3 +1320,68 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Move the pointer over it, click it and drag it.
 - **Expected:** Step 2: the drawing follows the pointer without a delay that you can see, and a click selects at once.
 - [ ] Pass
+
+### UAT-SET-140 Draw a rectangle by dragging
+
+- **Preconditions:** A copy of the reference project `sheet`, opened, with the **Draw** stage open.
+- **Steps:**
+  1. Press **R**. Drag from one point of the sheet to another.
+  2. Press **Ctrl+Z**.
+- **Expected:** Step 1: a rectangle shows during the drag and is selected when you let go. The inspector has its width and height. Step 2: it is gone, in one step.
+- [ ] Pass
+
+### UAT-SET-141 Typed sizes
+
+- **Preconditions:** As UAT-SET-140.
+- **Steps:**
+  1. Press **C**. Click once on the sheet.
+  2. Type `2*20` for the diameter and press **Enter**.
+  3. Click again, then press **Esc** twice.
+- **Expected:** Step 2: a circle of 40 mm with its centre at the click. Step 3: the first **Esc** closes the small window, the second ends the tool. No further artwork.
+- [ ] Pass
+
+### UAT-SET-142 Lines and arcs
+
+- **Preconditions:** As UAT-SET-140.
+- **Steps:**
+  1. Press **L**. Click three points. Press **A**, click a point beside the path and then the first point.
+  2. Draw a second path of two lines and press **Enter**.
+- **Expected:** Step 1: a closed path with an arc through the point that you clicked. Step 2: an open path.
+- [ ] Pass
+
+### UAT-SET-143 The settings of a shape
+
+- **Preconditions:** A rectangle drawn on the sheet, selected.
+- **Steps:**
+  1. Choose **Round** for the corners.
+  2. Type `1000` for the corner size.
+  3. Type `3*30` for the width.
+- **Expected:** Step 1: round corners, at once. Step 2: a message under the row, and the shape does not change. Step 3: the width is 90 mm, and the shape keeps its middle.
+- [ ] Pass
+
+### UAT-SET-144 Duplicate and delete
+
+- **Preconditions:** A shape on the sheet, selected.
+- **Steps:**
+  1. Choose **Duplicate**.
+  2. Press **Del**.
+- **Expected:** Step 1: a second shape a little to the front and the right, selected. Step 2: it is gone, and the first stays.
+- [ ] Pass
+
+### UAT-SET-145 Where drawing is not possible
+
+- **Preconditions:** A project with a 3-axis Setup and a new Sheet without a size.
+- **Steps:**
+  1. Look at the group **Shapes** with the 3-axis Setup selected.
+  2. Select the new Sheet.
+- **Expected:** Step 1: the tools are grey and say "Select a Sheet first." Step 2: they are grey until the Sheet has its width and length.
+- [ ] Pass
+
+### UAT-SET-146 Draw in an inch project
+
+- **Preconditions:** A new project in inches with a Sheet of 24 by 12 in.
+- **Steps:**
+  1. Draw a star by dragging.
+  2. Click once with **Slot** and press **Enter**.
+- **Expected:** Step 1: the settings show inches. Step 2: a slot of 2.5 by 0.375 in.
+- [ ] Pass

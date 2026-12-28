@@ -129,3 +129,18 @@ fn a_setting_of_a_shape_is_typed_in_the_inspector() {
     });
     assert!(matches!(selected(&mut h), ArtworkKind::Circle { diameter } if diameter.v == 40.0));
 }
+
+#[test]
+fn enter_after_a_typed_size_creates_the_shape() {
+    let mut h = drawing("draw-enter", Key::C, Tool::Circle);
+    click(&mut h, [50.0, 40.0]);
+    // The first field has the keys already, with the old number.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("2*15".into()));
+    h.run_steps(2);
+    change(&mut h, "Enter", |h| {
+        h.key_press(Key::Enter);
+        h.run_steps(3);
+    });
+    assert!(matches!(selected(&mut h), ArtworkKind::Circle { diameter } if diameter.v == 30.0));
+}

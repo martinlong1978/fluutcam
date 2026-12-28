@@ -1460,7 +1460,7 @@ impl RibbonVm {
             label: self.label(c),
             tooltip: self.tooltip(c),
             icon: c.icon(),
-            large: c.large(),
+            large: c.large() && !(self.stage == Stage::Draw && draw::compact(c)),
             enabled: self.enabled(c),
             checked: self.checked(c),
             menu: self.menu(c),

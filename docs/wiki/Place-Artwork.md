@@ -1,6 +1,6 @@
 # Place artwork on a Sheet
 
-On a [Sheet](Setups-Stock-and-Zero#a-sheet) a DXF or SVG drawing is **artwork**. This page shows how to bring one in, put it in its place and choose it for a toolpath. The **Draw** stage of the ribbon has the commands.
+On a [Sheet](Setups-Stock-and-Zero#a-sheet) a DXF or SVG drawing is **artwork**, and so is a [shape that you draw](Draw-Shapes). This page shows how to bring one in, put it in its place and choose it for a toolpath. The **Draw** stage of the ribbon has the commands.
 
 ![Artwork on a Sheet in the Draw stage](images/artwork.png)
 

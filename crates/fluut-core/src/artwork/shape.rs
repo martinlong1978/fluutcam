@@ -165,7 +165,11 @@ fn outline(kind: &ArtworkKind) -> Numbered {
         } => {
             let step = 180.0 / f64::from(*points);
             ring(2 * points, |i| {
-                let r = if i % 2 == 0 { diameter.v } else { inner.v };
+                let r = if i.is_multiple_of(2) {
+                    diameter.v
+                } else {
+                    inner.v
+                };
                 on_circle([0.0; 2], r / 2.0, 90.0 + step * f64::from(i))
             })
         }
@@ -240,7 +244,7 @@ pub(crate) fn role(kind: &ArtworkKind, n: u32) -> Option<String> {
     Some(match kind {
         ArtworkKind::File { .. } | ArtworkKind::Curves { .. } => return None,
         ArtworkKind::Rectangle { corner, .. } => {
-            if n % 2 == 0 {
+            if n.is_multiple_of(2) {
                 format!("rectangle, side {}", n / 2)
             } else {
                 // A round corner is not a chamfered one.

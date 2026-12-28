@@ -21,10 +21,12 @@ use crate::vm::artwork::snap::Catcher;
 use crate::vm::setup::{RowVm, RowWidget};
 use crate::vm::view2d::Steps;
 use eframe::egui::{self, Align2, Key, Modifiers, PointerButton, Pos2, Shape, Stroke, Vec2};
-use fluut_core::artwork::shape_lines;
+use fluut_core::artwork::{shape_box, shape_lines};
 use fluut_model::project::{ArtworkKind, DisplayUnit};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// About how wide the window of the typed sizes is, points.
+const SIZES: f32 = 240.0;
 /// How near the pointer must be to a place to catch at it, points.
 const REACH: f64 = 10.0;
 
@@ -55,6 +57,8 @@ struct Typed {
     /// What is typed and not yet in `kind`, by the key of the row.
     entries: BTreeMap<String, String>,
     error: Option<String>,
+    /// The first field has had the keys.
+    focused: bool,
 }
 
 impl Drawing {
@@ -175,23 +179,18 @@ pub(super) fn keys(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         d.arc = !d.arc;
         d.through = None;
     }
-    if press(Key::Backspace) {
-        if d.through.take().is_none()
-            && let Some((_, steps)) = &mut d.path
-            && steps.pop().is_none()
-        {
-            d.path = None;
-        }
+    if press(Key::Backspace)
+        && d.through.take().is_none()
+        && let Some((_, steps)) = &mut d.path
+        && steps.pop().is_none()
+    {
+        d.path = None;
     }
     if press(Key::Enter) {
-        let corner = jobs.snapshot.as_ref().and_then(|s| s.scenes.get(&d.sheet));
-        let corner = corner.map_or([0.0; 2], |s| corner_of(s));
-        finish(jobs, state, corner, false);
+        let scene = jobs.snapshot.as_ref().and_then(|s| s.scenes.get(&d.sheet));
+        let from = scene.map_or([0.0; 2], |s| corner(s));
+        finish(jobs, state, from, false);
     }
-}
-
-fn corner_of(scene: &std::sync::Arc<SetupScene>) -> P2 {
-    corner(scene)
 }
 
 /// The pointer while a tool is on.
@@ -269,6 +268,7 @@ pub(super) fn run(
                 kind,
                 entries: BTreeMap::new(),
                 error: None,
+                focused: false,
             });
         }
     }
@@ -303,8 +303,10 @@ fn take_entries(t: &mut Typed, unit: DisplayUnit) -> Option<String> {
     }
 }
 
-/// One row of the window of typed sizes.
-fn row(ui: &mut egui::Ui, t: &mut Typed, r: &RowVm, unit: DisplayUnit, first: bool) {
+/// One row of the window of typed sizes. Returns whether its field gave up
+/// the keys just now.
+fn row(ui: &mut egui::Ui, t: &mut Typed, r: &RowVm, unit: DisplayUnit, first: bool) -> bool {
+    let mut left = false;
     let label = ui.label(&r.label);
     match &r.widget {
         RowWidget::Choice(choices) => {
@@ -341,7 +343,7 @@ fn row(ui: &mut egui::Ui, t: &mut Typed, r: &RowVm, unit: DisplayUnit, first: bo
                 })
                 .inner;
             // The first size can be typed at once.
-            if first && ui.memory(|m| m.focused().is_none()) {
+            if first && !std::mem::replace(&mut t.focused, true) {
                 field.request_focus();
             }
             if field.changed() {
@@ -349,10 +351,12 @@ fn row(ui: &mut egui::Ui, t: &mut Typed, r: &RowVm, unit: DisplayUnit, first: bo
             }
             if field.lost_focus() {
                 t.error = take_entries(t, unit);
+                left = true;
             }
         }
     }
     ui.end_row();
+    left
 }
 
 /// What the tool draws over the view, and its window of hints and sizes.
@@ -385,11 +389,9 @@ pub(super) fn draw(
     {
         shown(&shape);
     }
-    if let Some(t) = &d.typed
-        && let Some(kind) = Some(t.kind.clone())
-    {
+    if let Some(t) = &d.typed {
         shown(&Drawn {
-            kind,
+            kind: t.kind.clone(),
             centre: t.at,
             turn: 0.0,
         });
@@ -423,18 +425,40 @@ fn panel(
     let Some(mut d) = state.drawing.take() else {
         return;
     };
+    // A shape that is dragged needs no window: the hint is at the bottom.
+    if tool != Tool::Line && d.typed.is_none() {
+        state.drawing = Some(d);
+        return;
+    }
     let (mut create, mut end, mut stop) = (false, None, false);
     let name = tr(tool.label());
+    let (id, pos) = match &d.typed {
+        // Beside the shape, on the side with more room.
+        Some(t) => {
+            let at = flat.px(t.at);
+            let half = shape_box(&t.kind).map_or(0.0, |b| (b[2] - b[0]) / 2.0);
+            let gap = (half / flat.mm_per_pt()) as f32 + 16.0;
+            let x = if at.x < flat.rect.center().x {
+                (at.x + gap).min(flat.rect.right() - SIZES)
+            } else {
+                (at.x - gap - SIZES).max(flat.inner().left())
+            };
+            let id = egui::Id::new(("draw_sizes", t.at[0].to_bits(), t.at[1].to_bits()));
+            (id, Pos2::new(x, at.y - 40.0))
+        }
+        None => (
+            egui::Id::new("draw_path"),
+            flat.inner().min + Vec2::splat(8.0),
+        ),
+    };
     egui::Window::new(tr_args("draw-title", &[("name", &name)]))
-        .id(egui::Id::new("draw_tool"))
+        .id(id)
         .collapsible(false)
         .resizable(false)
         .pivot(Align2::LEFT_TOP)
-        .default_pos(flat.inner().min + Vec2::splat(8.0))
+        .default_pos(pos)
         .show(ui.ctx(), |ui| {
-            ui.set_max_width(260.0);
             if tool == Tool::Line {
-                ui.label(tr("draw-hint-line"));
                 ui.horizontal(|ui| {
                     for (arc, id) in [(false, "draw-segment-line"), (true, "draw-segment-arc")] {
                         if ui.selectable_label(d.arc == arc, tr(id)).clicked() {
@@ -463,21 +487,19 @@ fn panel(
                 return;
             }
             let Some(t) = &mut d.typed else {
-                ui.label(tr("draw-hint-shape"));
-                if ui.button(tr("draw-end")).clicked() {
-                    stop = true;
-                }
                 return;
             };
+            let mut left = false;
             egui::Grid::new("draw_sizes").num_columns(2).show(ui, |ui| {
                 for (i, r) in setting_rows(&t.kind, unit).iter().enumerate() {
-                    row(ui, t, r, unit, i == 0);
+                    left |= row(ui, t, r, unit, i == 0);
                 }
             });
             if let Some(e) = &t.error {
                 ui.colored_label(c(brand::RED), e);
             }
-            let mut enter = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+            let ours = ui.memory(|m| m.focused().is_none()) || left;
+            let mut enter = ours && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
             let esc = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
             ui.horizontal(|ui| {
                 enter |= ui.button(tr("draw-create")).clicked();

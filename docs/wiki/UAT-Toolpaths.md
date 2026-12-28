@@ -1499,3 +1499,28 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Simulate.
 - **Expected:** Step 1: the warning `cam.engrave.start_not_cleared`. Step 2: the warning is gone. Step 3: the shape has its drawn size on the floor of the pocket, and the carving ends 5 mm below the top of the sheet.
 - [ ] Pass
+
+### UAT-TP-200 Cut out a drawn plate with a hole
+
+- **Preconditions:** A Sheet with a rounded rectangle and a circle inside it, drawn on it.
+- **Steps:**
+  1. Select both and add a **Contour 2D** toolpath. Calculate, simulate and post.
+- **Expected:** The hole is cut inside, the plate outside. The program has `G2` or `G3` for the circle and the corners, not many short lines.
+- [ ] Pass
+
+### UAT-TP-201 A changed size is out of date
+
+- **Preconditions:** A calculated toolpath on a drawn shape, and a second toolpath on another shape that was added before it.
+- **Steps:**
+  1. Change a size of the shape of the later toolpath.
+- **Expected:** Only that toolpath is out of date. Calculate it: it follows the new size.
+- [ ] Pass
+
+### UAT-TP-202 A picked side stays that side
+
+- **Preconditions:** A toolpath that picks one side of a drawn polygon.
+- **Steps:**
+  1. Change the diameter and calculate.
+  2. Change the number of sides.
+- **Expected:** Step 1: the same side is cut at its new place. Step 2: the toolpath has an error and cuts no other side.
+- [ ] Pass

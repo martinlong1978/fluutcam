@@ -223,7 +223,7 @@ fn an_import_puts_the_drawing_in_the_middle_in_one_step() {
         .unwrap();
     assert_eq!(r.artwork, "a1");
     assert_eq!(s.project.artwork[0].name, "sign");
-    assert_eq!(s.project.artwork[0].source(), "g1");
+    assert_eq!(s.project.artwork[0].source(), Some("g1"));
     near(lies(&s, "a1"), [70.0, 30.0, 130.0, 70.0], 1e-9, "centre");
     s.undo().unwrap();
     assert_eq!(s.project, before);

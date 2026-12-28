@@ -25,6 +25,24 @@ pub(super) const COMMANDS: [Command; 15] = [
     Command::Draw(Tool::Slot),
 ];
 
+/// The buttons that are small on the Draw stage: with all its groups large
+/// it would not fit a window 1280 points wide.
+pub(super) fn compact(c: Command) -> bool {
+    use Command as C;
+    matches!(
+        c,
+        C::Draw(_)
+            | C::CentreArtwork
+            | C::TurnArtwork
+            | C::MirrorArtwork
+            | C::Rename
+            | C::Duplicate
+            | C::MoveUp
+            | C::MoveDown
+            | C::Delete
+    )
+}
+
 /// The groups of the stage.
 pub(super) fn groups() -> Vec<(GroupId, Vec<Command>)> {
     use Command as C;

@@ -20,6 +20,7 @@ use crate::session::{Frame as SimFrame, Snapshot};
 use crate::text::{data, field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::artwork::drag::Grip;
+use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::select::{Click, clicked, menu_on};
 use crate::vm::artwork::{name_of, selected_text};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
@@ -1189,6 +1190,8 @@ pub fn show(
         );
     }
     let help = tr(match (on_sheet, vs.camera.flat) {
+        _ if state.view2d.draw == Some(Tool::Line) => "draw-hint-line",
+        _ if state.view2d.draw.is_some() => "draw-hint-shape",
         (true, true) => "viewport-help-flat",
         (true, false) => "viewport-help-sheet",
         (false, _) => "viewport-help",
