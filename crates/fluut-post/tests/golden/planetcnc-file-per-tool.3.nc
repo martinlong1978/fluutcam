@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.4)
+(FluutCAM 0.2.0-beta.5)
 (Project: Reference suite)
 (Post: fluut/planetcnc)
 (Layers: fluut/gcode@1.12, fluut/planetcnc@1.0)

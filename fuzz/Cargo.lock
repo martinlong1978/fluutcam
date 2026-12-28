@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-art"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-cam",
  "fluut-geom",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-cam"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "cavalier_contours",
  "fluut-geom",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-core"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-geom"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "glam",
  "libm",
@@ -454,7 +454,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-i18n"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluent-bundle",
  "thiserror",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-2d"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -475,7 +475,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-craftx"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-mesh"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-io-step"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "fluut-topo",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-model"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "crc32fast",
  "libm",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-path"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "libm",
@@ -533,7 +533,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-post"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "fluut-i18n",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-script"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-core",
  "fluut-model",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-sim"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "fluut-path",
@@ -572,7 +572,7 @@ dependencies = [
 
 [[package]]
 name = "fluut-topo"
-version = "0.2.0-beta.4"
+version = "0.2.0-beta.5"
 dependencies = [
  "fluut-geom",
  "libm",
