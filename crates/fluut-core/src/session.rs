@@ -43,12 +43,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+mod inlay_fit;
+mod inlays;
 mod model_notes;
 mod program;
 mod sizes;
 mod table;
 mod travel;
 
+pub use inlay_fit::{Contact, InlayFit};
 pub use program::{PROGRAM_CHECKS, SetupCheck, SimState, is_machine_risk, machine_risks};
 
 /// What to calculate.
@@ -1901,7 +1904,14 @@ impl Session {
         s.kind != SetupKind::Sheet || {
             let on = self.project.setup(&s.id).into_iter();
             let mut on = on.flat_map(|s| &s.artwork);
-            on.any(|x| (self.project.artwork(&x.artwork)).is_some_and(|a| a.source() == Some(id)))
+            let shows = |a: &str| {
+                let a = self.project.artwork(a);
+                a.is_some_and(|a| a.source() == Some(id))
+            };
+            on.any(|x| shows(&x.artwork)) || {
+                let mut plugs = self.project.inlays.iter();
+                plugs.any(|i| i.plug.setup.as_ref() == Some(&s.id) && shows(&i.artwork))
+            }
         }
     }
 
@@ -1980,6 +1990,7 @@ impl Session {
         let project = divided.project();
         let resolved = resolve_all(project);
         let plan = stock_plan(&divided, &resolved, targets, &self.tools);
+        let meeting = self.halves_that_meet(&divided, &resolved);
         // The final in-process stock of each Setup a later one carries.
         let mut finals: BTreeMap<String, LayeredStock> = BTreeMap::new();
         for (si, (s, rs)) in project.setups.iter().zip(&resolved).enumerate() {
@@ -2038,6 +2049,15 @@ impl Session {
                 if !unproven.is_empty() {
                     let d = unproven.iter().map(|u| u.diagnostic(Some(&t.id)));
                     reports.push(report(JobState::Broken, d.collect(), None));
+                    continue;
+                }
+                // A half of an inlay that cannot be cut, or that another one on
+                // the Sheet would spoil. This is not in the hash of the
+                // results, so it is asked before they are.
+                let mut errors = divided.part(&t.id).map_or(Vec::new(), |p| p.errors.clone());
+                errors.extend(meeting.get(&t.id).into_iter().flatten().cloned());
+                if !errors.is_empty() {
+                    reports.push(report(JobState::Failed, errors, None));
                     continue;
                 }
                 let hash = graph
@@ -2137,8 +2157,9 @@ impl Session {
                 // result has.
                 let on_sheet = match rs.kind {
                     SetupKind::Sheet => {
-                        let taken =
-                            crate::artwork::picked(&self.artwork_on(rs), divided.picks_of(t));
+                        // With the plugs, which are artwork of the parts.
+                        let on = crate::artwork::on_sheet(project, &self.store, rs);
+                        let taken = crate::artwork::picked(&on, divided.picks_of(t));
                         match SetupGeometry::transformed(&taken.geometry.bodies, &fr.to_work) {
                             Ok(g) => Some(g),
                             Err(e) => {
@@ -2168,7 +2189,7 @@ impl Session {
                     post,
                     in_process,
                     flat_of: divided.part(&t.id).and_then(|p| p.flat_of(&self.tools)),
-                    inlay: None,
+                    inlay: divided.part(&t.id).and_then(|p| p.inlay),
                     rotary: fr.rotary_info().map(|i| RotaryInfo {
                         machine_axis: rotary_axis(&machine),
                         ..i
@@ -2224,6 +2245,7 @@ impl Session {
                 rep.diagnostics.push(d.clone());
             }
         }
+        self.add_missing_halves(&mut reports);
         self.add_length_warnings(&mut reports);
         self.add_size_warnings(&mut reports);
         self.add_model_warnings(&mut reports);
@@ -2980,10 +3002,8 @@ fn stock_plan(
     tools: &fluut_model::tools::ToolStore,
 ) -> Vec<SetupPlan> {
     let p = divided.project();
-    // Who names a plan means all its parts.
-    let wants = |ids: &Vec<String>, id: &String| {
-        ids.contains(id) || divided.part(id).is_some_and(|x| ids.contains(&x.plan))
-    };
+    // Who names a plan means all its parts, and who names an inlay both halves.
+    let wants = |ids: &Vec<String>, id: &String| ids.iter().any(|x| divided.is_of(id, x));
     let mut plan: Vec<SetupPlan> = p
         .setups
         .iter()

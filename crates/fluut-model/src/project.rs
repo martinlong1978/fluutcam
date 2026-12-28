@@ -19,15 +19,13 @@ mod write;
 mod tests;
 
 pub use artwork::{Artwork, ArtworkKind, Placed, artwork_value};
-pub use inlay::{Half, HalfSpec, Inlay, Row, half_id, half_of, rows};
+pub use inlay::{HALF_KEYS, Half, HalfSpec, INLAY_KEYS, Inlay, Row, half_id, half_of, rows};
 pub use read::{LoadError, Loaded, read};
 pub use shape::{CornerStyle, Corners, MAX_POINTS, MAX_SIZE, PathPiece, ShapeCurve, pieces};
 pub use write::write;
 
 pub(crate) use artwork::{ARTWORK_KEYS, PLACED_KEYS, placed_value, write_artwork, write_placed};
-pub(crate) use inlay::{
-    HALF_KEYS, INLAY_KEYS, check_rows, half_value, inlay_value, row_ids, set_rows, write_inlay,
-};
+pub(crate) use inlay::{check_rows, half_value, inlay_value, row_ids, set_rows, write_inlay};
 pub(crate) use read::{Cx, SETUP_KEYS, TOOLPATH_KEYS, check_ids, parse, wrong_in_sheet};
 pub(crate) use write::{
     setup as write_setup, setup_value, source as write_source, toolpath as write_toolpath,

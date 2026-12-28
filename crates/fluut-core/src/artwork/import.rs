@@ -62,7 +62,9 @@ pub fn free_artwork_id(p: &Project) -> String {
         .flat_map(|t| t.params.selections());
     let picked = picks.filter_map(|(_, s)| Some(s.in_artwork()?.0.to_owned()));
     let ids = p.ids().map(str::to_owned);
-    next_id(&ids.chain(picked).collect(), "a")
+    // An inlay keeps the id of removed artwork too, and must not get another.
+    let inlaid = p.inlays.iter().map(|i| i.artwork.clone());
+    next_id(&ids.chain(picked).chain(inlaid).collect(), "a")
 }
 
 impl DrawingLook {

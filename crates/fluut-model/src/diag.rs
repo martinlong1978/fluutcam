@@ -3,7 +3,7 @@
 //! Diagnostics with stable codes (D15 §1.7).
 
 use crate::params::{PValue, ToolpathTypeId};
-use crate::project::{Project, part_of, plan_id};
+use crate::project::{Half, Inlay, PART, Project, half_id, half_of, part_of, plan_id};
 use std::fmt;
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -89,6 +89,9 @@ impl Diagnostic {
         let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
         // A project divided into the parts has the id itself, and in its
         // name that of the tool.
+        if let Some(i) = half_of(id).and_then(|(i, h)| Some((project.inlay(i)?, h))) {
+            return Some(inlay_place(project, id, i));
+        }
         let found = project.toolpath(id).map(|x| (x, true));
         let found = found.or_else(|| Some((project.toolpath(plan_id(id))?, false)));
         Some(match found {
@@ -128,6 +131,39 @@ impl Diagnostic {
         let place = place.map_or_else(String::new, |p| format!(" [{p}]"));
         format!("{sev}{place} {}: {}", self.code, self.message)
     }
+}
+
+/// The place of the half or part `id` of an inlay: `Setup "Lid", inlay
+/// "Star", pocket, tool "v60"`.
+fn inlay_place(project: &Project, id: &str, (i, half): (&Inlay, Half)) -> String {
+    let name = |n: &str, id: &str| if n.trim().is_empty() { id } else { n }.to_owned();
+    let mut out = String::new();
+    if let Some(s) = i.half(half).setup.as_deref() {
+        let s = project
+            .setup(s)
+            .map_or(s.to_owned(), |s| name(&s.name, &s.id));
+        out = format!("Setup \"{s}\", ");
+    }
+    out.push_str(&format!(
+        "inlay \"{}\", {}",
+        name(&i.name, &i.id),
+        half.as_str()
+    ));
+    let part = id.strip_prefix(&half_id(&i.id, half));
+    let part = part.and_then(|r| r.strip_prefix(PART)?.parse::<usize>().ok());
+    if let Some(n) = part {
+        let mill = n.checked_sub(1).and_then(|n| i.clear_tools.get(n));
+        let tool = match mill.map(|e| e.get("tool")) {
+            Some(Some(PValue::Enum(r))) => r.as_str(),
+            // After the tools for the floors comes the V tool.
+            _ => &i.tool,
+        };
+        let tool = tool.rsplit_once('#').map_or(tool, |x| x.1);
+        if !tool.is_empty() {
+            out.push_str(&format!(", tool \"{tool}\""));
+        }
+    }
+    out
 }
 
 impl fmt::Display for Diagnostic {

@@ -1,0 +1,56 @@
+format  = "fluut.project/1.5"
+name    = "Star inlay"
+units   = "mm"
+machine = "fluut/generic-3axis-router@1"
+
+[[artwork]]
+id       = "a1"
+name     = "Star"
+kind     = "star"
+points   = 5
+diameter = 60
+inner    = 30
+
+[[inlay]]
+id           = "i1"
+name         = "Star"
+kind         = "v"
+artwork      = "a1"
+tool         = "fluut/starter#vbit-60"
+pocket_depth = 5
+glue_gap     = 0.5
+surface_gap  = 1
+border       = 10
+clear_tools  = ["fluut/starter#flat-6"]
+pocket       = { setup = "s1" }
+plug         = { setup = "s2", after = "t1", anchor = "centre", at = [0, 0], turn = 0 }
+
+[[setup]]
+id       = "s1"
+name     = "Lid"
+kind     = "sheet"
+material = "MDF"
+sheet    = { width = 120, length = 100, thickness = 9 }
+zero     = { method = "sheet", at = "front_left", z = "top" }
+
+  [[setup.artwork]]
+  artwork = "a1"
+  anchor  = "centre"
+  at      = [0, 0]
+
+[[setup]]
+id       = "s2"
+name     = "Contrast"
+kind     = "sheet"
+material = "MDF"
+sheet    = { width = 100, length = 100, thickness = 9 }
+zero     = { method = "sheet", at = "front_left", z = "top" }
+
+  [[setup.toolpath]]
+  id   = "t1"
+  name = "Change the sheet"
+  type = "manual_nc"
+
+    [setup.toolpath.passes]
+    kind = "stop"
+    text = "Clamp the sheet for the plug"

@@ -14,6 +14,7 @@
 - [Place artwork on a Sheet](Place-Artwork)
 - [The 2D view of a Sheet](2D-View)
 - [Draw shapes on a Sheet](Draw-Shapes)
+- [Make an inlay](Make-an-Inlay)
 - [Add a toolpath](Add-a-Toolpath)
 - [Templates](Templates)
 - [Calculate and simulate](Calculate-and-Simulate)

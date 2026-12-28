@@ -154,12 +154,7 @@ fn put_last(p: &mut Project, k: usize, half: Half, setup: String) {
 pub(super) fn apply(p: &mut Project, edit: &InlayEdit, ch: &mut Changed) -> R<()> {
     match edit {
         InlayEdit::Add { at, text } => {
-            let mut f = fragment(text)?;
-            let others = f.setups.len() + f.geometry.len() + f.artwork.len();
-            if f.inlays.len() != 1 || others > 0 {
-                return e("expected one [[inlay]] table");
-            }
-            let mut i = f.inlays.remove(0);
+            let mut i = inlay_from_text(text)?;
             let id = i.id.clone();
             ch.insert(id.clone());
             // Both come in one after the other.
@@ -257,6 +252,16 @@ pub(super) fn apply(p: &mut Project, edit: &InlayEdit, ch: &mut Changed) -> R<()
         }
     }
     Ok(())
+}
+
+/// The inlay of a text with one `[[inlay]]` table.
+pub fn inlay_from_text(text: &str) -> R<Inlay> {
+    let mut f = fragment(text)?;
+    let others = f.setups.len() + f.geometry.len() + f.artwork.len();
+    if f.inlays.len() != 1 || others > 0 {
+        return e("expected one [[inlay]] table");
+    }
+    Ok(f.inlays.remove(0))
 }
 
 /// The inline value of `key` of an inlay as it is now; `None` for an absent

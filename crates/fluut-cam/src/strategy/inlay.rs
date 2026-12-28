@@ -38,9 +38,14 @@
 
 use super::pocket_2d::inside;
 use super::vcarve::Walls;
-use crate::drive::areas;
+use crate::chain::{Chain, chain_pieces};
+use crate::copies::{Use, distinct};
+use crate::drive::{areas, curve_pieces, nest};
+use crate::geometry::SetupGeometry;
 use crate::region::{Inside, Region2, Seg2};
 use fluut_geom::Point2;
+use fluut_model::Diagnostic;
+use fluut_model::params::{PValue, Params};
 
 /// The numbers of an inlay that its shape does not depend on, mm.
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -193,6 +198,21 @@ impl InlayCut {
     }
 }
 
+/// The region between the closed curves of `geometry` that a V-carving with
+/// these `params` picks. `None` when there is none, or a curve is an error,
+/// which the calculation gives.
+pub fn artwork_region(geometry: &SetupGeometry, params: &Params, tol: f64) -> Option<Region2> {
+    let Some(PValue::Selection(picks)) = params.get("geometry.drive_curves") else {
+        return None;
+    };
+    let pieces = curve_pieces(geometry, picks, tol / 4.0, "geometry.drive_curves").ok()?;
+    let chains = chain_pieces(pieces, geometry.tol_model().max(1e-5));
+    let closed: Vec<_> = chains.into_iter().filter(|c| c.path.closed).collect();
+    let chains = distinct(closed, 0.5 * tol, Use::Nest).chains;
+    let region = nest(chains.iter().map(Chain::ccw_loop).collect());
+    (!region.is_empty()).then_some(region)
+}
+
 /// What an artwork is too narrow for.
 #[derive(Clone, Default, Debug)]
 pub struct Narrow {
@@ -203,6 +223,8 @@ pub struct Narrow {
     /// Places where two shapes are one in both halves: they are closer
     /// together than the tip is wide.
     pub joined: Vec<Point2>,
+    /// Shapes whose plug ends in a ridge and has no flat face.
+    pub sharp: Vec<Point2>,
     /// How many shapes there are.
     pub shapes: usize,
 }
@@ -251,7 +273,95 @@ pub fn narrow(fit: &Fit, artwork: &Region2, tol: f64) -> Narrow {
         .filter(|a| fit.pocket().floor(a).is_empty())
         .map(inside)
         .collect();
+    out.sharp = (whole.iter())
+        .filter(|a| !fit.hole_at(a, 0.0).is_empty())
+        .filter(|a| fit.plug_at(a, fit.face()).is_empty())
+        .map(inside)
+        .collect();
     out
+}
+
+/// What the toolpath of the V tool says about the details of `artwork`, whose
+/// surface is at `top`: an error when nothing of it can be cut, and nothing
+/// for the ridge pass, which has the messages of the plug before it.
+pub(crate) fn messages(i: &InlayCut, artwork: &Region2, top: f64, tol: f64) -> Vec<Diagnostic> {
+    if i.step == Step::Ridge {
+        return Vec::new();
+    }
+    let fit = &i.fit;
+    let mm = |v: f64| {
+        let s = format!("{v:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    let at = |p: &[Point2]| p.iter().map(|p| [p.x(), p.y(), top]).collect::<Vec<_>>();
+    let wide = 2.0 * fit.tip;
+    if fit.hole_at(&fit.shape(artwork), 0.0).is_empty() {
+        let d = Diagnostic::error(
+            "inlay.detail.none",
+            format!(
+                "nothing of the artwork is wider than the tip of the V tool, {} mm: take a V \
+                 tool with a smaller tip, or make the artwork larger",
+                mm(wide)
+            ),
+        );
+        return vec![d];
+    }
+    let n = narrow(fit, artwork, tol);
+    let mut out = Vec::new();
+    let mut warn = |code: &str, places: &[Point2], m: String| {
+        if !places.is_empty() {
+            out.push(Diagnostic::warning(code, m).with_places(at(places)));
+        }
+    };
+    warn(
+        "inlay.detail.lost",
+        &n.lost,
+        format!(
+            "{} of the artwork no wider than the tip of the V tool, {} mm: they are cut in \
+             neither half",
+            count(n.lost.len(), "place is", "places are"),
+            mm(wide)
+        ),
+    );
+    warn(
+        "inlay.detail.joined",
+        &n.joined,
+        format!(
+            "{} of the artwork closer together than the tip of the V tool is wide, {} mm: they \
+             are joined there in both halves",
+            count(n.joined.len(), "pair of edges is", "pairs of edges are"),
+            mm(wide)
+        ),
+    );
+    let of = n.shapes;
+    if i.step == Step::Pocket {
+        warn(
+            "inlay.detail.shallow",
+            &n.shallow,
+            format!(
+                "{} of {of} too narrow for the depth of the pocket: they end in a V, and are \
+                 less deep. A shape needs {} mm for a floor",
+                count(n.shallow.len(), "shape is", "shapes are"),
+                mm(2.0 * (fit.tip + fit.pocket_depth * fit.tan))
+            ),
+        );
+    } else {
+        warn(
+            "inlay.detail.sharp",
+            &n.sharp,
+            format!(
+                "{} of {of} too narrow for a flat face on the plug: they end in a ridge, and \
+                 only their walls are glued. A shape needs {} mm for a face",
+                count(n.sharp.len(), "shape is", "shapes are"),
+                mm(2.0 * fit.face() * fit.tan)
+            ),
+        );
+    }
+    out
+}
+
+fn count(n: usize, one: &str, more: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { more })
 }
 
 #[cfg(test)]

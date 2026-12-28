@@ -74,6 +74,14 @@ impl ToolpathType for Engrave {
         let ridge = (input.inlay).filter(|i| i.step == Step::Ridge);
         let mut diags = s.prep.warnings.clone();
         diags.extend(start_not_cleared(input, &s, &w, e.line_depth));
+        if let (Some(i), Some(a)) = (&input.inlay, &s.artwork) {
+            let top = s.shapes.first().map_or(0.0, |x| x.0);
+            let all = super::inlay::messages(i, a, top, s.tol);
+            if all.iter().any(Diagnostic::is_error) {
+                return Err(CamError::Invalid(tag(all, tp)));
+            }
+            diags.extend(all);
+        }
         let fail = |m: String| {
             CamError::Invalid(tag(
                 vec![Diagnostic::error("cam.engrave.medial_axis", m)],

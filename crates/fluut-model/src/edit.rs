@@ -11,7 +11,7 @@ mod artwork;
 mod inlay;
 
 pub use artwork::ArtworkEdit;
-pub use inlay::{InlayEdit, half_field_text, inlay_field_text};
+pub use inlay::{InlayEdit, half_field_text, inlay_field_text, inlay_from_text};
 
 use crate::library::check_tool_ref;
 use crate::params::ToolpathTypeId;

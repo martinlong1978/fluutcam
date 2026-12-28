@@ -17,6 +17,10 @@
 //! each work offset. Without a stop to set it again, the second Setup would
 //! run with the zero of the first.
 //!
+//! **The two sheets of an inlay (#147).** The halves of an inlay on two
+//! Sheets are cut from two pieces of material. Without a stop the plug would
+//! be cut into the sheet that has the pocket.
+//!
 //! Besides those, what the user should know before the program runs (#174):
 //! which Setups have no good simulation ([`Session::simulation_checks`]), and
 //! which warnings mean that the machine may hit something ([`machine_risks`]).
@@ -27,7 +31,7 @@ use crate::frame::{Mount, SetupFrame};
 use crate::sim::{SimResult, SimSettings};
 use fluut_geom::Point3;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::{Setup, SetupKind, StockSpec, Toolpath};
+use fluut_model::project::{Half, Setup, SetupKind, StockSpec, Toolpath, half_of};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
 use fluut_model::{Diagnostic, Severity};
@@ -37,11 +41,12 @@ const NUMBER: &str = "cam.tool.number_shared";
 const NO_NUMBER: &str = "cam.tool.number_missing";
 const TURNED: &str = "setup.part.turned";
 const ZERO: &str = "setup.zero.shared_offset";
+const SHEET: &str = "inlay.sheet.change";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
 /// [`Session::program_warnings`].
-pub const PROGRAM_CHECKS: [&str; 4] = [NUMBER, NO_NUMBER, TURNED, ZERO];
+pub const PROGRAM_CHECKS: [&str; 5] = [NUMBER, NO_NUMBER, TURNED, ZERO, SHEET];
 
 /// The codes of the warnings that mean a possible collision, a cut into what
 /// should stay, or an end of the travel; one that ends with a dot stands for
@@ -201,6 +206,7 @@ impl Session {
         notes.extend(self.shared_numbers(&setups));
         notes.extend(self.turned_parts(&setups));
         notes.extend(self.new_zeros(&setups).0);
+        notes.extend(self.new_sheets(&setups));
         notes
     }
 
@@ -331,6 +337,71 @@ impl Session {
             }
         }
         (out, again)
+    }
+
+    /// Each Setup that cuts the other half of an inlay than a Setup before it
+    /// in the same work offset, with no stop between them to change the sheet
+    /// (#147). In another work offset the second sheet can lie ready.
+    fn new_sheets(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+        let resolved = resolve_all(&self.project);
+        let halves = |s: &Setup| -> BTreeSet<(String, Half)> {
+            (s.toolpaths.iter().filter(moves))
+                .filter_map(|t| half_of(&t.id))
+                .map(|(i, h)| (i.to_owned(), h))
+                .collect()
+        };
+        let mut out = Vec::new();
+        // The Setups so far with no stop since their last cut.
+        let mut before: Vec<(&Setup, &str)> = Vec::new();
+        for &s in setups {
+            let Some(r) = resolved.iter().flatten().find(|r| r.id == s.id) else {
+                continue;
+            };
+            let own = halves(s);
+            let mut first = true;
+            let mut stopped = false;
+            for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
+                if !moves(&t) {
+                    if is_stop(t) {
+                        before.clear();
+                        stopped = true;
+                    }
+                    continue;
+                }
+                stopped = false;
+                if !std::mem::take(&mut first) {
+                    continue;
+                }
+                let of_one = before.iter().find_map(|(b, offset)| {
+                    let other = halves(b);
+                    let mut both = own.iter().filter(|(i, h)| {
+                        *offset == r.work_offset && other.contains(&(i.clone(), h.other()))
+                    });
+                    both.next().map(|(i, h)| (*b, i, *h))
+                });
+                if let Some((last, i, h)) = of_one {
+                    let name = self.project.inlay(i).map_or(i.as_str(), |i| i.title());
+                    out.push(ProgramNote {
+                        code: SHEET,
+                        toolpaths: vec![t.id.clone()],
+                        message: format!(
+                            "\"{last}\" cuts the {other} of the inlay \"{name}\" and \"{next}\" the \
+                             {half}, and the program does not stop between them to change the \
+                             sheet: both would be cut into one. Make a program for each Setup, or \
+                             add a Manual NC toolpath of the kind Stop at the start of \"{next}\"",
+                            other = h.other().as_str(),
+                            half = h.as_str(),
+                            next = s.name,
+                            last = last.name,
+                        ),
+                    });
+                }
+            }
+            if !first && !stopped {
+                before.push((s, &r.work_offset));
+            }
+        }
+        out
     }
 
     /// The Setups of a program whose work zero the operator sets again at a

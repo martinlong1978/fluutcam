@@ -405,6 +405,41 @@ The messages on this page have a code. The window also writes a log file with te
 | `model.tools.load` | error |  | A file could not be read, or the project and its model disagree. The message names the file. |
 | `model.tools.warning` | warning | …: … | A file could not be read, or the project and its model disagree. The message names the file. |
 
+## Inlays (`inlay`)
+
+| Code | Kind | Message | What it means and what to do |
+|---|---|---|---|
+| `inlay.add` | error |  | The inlay could not be added. The message says why. |
+| `inlay.artwork.missing` | error | the artwork `…` of "…" is not in the project | The artwork that the inlay is made from was taken out of the project. Bring it back with Undo, or give the inlay other artwork. |
+| `inlay.artwork.unplaced` | error | … is not on the Sheet of the pocket: place it there | The pocket is cut where its artwork lies on the Sheet. Place the artwork on the Sheet of the pocket. The plug has a place of its own and needs no artwork on its Sheet. |
+| `inlay.border.range` | error | the border round the plug must be above 0, not … | The border is how far the sheet is cleared round the plug. It must be above 0. |
+| `inlay.border.small` | error | the border round the plug of "…" is … mm, and it must be more than … mm: that is where the widest tool goes round the plug | The tools that clear the sheet round the plug must fit between the plug and the border. Give a larger border, or a smaller tool in `clear_tools`. |
+| `inlay.clear_tools.missing` | error | the tool `…`, which clears the floors of "…", is not in any loaded tool library | Load the tool library that has the tool, or take the tool out of `clear_tools`. |
+| `inlay.clear_tools.shape` | error | `…` cannot clear the floors of "…": they are flat, and need an end mill with a flat end | `clear_tools` takes flat and bull nose end mills. Without one the V tool clears the floors itself, which takes longer. |
+| `inlay.detail.joined` | warning | … of the artwork closer together than the tip of the V tool is wide, … mm: they are joined there in both halves | The tool does not go between two edges that are this close. The material between them is cut away in the pocket and stays on the plug, so the halves still fit, but the line between the shapes is gone. Take a V tool with a smaller tip, or move the shapes apart. |
+| `inlay.detail.lost` | warning | … of the artwork no wider than the tip of the V tool, … mm: they are cut in neither half | These places are no wider than the flat tip of the V tool. They are in neither half, so the halves still fit. For the full detail take a V tool with a smaller tip, or make the artwork larger. |
+| `inlay.detail.none` | error | nothing of the artwork is wider than the tip of the V tool, … mm: take a V tool with a smaller tip, or make the artwork larger | The flat tip of the V tool is wider than everything in the artwork. Take a V tool with a smaller tip, or make the artwork larger. |
+| `inlay.detail.shallow` | warning | … of … too narrow for the depth of the pocket: they end in a V, and are less deep. A shape needs … mm for a floor | Nothing to do if you accept it. The two walls meet above the depth of the pocket, so there is no floor and less glue. The halves still fit. A smaller depth or a V tool with a smaller angle gives these shapes a floor. |
+| `inlay.detail.sharp` | warning | … of … too narrow for a flat face on the plug: they end in a ridge, and only their walls are glued. A shape needs … mm for a face | Nothing to do if you accept it. The plug ends in an edge there and has no flat face, so only the walls hold the glue. The halves still fit. |
+| `inlay.fit.stale` | error | simulate both halves of "…" first: the … … | The halves are compared as the simulation left them. Calculate and simulate the Sheets of both halves, and ask again. |
+| `inlay.gap.small` | error | … is … mm. The point of the V tool leaves ridges on the floor, and the plug would stand on them: give a gap of … mm or more, or take a V tool with a flat tip | The V tool clears the floors in passes and leaves small ridges between them. The gap must have room for them. An end mill in `clear_tools` does not change this: the V tool still cuts where the end mill cannot reach. |
+| `inlay.glue_gap.range` | error | the glue gap, … mm, must be less than the depth of the pocket, … mm: the plug would not reach into it | The glue gap is the space between the floor of the pocket and the face of the plug. It must be 0 or more, and less than the depth of the pocket. |
+| `inlay.half.missing` | warning | the … of "…" is on no Sheet, so nothing cuts it… | One half of the inlay is on no Sheet, so no program cuts it. Give its `setup`, or leave it if you only want the other half. |
+| `inlay.missing` | error | inlay `…` is not in the project | Name an inlay of the project by its id, such as `i1`. |
+| `inlay.overlap` | error | … and … are too close to each other on this Sheet: one cuts into the other near X… Y…. The floor round a plug goes as far as its border, and its wall is wider at the top | Move the plug, or the artwork of the pocket, so that the two do not touch. A plug needs its border and the width of its wall round it, and nothing else may be cut there. Two plugs may share the floor between them. |
+| `inlay.plug.place` | error | the place of the plug is no number | Type numbers for the place and the turn of the plug. |
+| `inlay.pocket_depth.missing` | error | give the depth of the pocket of "…" | There is no usual depth, because a guess would be cut. 4 to 6 mm is common in sheets of 9 mm and more. |
+| `inlay.pocket_depth.range` | error | the depth of the pocket must be above 0, not … | Give the depth of the pocket in the sheet, above 0. |
+| `inlay.setup.kind` | error | the … of "…" is on Setup `…`, which is no Sheet | Both halves are cut from flat sheets. Put the half on a Setup of the kind `sheet`. |
+| `inlay.sheet.change` | error or warning |  | The two halves are on two Sheets with the same work offset. A program for both would go on with the plug in the sheet that has the pocket, so posting stops. Post each Setup on its own. Or add a **Manual NC** toolpath of the kind **Stop** at the start of the second Sheet, and change the sheet there. If both sheets lie on the table at one time, give the second one its own work offset. An optional stop does not count. |
+| `inlay.sheet.thin` | error | the … of "…" needs … mm, and its sheet is … mm thick: nothing would be left under it | The pocket must not go through its sheet, and the plug must stay on its sheet until you cut it off. Give a smaller depth, or a thicker sheet. The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep. |
+| `inlay.stepover.ridges` | error | with a stepover of … mm the V tool leaves ridges on the floor that are higher than the gap over it, and the plug would stand on them. The most is … mm | Leave `stepover` out: FluutCAM then takes one that leaves ridges lower than both gaps. Or give a smaller one, or larger gaps. |
+| `inlay.surface_gap.range` | error | the gap between the sheets must not be below 0, and it is … | The surface gap is the space that stays between the two sheets when they are glued together. It must be 0 or more. |
+| `inlay.tool.cone` | error | the … of "…" is … mm deep, and the cone of the V tool is … mm high: the shank would cut the walls. Take a larger V tool, or a smaller depth | The V tool must reach the floor of both halves with its cone. Above the cone it is a cylinder, which would cut into the walls. The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep, which can be more than the pocket. |
+| `inlay.tool.flute` | error | the … of "…" is … mm deep, and the flutes of the V tool are … mm long | The cutting edges of the V tool are shorter than the cut is deep. Take a smaller depth or another tool, or correct the flute length in the tool library. |
+| `inlay.tool.missing` | error | "…" has no V tool | Choose the V tool of the inlay. One V tool cuts both halves, so that their walls have the same angle. |
+| `inlay.tool.shape` | error | "…" needs a V tool with its angle, and `…` is none | The walls of an inlay need a tool of the shape `v` with its angle. Choose another tool, or give its angle in the tool library. |
+
 ## Simulation (`sim`)
 
 | Code | Kind | Message | What it means and what to do |

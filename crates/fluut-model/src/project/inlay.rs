@@ -234,7 +234,7 @@ pub(crate) fn set_rows(p: &mut Project, order: &[String]) {
 }
 
 /// The keys of an inlay that can change, in file order after `id`.
-pub(crate) const INLAY_KEYS: [&str; 12] = [
+pub const INLAY_KEYS: [&str; 12] = [
     "name",
     "artwork",
     "tool",
@@ -250,7 +250,7 @@ pub(crate) const INLAY_KEYS: [&str; 12] = [
 ];
 
 /// The keys of a half, in file order. A pocket has no place of its own.
-pub(crate) const HALF_KEYS: [&str; 6] = ["setup", "after", "enabled", "anchor", "at", "turn"];
+pub const HALF_KEYS: [&str; 6] = ["setup", "after", "enabled", "anchor", "at", "turn"];
 
 /// The keys of a half that say where it lies.
 const PLACE: [&str; 3] = ["anchor", "at", "turn"];

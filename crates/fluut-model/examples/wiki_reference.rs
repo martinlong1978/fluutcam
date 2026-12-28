@@ -686,9 +686,10 @@ fn is_code(s: &str) -> bool {
     let first = parts.next().unwrap_or("");
     // `import.craftx.*`: the exchange file reader. The post and tool
     // importers' `import.*` codes are not diagnostics of a project.
-    if !["param", "cam", "setup", "project", "model", "sim", "post"].contains(&first)
-        && !s.starts_with("import.craftx.")
-    {
+    let of = [
+        "param", "cam", "setup", "project", "model", "sim", "post", "inlay",
+    ];
+    if !of.contains(&first) && !s.starts_with("import.craftx.") {
         return false;
     }
     s.contains('.')
@@ -937,6 +938,7 @@ fn diagnostics_page(cat: &BTreeMap<String, String>, tx: &Texts) -> String {
             "The project: its machine and tool libraries (`project`)",
         ),
         ("model", "Project and model files (`model`)"),
+        ("inlay", "Inlays (`inlay`)"),
         ("sim", "Simulation (`sim`)"),
         ("post", "Posting (`post`)"),
         ("import", "Linked model files (`import`)"),

@@ -133,6 +133,61 @@ fn whole_report(id: &str, parts: &[Map]) -> Option<Map> {
     Some(out)
 }
 
+/// Calculates `id`, a toolpath or an inlay, and gives the report about it;
+/// `None` when nothing in the project is calculated for it.
+pub(super) fn calculate(rt: &Rt, generation: u64, id: &str) -> Res<Option<Map>> {
+    let mut g = rt.at(generation)?;
+    let r = run_calc(rt, &mut g, &Targets::Toolpaths(vec![id.to_owned()]))?;
+    // There can be reports about the toolpaths before it, whose stock it
+    // needs.
+    let parts = parts(g.session()?, id);
+    let mine = |m: &Map| {
+        let of = m.get("toolpath").map(ToString::to_string);
+        of.is_some_and(|t| parts.contains(&t))
+    };
+    let r = r.into_iter().map(Dynamic::cast::<Map>).filter(mine);
+    Ok(whole_report(id, &r.collect::<Vec<_>>()))
+}
+
+/// The state of `id`, a toolpath or an inlay.
+pub(super) fn state_of(g: &State, id: &str) -> Res<String> {
+    let s = g.session()?;
+    let graph = s.graph();
+    let parts = parts(s, id);
+    let of = |id: &String| {
+        if s.result(id).is_some() {
+            return "done";
+        }
+        let hash = graph.hash(&NodeId::Result(id.clone())).unwrap_or_default();
+        match g.calc.get(id) {
+            Some(c) if c.failed && c.hash == hash => "error",
+            Some(c) if !c.failed => "stale",
+            _ => "not_calculated",
+        }
+    };
+    // Of several tools the state that asks for the most.
+    let all: Vec<&str> = parts.iter().map(of).collect();
+    let worst = ["error", "not_calculated", "stale"];
+    let worst = worst.into_iter().find(|w| all.contains(w));
+    let none = if all.is_empty() {
+        "not_calculated"
+    } else {
+        "done"
+    };
+    Ok(worst.unwrap_or(none).into())
+}
+
+/// The messages of the last calculation of `id`, a toolpath or an inlay.
+pub(super) fn diagnostics_of(g: &State, id: &str) -> Res<Array> {
+    let mut out = Array::new();
+    for id in parts(g.session()?, id) {
+        if let Some(c) = g.calc.get(&id) {
+            out.extend(diag_array(&c.diagnostics));
+        }
+    }
+    Ok(out)
+}
+
 impl ToolpathH {
     pub(crate) fn new(rt: Rt, generation: u64, id: &str) -> ToolpathH {
         ToolpathH {
@@ -197,27 +252,7 @@ impl ToolpathH {
     }
 
     fn state(&mut self) -> Res<String> {
-        self.with(|g, _, t| {
-            let s = g.session()?;
-            let graph = s.graph();
-            let parts = parts(s, &t.id);
-            let of = |id: &String| {
-                if g.session().is_ok_and(|s| s.result(id).is_some()) {
-                    return "done";
-                }
-                let hash = graph.hash(&NodeId::Result(id.clone())).unwrap_or_default();
-                match g.calc.get(id) {
-                    Some(c) if c.failed && c.hash == hash => "error",
-                    Some(c) if !c.failed => "stale",
-                    _ => "not_calculated",
-                }
-            };
-            // Of several tools the state that asks for the most.
-            let all: Vec<&str> = parts.iter().map(of).collect();
-            let worst = ["error", "not_calculated", "stale"];
-            let worst = worst.into_iter().find(|w| all.contains(w));
-            Ok(worst.unwrap_or("done").into())
-        })
+        self.with(|g, _, t| state_of(g, &t.id))
     }
 
     fn summary(&mut self) -> Res<Dynamic> {
@@ -362,39 +397,15 @@ pub(super) fn register(e: &mut Engine) {
     });
     e.register_fn("to_map", GroupH::local_map);
     e.register_fn("calculate", |h: &mut ToolpathH| -> Res<Map> {
-        let id = h.id.clone();
-        let rt = h.rt.clone();
-        let mut g = h.rt.at(h.generation)?;
-        let r = run_calc(&rt, &mut g, &Targets::Toolpaths(vec![id.clone()]))?;
-        // There can be reports about the toolpaths before it, whose stock it
-        // needs.
-        let parts = parts(g.session()?, &id);
-        let mine = |m: &Map| {
-            let of = m.get("toolpath").map(ToString::to_string);
-            of.is_some_and(|t| parts.contains(&t))
-        };
-        let r: Vec<Map> = r
-            .into_iter()
-            .map(Dynamic::cast::<Map>)
-            .filter(mine)
-            .collect();
-        match whole_report(&id, &r) {
+        match calculate(&h.rt, h.generation, &h.id)? {
             Some(m) => Ok(m),
-            None => fail(format!("toolpath `{id}` is no longer in the project")),
+            None => fail(format!("toolpath `{}` is no longer in the project", h.id)),
         }
     });
     e.register_get("state", ToolpathH::state);
     e.register_get("result_summary", ToolpathH::summary);
     e.register_get("diagnostics", |h: &mut ToolpathH| -> Res<Array> {
-        let id = h.id.clone();
-        let g = h.rt.at(h.generation)?;
-        let mut out = Array::new();
-        for id in parts(g.session()?, &id) {
-            if let Some(c) = g.calc.get(&id) {
-                out.extend(diag_array(&c.diagnostics));
-            }
-        }
-        Ok(out)
+        diagnostics_of(&*h.rt.at(h.generation)?, &h.id)
     });
     e.register_fn("remove", |h: &mut ToolpathH| -> Res<()> {
         let id = h.id.clone();

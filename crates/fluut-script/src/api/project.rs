@@ -3,6 +3,7 @@
 //! `Project` (D12b §3).
 
 use super::artwork::ArtworkH;
+use super::inlay::InlayH;
 use super::model::ModelH;
 use super::setup::SetupH;
 use super::toolpath::{ToolpathH, report_map, run_calc};
@@ -11,7 +12,7 @@ use crate::perm::Access;
 use crate::value::{inline, to_toml};
 use fluut_core::{PostOptions, Targets};
 use fluut_model::DefRef;
-use fluut_model::edit::{ArtworkEdit, Edit};
+use fluut_model::edit::{ArtworkEdit, Edit, inlay_from_text};
 use fluut_model::library::DefKind;
 use fluut_model::project::{Artwork, GeometrySource, Project};
 use fluut_model::template::Target;
@@ -221,6 +222,57 @@ impl ProjectH {
             Ok(id)
         })?;
         Ok(self.artwork_h(&id))
+    }
+
+    fn inlay_h(&self, id: &str) -> InlayH {
+        InlayH::new(self.rt.clone(), self.generation, id)
+    }
+
+    fn inlays(&mut self) -> Res<Array> {
+        let ids: Vec<String> = self.with(|g| {
+            let all = g.session()?.project.inlays.iter();
+            Ok(all.map(|i| i.id.clone()).collect())
+        })?;
+        Ok(ids
+            .iter()
+            .map(|id| Dynamic::from(self.inlay_h(id)))
+            .collect())
+    }
+
+    fn one_inlay(&mut self, key: &str) -> Res<InlayH> {
+        let id = self.with(|g| {
+            let p = &g.session()?.project;
+            by_name("inlay", key, p.inlays.iter(), |i| &i.id, |i| &i.name).map(|i| i.id.clone())
+        })?;
+        Ok(self.inlay_h(&id))
+    }
+
+    /// The keys are those of `[[inlay]]`. `pocket` and `plug` are maps, or a
+    /// Setup alone; `artwork` may be the object itself.
+    fn add_inlay(&mut self, map: Map) -> Res<InlayH> {
+        let id = self.with(|g| {
+            let mut text = String::from("[[inlay]]\nid = \"new\"\n");
+            if !map.contains_key("kind") {
+                text.push_str("kind = \"v\"\n");
+            }
+            for (k, v) in &map {
+                let v = match k.as_str() {
+                    "id" => return fail("an inlay gets its own `id`; leave the key out"),
+                    "artwork" => super::artwork::artwork_id(g, v)?.into(),
+                    "pocket" | "plug" => super::inlay::half_map(v),
+                    _ => v.clone(),
+                };
+                match super::inlay::setting_value(k, &v)? {
+                    Some(x) => text.push_str(&format!("{k} = {}\n", inline(&x))),
+                    None => return fail(format!("`{k}` is `()`; leave the key out instead")),
+                }
+            }
+            let new = inlay_from_text(&text).or_else(|e| fail(e.to_string()))?;
+            g.ensure_group()?;
+            let s = g.session_mut()?;
+            s.add_inlay(new).or_else(|d| fail(d.message))
+        })?;
+        Ok(self.inlay_h(&id))
     }
 
     fn import_artwork(&mut self, path: &str, unit: Option<String>) -> Res<ArtworkH> {
@@ -459,6 +511,9 @@ pub(super) fn register(e: &mut Engine) {
     e.register_fn("toolpath", ProjectH::toolpath);
     e.register_fn("add_setup", ProjectH::add_setup);
     e.register_get("artwork", ProjectH::artwork);
+    e.register_get("inlays", ProjectH::inlays);
+    e.register_fn("inlay", ProjectH::one_inlay);
+    e.register_fn("add_inlay", ProjectH::add_inlay);
     e.register_fn("artwork", ProjectH::one_artwork);
     e.register_fn("add_artwork", ProjectH::add_artwork);
     e.register_fn("import_artwork", |h: &mut ProjectH, path: &str| {
