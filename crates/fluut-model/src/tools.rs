@@ -308,6 +308,8 @@ impl fmt::Display for ToolRef {
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct ToolStore {
     libs: BTreeMap<(String, Version), ToolLibrary>,
+    /// Built-in libraries whose changed file has an error, and that error.
+    broken: BTreeMap<String, String>,
 }
 
 impl ToolStore {
@@ -319,6 +321,30 @@ impl ToolStore {
     /// replaces it.
     pub fn insert(&mut self, lib: ToolLibrary) {
         self.libs.insert((lib.id.clone(), lib.version()), lib);
+    }
+
+    /// Says that the file of the built-in library `id` cannot be used.
+    pub fn insert_broken(&mut self, id: &str, why: &str) {
+        self.broken.insert(id.to_owned(), why.to_owned());
+    }
+
+    /// The error in the file of a built-in library, when that is why the
+    /// tool `r` is not found.
+    pub fn problem(&self, r: &str) -> Option<&str> {
+        if self.get(r).is_some() {
+            return None;
+        }
+        let r = ToolRef::parse(r)?;
+        let (mut id, mut req) = (r.library, r.version);
+        for _ in 0..MAX_DEPTH {
+            if let Some(why) = self.broken.get(&id) {
+                return Some(why);
+            }
+            let lib = self.library(&id, req)?;
+            let parent = DefRef::parse(lib.extends.as_deref()?).ok()?;
+            (id, req) = (parent.id, parent.version);
+        }
+        None
     }
 
     /// Every library, by id and then version.

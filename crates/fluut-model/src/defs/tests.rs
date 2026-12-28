@@ -296,3 +296,87 @@ fn def_requires_id_and_version() {
     assert_eq!(Def::from_toml("id='a'"), Err(DefError::Missing("version")));
     assert!(matches!(Def::from_toml("id="), Err(DefError::Toml(_))));
 }
+
+fn changed(text: &str, error: Option<&str>) -> Def {
+    let mut def = Def::from_toml(text).unwrap();
+    def.changed = Some(Arc::new(ChangedFile {
+        id: def.id.clone(),
+        file: format!("dir/{}.toml", def.id),
+        text: text.to_owned(),
+        newer_original: false,
+        error: error.map(str::to_owned),
+    }));
+    def
+}
+
+#[test]
+fn a_line_is_that_of_the_key_or_of_the_table_around_it() {
+    let text =
+        "id = 'a'\n\n[words.X]\nprefix = 'X'\nwhen = 'changed'\n[[axis.rotary]]\nname = 'A'\n";
+    assert_eq!(line_of(text, "id"), Some(1));
+    assert_eq!(line_of(text, "words.X.when"), Some(5));
+    assert_eq!(line_of(text, "words.X.decimals"), Some(3));
+    assert_eq!(line_of(text, "axis.rotary[0]"), Some(6));
+    assert_eq!(line_of(text, "nothing"), None);
+    assert_eq!(line_of("id = ", "id"), None);
+}
+
+/// A changed built-in file is named, with the line, by what is wrong in it,
+/// also where the definition that is asked for is another one.
+#[test]
+fn an_error_in_a_changed_file_says_the_file_and_the_line() {
+    let mut s = store(&["id = 'child'\nversion = '1.0'\nextends = 'root@1'"]);
+    s.insert(changed(
+        "id = 'root'\nversion = '1.0'\nmixins = ['gone@1']",
+        None,
+    ));
+    let e = resolve(&s, &r("child"), &NoModes).unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        "dir/root.toml:3: definition not found: gone@1"
+    );
+    // A table that cannot be merged.
+    let mut s = store(&[]);
+    s.insert(changed(
+        "id = 'root'\nversion = '1.0'\n[a]\nx = 1\n[a.b]\nmode = 'append'",
+        None,
+    ));
+    let e = resolve(&s, &r("root"), &NoModes).unwrap_err().to_string();
+    assert!(e.starts_with("dir/root.toml:5: a.b: "), "{e}");
+}
+
+/// A file that cannot be used is an error for all that need it: there is no
+/// other definition in its place.
+#[test]
+fn a_file_with_an_error_stops_what_uses_it_and_nothing_else() {
+    let mut s = store(&[
+        "id = 'child'\nversion = '1.0'\nmixins = ['bad@1']",
+        "id = 'other'\nversion = '1.0'\nx = 1",
+    ]);
+    s.insert(changed(
+        "id = 'bad'\nversion = '1.0'",
+        Some("dir/bad.toml:2: what"),
+    ));
+    for id in ["bad", "child"] {
+        let e = resolve(&s, &r(id), &NoModes).unwrap_err();
+        assert_eq!(e, DefError::File("dir/bad.toml:2: what".into()), "{id}");
+    }
+    assert!(resolve(&s, &r("other"), &NoModes).is_ok());
+}
+
+#[test]
+fn a_finding_is_placed_in_the_changed_layer_that_gives_the_key() {
+    let mut s = store(&["id = 'child'\nversion = '1.0'\nextends = 'root@1'\n[a]\ny = 2"]);
+    s.insert(changed("id = 'root'\nversion = '1.0'\n[a]\nx = 1", None));
+    let d = resolve(&s, &r("child"), &NoModes).unwrap();
+    let ids: Vec<&str> = d.changed.iter().map(|(_, c)| c.id.as_str()).collect();
+    assert_eq!(ids, ["root"]);
+    assert_eq!(d.place("`a.x` is bad"), "dir/root.toml:4: `a.x` is bad");
+    let other = d.place("a.y is bad");
+    assert!(
+        other.contains("a.y is bad") && other.contains("dir/root.toml"),
+        "{other}"
+    );
+    let plain = resolve(&store(&["id = 'p'\nversion = '1.0'"]), &r("p"), &NoModes).unwrap();
+    assert_eq!(plain.place("a.x"), "a.x");
+}

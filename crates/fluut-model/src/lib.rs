@@ -45,8 +45,8 @@ pub mod tools;
 pub mod validate;
 
 pub use defs::{
-    Def, DefError, DefRef, DefStore, DefWarning, LayerId, MAX_DEPTH, MemStore, ModeMerger, NoModes,
-    Resolved, Version, VersionReq, apply_overrides, resolve,
+    ChangedFile, Def, DefError, DefRef, DefStore, DefWarning, LayerId, MAX_DEPTH, MemStore,
+    ModeMerger, NoModes, Resolved, Version, VersionReq, apply_overrides, resolve,
 };
 pub use diag::{Diagnostic, Severity};
 pub use params::{

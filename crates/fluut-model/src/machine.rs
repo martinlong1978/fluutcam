@@ -421,6 +421,15 @@ impl Machine {
     /// Resolves `r` through `store` and reads the result.
     pub fn resolve(store: &dyn DefStore, r: &DefRef) -> Result<Machine, DefError> {
         let resolved = resolve(store, r, &NoModes)?;
+        // An error that a changed built-in file gives names it and its line.
+        let changed = (!resolved.changed.is_empty()).then(|| resolved.clone());
+        Machine::read(r, resolved).map_err(|e| match changed {
+            Some(c) => DefError::File(c.place(&e.to_string())),
+            None => e,
+        })
+    }
+
+    fn read(r: &DefRef, resolved: Resolved) -> Result<Machine, DefError> {
         let mut warnings: Vec<String> =
             resolved.warnings.iter().map(|w| format!("{w:?}")).collect();
         let mut fields: MachineFields =

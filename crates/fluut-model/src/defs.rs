@@ -126,12 +126,70 @@ impl fmt::Display for LayerId {
     }
 }
 
+/// The file of a built-in definition that the user changed (D06 §4.1).
+/// Messages about the definition name its lines, and a program made with it
+/// says so.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ChangedFile {
+    pub id: String,
+    /// The path, for messages.
+    pub file: String,
+    pub text: String,
+    /// FluutCAM has another original than the one the file was made from.
+    pub newer_original: bool,
+    /// Why the file cannot be used, with its line ([`ChangedFile::says`]).
+    /// The original is never used in its place: a lookup is an error.
+    pub error: Option<String>,
+}
+
+impl ChangedFile {
+    /// `msg` with the file and, where `line` is known, the line before it.
+    pub fn says(&self, line: Option<usize>, msg: &str) -> String {
+        match line {
+            Some(n) => format!("{}:{n}: {msg}", self.file),
+            None => format!("{}: {msg}", self.file),
+        }
+    }
+
+    /// `msg` about the key at the dotted `path`.
+    pub fn says_at(&self, path: &str, msg: &str) -> String {
+        self.says(line_of(&self.text, path), msg)
+    }
+}
+
+/// The line, from 1, of the key at the dotted `path` in the TOML `text`, or
+/// of the nearest table around it that the text has.
+pub fn line_of(text: &str, path: &str) -> Option<usize> {
+    let doc = toml_edit::Document::parse(text).ok()?;
+    let mut at: Option<usize> = None;
+    let mut here: Option<&dyn toml_edit::TableLike> = Some(doc.as_table());
+    for part in path.split('.') {
+        let part = part.split('[').next().unwrap_or(part);
+        let Some((key, item)) = here.and_then(|t| t.get_key_value(part)) else {
+            break;
+        };
+        // A table made by its header has the place in the header.
+        let span = key.span().or_else(|| item.span());
+        at = span.map(|s| s.start).or(at);
+        here = item.as_table_like();
+    }
+    Some(line_at(text, at?))
+}
+
+/// The line, from 1, that byte `at` of `text` is in.
+pub fn line_at(text: &str, at: usize) -> usize {
+    let before = &text.as_bytes()[..at.min(text.len())];
+    1 + before.iter().filter(|b| **b == b'\n').count()
+}
+
 /// A definition as read from its file.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Def {
     pub id: String,
     pub version: Version,
     pub table: Table,
+    /// Set for a built-in definition whose file the user changed.
+    pub changed: Option<Arc<ChangedFile>>,
 }
 
 impl Def {
@@ -145,7 +203,12 @@ impl Def {
             Some(Value::String(s)) => Version::parse(s)?,
             _ => return Err(DefError::Missing("version")),
         };
-        Ok(Def { id, version, table })
+        Ok(Def {
+            id,
+            version,
+            table,
+            changed: None,
+        })
     }
 
     pub fn from_toml(src: &str) -> Result<Def, DefError> {
@@ -157,6 +220,26 @@ impl Def {
 
     pub fn layer_id(&self) -> LayerId {
         LayerId(format!("{}@{}", self.id, self.version))
+    }
+
+    /// The definition for a lookup, or why its file cannot be used.
+    pub(crate) fn usable(self: &Arc<Def>) -> Result<Arc<Def>, DefError> {
+        match self.changed.as_ref().and_then(|c| c.error.as_ref()) {
+            Some(e) => Err(DefError::File(e.clone())),
+            None => Ok(self.clone()),
+        }
+    }
+
+    /// `e`, which came up at the key `path` of this definition, with the
+    /// file and the line when it is a changed built-in one.
+    fn place(&self, e: DefError, path: &str) -> DefError {
+        match (&self.changed, e) {
+            (_, e @ DefError::File(_)) | (None, e) => e,
+            (Some(c), DefError::Merge { layer, path, msg }) if layer == self.layer_id() => {
+                DefError::File(c.says_at(&path, &format!("{path}: {msg}")))
+            }
+            (Some(c), e) => DefError::File(c.says_at(path, &e.to_string())),
+        }
     }
 }
 
@@ -197,8 +280,8 @@ impl DefStore for MemStore {
             .iter()
             .filter(|d| d.id == r.id && r.version.matches(d.version))
             .max_by_key(|d| d.version)
-            .cloned()
-            .ok_or_else(|| DefError::NotFound(r.to_string()))
+            .ok_or_else(|| DefError::NotFound(r.to_string()))?
+            .usable()
     }
 }
 
@@ -265,6 +348,10 @@ pub enum DefError {
         path: String,
         msg: String,
     },
+    /// What is wrong in the changed file of a built-in definition, with the
+    /// file and, where it is known, the line.
+    #[error("{0}")]
+    File(String),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -288,6 +375,41 @@ pub struct Resolved {
     /// layer that supplied it.
     pub provenance: BTreeMap<String, LayerId>,
     pub warnings: Vec<DefWarning>,
+    /// The layers that are built-in definitions the user changed, each once,
+    /// in the order they are applied.
+    pub changed: Vec<(LayerId, Arc<ChangedFile>)>,
+}
+
+impl Resolved {
+    /// `msg`, a finding about the merged definition, with the file and line
+    /// of the key it names where that comes from a changed built-in file,
+    /// and with the changed files in use where it does not. Without any,
+    /// `msg` as it is.
+    pub fn place(&self, msg: &str) -> String {
+        if self.changed.is_empty() {
+            return msg.to_owned();
+        }
+        let words = msg.split(|c: char| !(c.is_alphanumeric() || "._-".contains(c)));
+        for w in words
+            .map(|w| w.trim_matches('.'))
+            .filter(|w| w.contains('.'))
+        {
+            let key = |(k, _): &(&String, &LayerId)| {
+                let below =
+                    |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('.'));
+                k.as_str() == w || below(w, k) || below(k, w)
+            };
+            let from = self.provenance.iter().find(key).map(|(_, l)| l);
+            if let Some((_, c)) = self.changed.iter().find(|(l, _)| Some(l) == from) {
+                return c.says_at(w, msg);
+            }
+        }
+        let files: Vec<&str> = self.changed.iter().map(|(_, c)| c.file.as_str()).collect();
+        format!(
+            "{msg} (it uses the changed built-in file {})",
+            files.join(", ")
+        )
+    }
 }
 
 /// Resolves `root` and its parents and mixins (D06 §4.3).
@@ -302,8 +424,14 @@ pub fn resolve(
         visiting: Vec::new(),
     };
     let mut out = Resolved::default();
-    cx.apply(root, &mut out)?;
-    Ok(out)
+    match cx.apply(root, &mut out) {
+        Ok(()) => Ok(out),
+        // A layer that does not fit onto a changed one below it.
+        Err(e) if !out.changed.is_empty() && !matches!(e, DefError::File(_)) => {
+            Err(DefError::File(out.place(&e.to_string())))
+        }
+        Err(e) => Err(e),
+    }
 }
 
 struct Cx<'a> {
@@ -318,6 +446,11 @@ impl Cx<'_> {
     /// so their `append`/`patch` blocks act on the parent's blocks.
     fn apply(&mut self, r: &DefRef, acc: &mut Resolved) -> Result<(), DefError> {
         let def = self.store.lookup(r)?;
+        // What the definition itself gives wrong is placed in its file.
+        let at = |path: &'static str| {
+            let def = def.clone();
+            move |e| def.place(e, path)
+        };
         if self.visiting.contains(&def.id) {
             let mut chain = self.visiting.clone();
             chain.push(def.id.clone());
@@ -331,10 +464,11 @@ impl Cx<'_> {
 
         if let Some(v) = def.table.get("extends") {
             let parent = match v {
-                Value::String(s) => DefRef::parse(s)?,
-                _ => return Err(DefError::BadRef(v.to_string())),
+                Value::String(s) => DefRef::parse(s),
+                _ => Err(DefError::BadRef(v.to_string())),
             };
-            self.apply(&parent, acc)?;
+            let parent = parent.map_err(at("extends"))?;
+            self.apply(&parent, acc).map_err(at("extends"))?;
         }
 
         let mixins = match def.table.get("mixins") {
@@ -345,14 +479,15 @@ impl Cx<'_> {
                     Value::String(s) => DefRef::parse(s),
                     _ => Err(DefError::BadRef(v.to_string())),
                 })
-                .collect::<Result<Vec<_>, _>>()?,
-            Some(v) => return Err(DefError::BadRef(v.to_string())),
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(at("mixins"))?,
+            Some(v) => return Err(at("mixins")(DefError::BadRef(v.to_string()))),
         };
         // Paths set by this definition's earlier mixins.
         let mut set_by_mixin: BTreeMap<String, LayerId> = BTreeMap::new();
         for m in &mixins {
             let before = acc.provenance.clone();
-            self.apply(m, acc)?;
+            self.apply(m, acc).map_err(at("mixins"))?;
             for (path, l) in &acc.provenance {
                 if before.get(path) == Some(l) {
                     continue;
@@ -383,7 +518,13 @@ impl Cx<'_> {
             "",
             &layer,
             self.merger,
-        )?;
+        )
+        .map_err(at(""))?;
+        if let Some(c) = &def.changed
+            && !acc.changed.iter().any(|(l, _)| *l == layer)
+        {
+            acc.changed.push((layer.clone(), c.clone()));
+        }
         acc.layers.push(layer);
         self.visiting.pop();
         Ok(())
