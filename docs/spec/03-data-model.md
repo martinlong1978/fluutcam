@@ -427,7 +427,8 @@ stock, the bodies and the fixtures that turn with A (§3.9.8; fixture bodies imp
 model are bodies), plus the clearance offset (the plane's `offset`, else 10 mm), the larger of
 the Setup's and the previous Setup's (05 §5.6, D08 §7). The user sets no radius. The machine's
 `travel.z` limits the spindle gauge line (02 §2.3), so with the tool in the spindle (the tool
-of the last toolpath before the Setup) the gauge line is at the turn clearance + the tool's
+of the last toolpath before the Setup that moves; one with nothing left to cut is not in the
+program) the gauge line is at the turn clearance + the tool's
 gauge length; above `travel.z[1] − centre.z` of the rotary axis it is an error,
 `setup.clearance.index_travel`, which gives the tip's Z and the gauge line's. Where the machine
 does not give `centre.z` (02 §2.3), nothing is said about the travel here. A tool with no
@@ -532,6 +533,7 @@ change do not count. What turns with A must miss what stands on the table (D11 �
 | `setup.fixtures.change` | warning | the clamps and vises of two Setups that follow each other differ, with no stop between them |
 | `setup.part.turned` | warning, error in a post | two Setups that follow each other in a program hold the part in different ways (the directions at A = 0, mirroring, the axis line, or the table against a rotary axis), with no stop between their moves (#168) |
 | `setup.zero.shared_offset` | warning, error in a post | a Setup has the work offset of an earlier Setup of the program and another work zero (more than 0.01 mm apart in the model), with no stop since the last cut in that offset (#194) |
+| `setup.sheet.change` | warning, error in a post | two Sheets of a program have the same work offset, with no stop between the last cut of the first and the first cut of the second; it is given in place of `setup.zero.shared_offset` (#232) |
 | `setup.fixtures.left` | warning | a toolpath meets a fixture of an earlier Setup, with no stop since then |
 
 **Simulation.** `Session::simulate` checks the tool against the fixtures, reporting `sim.fixture` (an
@@ -666,6 +668,11 @@ The user SHOULD be able to save a toolpath (type + parameters, without geometry 
 template, and to save an ordered set of toolpaths as a Setup template. Templates are TOML files
 in the definition library (02 §2.0), layered like other definitions (05 §5.2): a template MAY
 `extends` another template. **[DECIDED — OQ-18]** Toolpath and Setup templates are in v1.
+
+A Setup template names no other Setup. From a Setup with `based_on`, the values that it takes from
+the chain (§3.9.4) MUST be written as its own, so that a Setup made from the template resolves to
+the same values; an added index angle is written as the whole angle, and `from_previous` stock as
+the stock that it carries on. A setting that no Setup of the chain sets is left out.
 
 ### 3.10.7 Several tools in one toolpath
 

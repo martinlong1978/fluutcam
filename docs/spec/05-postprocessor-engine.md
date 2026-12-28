@@ -685,7 +685,8 @@ not move the tool, so without `G53` there is no second retract after it.
 the program but its work zero is at another place on the part (more than 0.01 mm in X, Y or Z of
 the model; on a rotary axis only X counts), the program needs a Manual NC stop between the last cut
 in that offset and the Setup's first cut. Without one, posting stops (`setup.zero.shared_offset`);
-a part held another way has `setup.part.turned` in its place. At that stop the engine writes
+a part held another way has `setup.part.turned` in its place. Two Sheets with one work offset need
+the stop with any zeros, since they are two pieces of material (`setup.sheet.change`, #232). At that stop the engine writes
 `coolant_off`, `spindle_off` and a comment that names the offset and the Setup before the
 `manual_nc` block, and a post without that block cannot write the program. A Setup that begins with
 such a stop goes to the safe retract first, since its own heights are not known yet.

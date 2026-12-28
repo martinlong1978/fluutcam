@@ -784,3 +784,128 @@ fn the_position_of_the_axis_changes_no_word_of_a_program() {
         }
     }
 }
+
+/// The `flipside` project with a last toolpath in the first Setup that finds
+/// nothing left to cut, with a tool of its own (#224). Its tool, T2, is
+/// `empty` long, and T1, which cuts, is `cutting` long. The axis stands at
+/// machine Z -100 and the Z travel ends 100 above it, so the turn at 41.321
+/// fits with a short tool in the spindle and not with a long one.
+fn empty_last(name: &str, cutting: f64, empty: f64) -> PathBuf {
+    let d = flipside_dir(
+        name,
+        "[0, 0, -100]",
+        &format!("{FAR}z = [-1000, 0]"),
+        "",
+        &format!("overall_length = {cutting}"),
+    );
+    let tools = d.join("tools/shop.toml");
+    let mut t = std::fs::read_to_string(&tools).unwrap();
+    t.push_str(&format!(
+        "\n[[tool]]\nid = \"rest-6\"\nname = \"6 mm for the rest\"\nnumber = 2\n\
+         shape = \"flat\"\ndiameter = 6.0\nflute_length = 25\noverall_length = {empty}\n\n\
+         [[tool.preset]]\nmaterial = \"MDF\"\nrpm = 18000\nfeed = 2000\nplunge = 600\n\
+         stepover = 2.4\nstep_down = 4.0\n"
+    ));
+    std::fs::write(tools, t).unwrap();
+    let project = d.join("flipside.fluut");
+    let p = std::fs::read_to_string(&project).unwrap().replace('\r', "");
+    let rest = "  [[setup.toolpath]]\n  id   = \"t9\"\n  name = \"Window, nothing left\"\n  \
+                type = \"pocket_2d\"\n  tool = \"shop#rest-6\"\n\n    [setup.toolpath.geometry]\n    \
+                drive_faces = [{ face = \"f-1142.14\" }]\n    rest_from   = \"previous\"\n\n";
+    let p = p.replacen(
+        "[[setup]]\nid          = \"s2\"",
+        &format!("{rest}[[setup]]\nid          = \"s2\""),
+        1,
+    );
+    assert!(p.contains("t9"));
+    std::fs::write(project, p).unwrap();
+    d
+}
+
+/// The tool number of the last tool change before A turns to 180 degrees.
+fn tool_at_the_turn(program: &str) -> String {
+    let turn = program
+        .lines()
+        .position(|l| l.split_whitespace().any(|w| w.starts_with("A180")))
+        .unwrap_or_else(|| panic!("no turn in:\n{program}"));
+    let changes = program.lines().take(turn).filter_map(|l| {
+        let words: Vec<&str> = l.split_whitespace().collect();
+        words
+            .contains(&"M6")
+            .then(|| words.iter().find(|w| w.starts_with('T')).copied())
+            .flatten()
+    });
+    changes.last().expect("a tool change").to_owned()
+}
+
+/// The turn is checked with the tool that the program has in the spindle, not
+/// with the one of a toolpath that cuts nothing (#224).
+#[test]
+fn the_turn_is_checked_with_the_tool_of_the_last_toolpath_that_cuts() {
+    let turn = "setup.clearance.index_travel";
+    let run = |d: &Path| post(d, "flipside.fluut", "shop/linuxcnc-4x");
+
+    let r = run(&empty_last("empty-short", 100.0, 20.0));
+    assert!(r.posted.is_none(), "the long tool is in the spindle");
+    let d = r.found.iter().find(|d| d.code == turn);
+    let d = d.unwrap_or_else(|| panic!("{:#?}", r.found));
+    assert!(d.message.contains("tool `flat-6`"), "{}", d.message);
+
+    let r = run(&empty_last("empty-long", 20.0, 100.0));
+    let program = r.posted.unwrap_or_else(|| panic!("{:#?}", r.found));
+    assert!(
+        !program.contains("nothing left"),
+        "t9 is not empty:\n{program}"
+    );
+    assert_eq!(tool_at_the_turn(&program), "T1");
+    assert!(!program.split_whitespace().any(|w| w == "T2"), "{program}");
+}
+
+/// A Setup whose toolpaths all cut nothing leaves the tool of the Setup before
+/// it in the spindle, and the Setup after it may be posted alone (#224).
+#[test]
+fn a_setup_that_cuts_nothing_leaves_the_tool_of_the_one_before() {
+    let turn = "setup.clearance.index_travel";
+    for (name, cutting, empty) in [("middle-short", 100.0, 20.0), ("middle-long", 20.0, 100.0)] {
+        let d = empty_last(name, cutting, empty);
+        // t9 goes into a Setup of its own between the two, after a disabled
+        // toolpath with its tool.
+        let project = d.join("flipside.fluut");
+        let p = std::fs::read_to_string(&project).unwrap().replacen(
+            "  [[setup.toolpath]]\n  id   = \"t9\"",
+            "[[setup]]\nid          = \"s9\"\nname        = \"Nothing\"\nbased_on    = \"s1\"\n\
+             stock       = { kind = \"from_previous\" }\n\n  [[setup.toolpath]]\n  id   = \"t9\"",
+            1,
+        );
+        assert!(p.contains("s9"));
+        std::fs::write(project, p).unwrap();
+        for setups in [None, Some(vec!["s2".to_owned()])] {
+            let r = post_of(&d, "flipside.fluut", "shop/linuxcnc-4x", setups.as_deref());
+            if let Some(program) = &r.posted {
+                assert!(!program.split_whitespace().any(|w| w == "T2"), "{program}");
+            }
+            let refused = r
+                .found
+                .iter()
+                .any(|x| x.code == turn && x.message.starts_with("Setup `s2`"));
+            assert_eq!(
+                refused,
+                cutting > empty,
+                "{name} {setups:?}: {:#?}",
+                r.found
+            );
+        }
+    }
+}
+
+/// The tool of a toolpath that cuts nothing is not in the program, so its
+/// number stands in the way of no other tool (#224).
+#[test]
+fn a_toolpath_that_cuts_nothing_shares_no_tool_number() {
+    let d = empty_last("empty-number", 20.0, 30.0);
+    let tools = d.join("tools/shop.toml");
+    let t = std::fs::read_to_string(&tools).unwrap();
+    std::fs::write(tools, t.replace("number = 2", "number = 1")).unwrap();
+    let r = post(&d, "flipside.fluut", "shop/linuxcnc-4x");
+    assert!(r.posted.is_some(), "{:#?}", r.found);
+}

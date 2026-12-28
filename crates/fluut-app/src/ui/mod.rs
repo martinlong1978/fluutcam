@@ -91,6 +91,9 @@ pub struct UiState {
     /// view shows its path alone. [`UiState::part`] reads it.
     pub part: Option<String>,
     pub dark: bool,
+    /// What the graphics card refused to draw (#231); the real window fills
+    /// it, so that tests still fail on such an error.
+    pub gpu_errors: crate::gpu::GpuErrors,
     /// The row of the Setup inspector that Stock or Work zero pointed at:
     /// the message id of its name.
     pub inspector_focus: Option<&'static str>,
@@ -222,6 +225,7 @@ impl Default for UiState {
             selection: Selection::None,
             part: None,
             dark: true,
+            gpu_errors: Default::default(),
             inspector_focus: None,
             show_about: false,
             show_settings: false,

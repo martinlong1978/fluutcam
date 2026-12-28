@@ -86,6 +86,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
   - The (u, v) coordinates are scaled by the surface's 3-D lengths, because SolidWorks writes B-spline faces whose u range is a thousandth of their v range.
   - The triangulation uses the trim-loop polylines, with long segments split, plus grid points inside the loops.
   - Triangles are refined until none stands off the surface by more than 1/1000 of the body, or turns more than 20 degrees across.
+  - A body that is small beside all of them together, and every body of a scene over `TRIANGLE_BUDGET`, is meshed more coarsely (#231). Faces are meshed in parallel on the worker thread. The display mesh is for looking and picking only.
   - Each face still samples its own edges, so neighbouring faces can differ by a few hundredths of a millimetre. The fix is to share edge nodes between both faces, as D03 §7 plans.
 - **GPU** (`crates/fluut-app/src/gpu.rs`): Windows uses DX12 and GL by default, because one Intel Vulkan driver crashed at start. `WGPU_BACKEND` overrides the choice.
 - **Themes** (`brand.rs`): set the visuals of both egui themes and the theme itself. Setting only the active style leaves the window half light and half dark.

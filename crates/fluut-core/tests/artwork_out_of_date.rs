@@ -1172,6 +1172,13 @@ fn shape_project(name: &str) -> (Session, PathBuf) {
             )
             .unwrap();
         }
+        // Each Sheet is its own piece of material: the program stops for it.
+        write!(
+            t,
+            "\n  [[setup.toolpath]]\n  id = \"m{n}\"\n  name = \"Change\"\n  \
+             type = \"manual_nc\"\n    [setup.toolpath.passes]\n    kind = \"stop\"\n"
+        )
+        .unwrap();
         write!(
             t,
             "\n  [[setup.toolpath]]\n  id = \"{id}\"\n  name = \"{id}\"\n  type = \"trace\"\n  \

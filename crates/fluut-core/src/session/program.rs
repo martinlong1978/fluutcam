@@ -17,9 +17,8 @@
 //! each work offset. Without a stop to set it again, the second Setup would
 //! run with the zero of the first.
 //!
-//! **The two sheets of an inlay (#147).** The halves of an inlay on two
-//! Sheets are cut from two pieces of material. Without a stop the plug would
-//! be cut into the sheet that has the pocket.
+//! **Two Sheets, one work offset (#232).** They are two pieces of material.
+//! Without a stop to change it, the second would be cut into the first.
 //!
 //! Besides those, what the user should know before the program runs (#174):
 //! which Setups have no good simulation ([`Session::simulation_checks`]), and
@@ -28,10 +27,11 @@
 use super::table::is_stop;
 use super::{JobReport, Session};
 use crate::frame::{Mount, SetupFrame};
+use crate::graph::NodeId;
 use crate::sim::{SimResult, SimSettings};
 use fluut_geom::Point3;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::project::{Half, Setup, SetupKind, StockSpec, Toolpath, half_of};
+use fluut_model::project::{Project, Setup, SetupKind, StockSpec, Toolpath};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::Tool;
 use fluut_model::{Diagnostic, Severity};
@@ -41,7 +41,7 @@ const NUMBER: &str = "cam.tool.number_shared";
 const NO_NUMBER: &str = "cam.tool.number_missing";
 const TURNED: &str = "setup.part.turned";
 const ZERO: &str = "setup.zero.shared_offset";
-const SHEET: &str = "inlay.sheet.change";
+const SHEET: &str = "setup.sheet.change";
 
 /// The codes of these checks. They read the whole project as it is now, so
 /// one kept with a result may be out of date: ask
@@ -141,9 +141,24 @@ struct ZeroUse<'a> {
 /// point of a model file holds rounding errors.
 const ONE_ZERO: f64 = 0.01;
 
-/// A toolpath that moves a tool, when it is in the program.
-fn moves(t: &&Toolpath) -> bool {
+/// A toolpath that may move a tool: it is enabled, and of a type that cuts.
+/// Whether it does is in its result ([`Session::in_program`]).
+fn may_move(t: &Toolpath) -> bool {
     t.is_enabled() && t.kind() != ToolpathTypeId::ManualNc
+}
+
+/// The toolpath whose tool is in the spindle when Setup `si` of `project`
+/// starts, with the index of its Setup: the last one before it that the
+/// program moves. A Setup that cuts nothing leaves the tool of the one before.
+pub(super) fn last_before<'a>(
+    project: &'a Project,
+    si: usize,
+    in_program: &dyn Fn(&Toolpath) -> bool,
+) -> Option<(usize, &'a Toolpath)> {
+    let setups = project.setups[..si].iter().enumerate().rev();
+    setups
+        .flat_map(|(i, s)| s.toolpaths.iter().rev().map(move |t| (i, t)))
+        .find(|(_, t)| in_program(t))
 }
 
 /// Whether two definitions are one tool: the same but for the cutting data.
@@ -161,13 +176,27 @@ fn tool_name(t: &Tool) -> &str {
 }
 
 impl Session {
+    /// Which toolpaths move a tool in a program, as the post takes them: one
+    /// with nothing left to cut is not in it, nor is its tool (#224). One that
+    /// is not calculated yet counts, since nothing says that it cuts nothing.
+    pub(super) fn in_program(&self) -> impl Fn(&Toolpath) -> bool + '_ {
+        let graph = self.graph();
+        move |t| {
+            may_move(t) && {
+                let hash = graph.hash(&NodeId::Result(t.id.clone()));
+                let result = hash.and_then(|h| self.result_for(h));
+                result.is_none_or(|r| fluut_post::moves_tool(&r))
+            }
+        }
+    }
+
     /// The Setups that move the tool, in the order of the program, each with
     /// the state of its simulation.
     pub fn simulation_checks(&self, settings: &SimSettings) -> Vec<SetupCheck> {
         let divided = self.divided();
         let setups = divided.project().setups.iter();
         setups
-            .filter(|s| s.toolpaths.iter().any(|t| moves(&t)))
+            .filter(|s| s.toolpaths.iter().any(may_move))
             .map(|s| {
                 let of = |severity| {
                     move |r: &SimResult| {
@@ -202,16 +231,22 @@ impl Session {
             .map(|s| &**s)
             .filter(|s| chosen(&s.id))
             .collect();
-        let mut notes = self.missing_numbers(&setups);
-        notes.extend(self.shared_numbers(&setups));
-        notes.extend(self.turned_parts(&setups));
-        notes.extend(self.new_zeros(&setups).0);
-        notes.extend(self.new_sheets(&setups));
+        let moves = self.in_program();
+        let mut notes = self.missing_numbers(&setups, &moves);
+        notes.extend(self.shared_numbers(&setups, &moves));
+        notes.extend(self.turned_parts(&setups, &moves));
+        let sheets = self.new_sheets(&setups, &moves);
+        let mut zeros = self.new_zeros(&setups, &moves).0;
+        // Of two Sheets, the change of the material says more (#232).
+        zeros.retain(|z| !sheets.iter().any(|s| s.toolpaths == z.toolpaths));
+        notes.extend(zeros);
+        notes.extend(sheets);
         notes
     }
 
     /// The findings that would stop a program of every Setup, as warnings on
-    /// their toolpaths. Quick: it needs no results.
+    /// their toolpaths. Quick: it calculates nothing, and takes the results
+    /// that are there.
     pub fn program_warnings(&self) -> Vec<Diagnostic> {
         let notes = self.program_notes(&|_| true);
         notes.iter().flat_map(ProgramNote::warnings).collect()
@@ -240,7 +275,11 @@ impl Session {
     /// not count: the controller may be set to pass it. Nor does another
     /// work offset, since FluutCAM cannot see whether a second part lies
     /// ready there.
-    fn turned_parts(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    fn turned_parts(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> Vec<ProgramNote> {
         let resolved = resolve_all(&self.project);
         let mount = |id: &str| {
             let r = resolved.iter().flatten().find(|r| r.id == id);
@@ -251,7 +290,7 @@ impl Session {
         let mut stopped = false;
         for s in setups {
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
-                if !moves(&t) {
+                if !moves(t) {
                     stopped |= is_stop(t);
                     continue;
                 }
@@ -286,7 +325,11 @@ impl Session {
     /// The Setups, by id, whose work zero must be set again in an offset that
     /// an earlier Setup used, and a finding for each of them that has no stop
     /// for it (#194).
-    fn new_zeros(&self, setups: &[&Setup]) -> (Vec<ProgramNote>, BTreeSet<String>) {
+    fn new_zeros(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> (Vec<ProgramNote>, BTreeSet<String>) {
         let resolved = resolve_all(&self.project);
         let mut out = Vec::new();
         let mut again = BTreeSet::new();
@@ -297,7 +340,7 @@ impl Session {
             };
             let mut first = true;
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
-                if !moves(&t) {
+                if !moves(t) {
                     if is_stop(t) {
                         uses.values_mut().for_each(|u| u.stopped = true);
                     }
@@ -339,66 +382,51 @@ impl Session {
         (out, again)
     }
 
-    /// Each Setup that cuts the other half of an inlay than a Setup before it
-    /// in the same work offset, with no stop between them to change the sheet
-    /// (#147). In another work offset the second sheet can lie ready.
-    fn new_sheets(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    /// Each Sheet with a work offset in which an earlier Sheet of the program
+    /// has cut, with no stop since to change the material (#232). Setups of
+    /// other kinds between them change nothing.
+    fn new_sheets(&self, setups: &[&Setup], moves: &dyn Fn(&Toolpath) -> bool) -> Vec<ProgramNote> {
         let resolved = resolve_all(&self.project);
-        let halves = |s: &Setup| -> BTreeSet<(String, Half)> {
-            (s.toolpaths.iter().filter(moves))
-                .filter_map(|t| half_of(&t.id))
-                .map(|(i, h)| (i.to_owned(), h))
-                .collect()
-        };
         let mut out = Vec::new();
-        // The Setups so far with no stop since their last cut.
-        let mut before: Vec<(&Setup, &str)> = Vec::new();
+        // The last Sheet that cut in each work offset, with no stop since.
+        let mut cut: BTreeMap<&str, &Setup> = BTreeMap::new();
         for &s in setups {
-            let Some(r) = resolved.iter().flatten().find(|r| r.id == s.id) else {
-                continue;
-            };
-            let own = halves(s);
+            let sheet = resolved.iter().flatten();
+            let sheet = sheet
+                .filter(|r| r.kind == SetupKind::Sheet)
+                .find(|r| r.id == s.id);
             let mut first = true;
-            let mut stopped = false;
             for t in s.toolpaths.iter().filter(|t| t.is_enabled()) {
-                if !moves(&t) {
+                if !moves(t) {
                     if is_stop(t) {
-                        before.clear();
-                        stopped = true;
+                        cut.clear();
                     }
                     continue;
                 }
-                stopped = false;
-                if !std::mem::take(&mut first) {
+                let Some(r) = sheet else {
                     continue;
-                }
-                let of_one = before.iter().find_map(|(b, offset)| {
-                    let other = halves(b);
-                    let mut both = own.iter().filter(|(i, h)| {
-                        *offset == r.work_offset && other.contains(&(i.clone(), h.other()))
-                    });
-                    both.next().map(|(i, h)| (*b, i, *h))
-                });
-                if let Some((last, i, h)) = of_one {
-                    let name = self.project.inlay(i).map_or(i.as_str(), |i| i.title());
+                };
+                if std::mem::take(&mut first)
+                    && let Some(last) = cut.get(r.work_offset.as_str())
+                {
                     out.push(ProgramNote {
                         code: SHEET,
                         toolpaths: vec![t.id.clone()],
                         message: format!(
-                            "\"{last}\" cuts the {other} of the inlay \"{name}\" and \"{next}\" the \
-                             {half}, and the program does not stop between them to change the \
-                             sheet: both would be cut into one. Make a program for each Setup, or \
-                             add a Manual NC toolpath of the kind Stop at the start of \"{next}\"",
-                            other = h.other().as_str(),
-                            half = h.as_str(),
-                            next = s.name,
+                            "Setups \"{last}\" and \"{next}\" are two Sheets with the same work \
+                             offset, {offset}, and the program does not stop between them to \
+                             change the sheet: \"{next}\" would be cut into the material of \
+                             \"{last}\". Make a program for each Setup, add a Manual NC toolpath \
+                             of the kind Stop at the start of \"{next}\", or give \"{next}\" a work \
+                             offset of its own. If both are one piece of material, put their \
+                             toolpaths into one Sheet",
                             last = last.name,
+                            next = s.name,
+                            offset = r.work_offset,
                         ),
                     });
                 }
-            }
-            if !first && !stopped {
-                before.push((s, &r.work_offset));
+                cut.insert(&r.work_offset, s);
             }
         }
         out
@@ -410,7 +438,7 @@ impl Session {
         let divided = self.divided();
         let setups = divided.project().setups.iter().map(|s| &**s);
         let setups: Vec<&Setup> = setups.filter(|s| chosen(&s.id)).collect();
-        self.new_zeros(&setups).1
+        self.new_zeros(&setups, &self.in_program()).1
     }
 
     /// Whether the work zero of `to` is at another place on the machine than
@@ -456,9 +484,17 @@ impl Session {
 
     /// The toolpaths of each tool that has no number: every one of them, so
     /// that each shows the finding.
-    fn missing_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    fn missing_numbers(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> Vec<ProgramNote> {
         let mut out: Vec<(&Tool, ProgramNote)> = Vec::new();
-        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+        for t in setups
+            .iter()
+            .flat_map(|s| s.toolpaths.iter())
+            .filter(|t| moves(t))
+        {
             let Some(tool) = self.tools.get(t.tool_ref()).filter(|t| t.number == 0) else {
                 continue;
             };
@@ -483,9 +519,17 @@ impl Session {
 
     /// For each number that different tools have, the first toolpath of each
     /// of those tools.
-    fn shared_numbers(&self, setups: &[&Setup]) -> Vec<ProgramNote> {
+    fn shared_numbers(
+        &self,
+        setups: &[&Setup],
+        moves: &dyn Fn(&Toolpath) -> bool,
+    ) -> Vec<ProgramNote> {
         let mut by_number: BTreeMap<u32, Vec<(&Tool, &Toolpath)>> = BTreeMap::new();
-        for t in setups.iter().flat_map(|s| s.toolpaths.iter()).filter(moves) {
+        for t in setups
+            .iter()
+            .flat_map(|s| s.toolpaths.iter())
+            .filter(|t| moves(t))
+        {
             let Some(tool) = self.tools.get(t.tool_ref()) else {
                 continue;
             };

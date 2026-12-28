@@ -1628,3 +1628,41 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
   2. Show the program in a G-code viewer.
 - **Expected:** Step 1: Z-5 before it, the depth of the pocket, and Z-5.5 after it: 5 − 0.5 + 1. Step 2: the end mill and the V tool leave a star that stands up in the second half, with the floor cleared 10 mm round it.
 - [ ] Pass
+
+### UAT-PST-135 The turn after a toolpath that cuts nothing
+
+- **Preconditions:** A copy of `flipside` in a work folder. In `tools/shop.toml`, give the tool `overall_length = 100`, and add a copy of it with the id `rest-6`, the number 2 and `overall_length = 20`. In the window, give "Top" a last toolpath that finds nothing left to cut: duplicate "Top pocket", move the copy to the end of "Top", set its tool to `shop#rest-6` and **Rest from** `previous`. In the machine, set the centre of the rotary axis to Z -100 and the Z travel to -1000 to 0.
+- **Steps:**
+  1. Calculate all and look at the copy.
+  2. Post the project.
+  3. Give the two tools each other's length and post again.
+- **Expected:** Step 1: the copy has no moves. Step 2: no program is written: `setup.clearance.index_travel` for "Bottom" names the tool `flat-6` with the gauge length 100, the tool of the last toolpath that cuts. Step 3: the program is written. It has `T1` only, and no error about the turn.
+- [ ] Pass
+
+### UAT-PST-136 A toolpath that cuts nothing brings no tool
+
+- **Preconditions:** The project of UAT-PST-135 after step 3.
+- **Steps:**
+  1. Change the number of `rest-6` to 1 and post the project.
+  2. Change the lengths back (`flat-6` 100, `rest-6` 20) and post again.
+- **Expected:** Step 1: the program is written, with no `cam.tool.number_shared`: the tool of the toolpath with no moves is not in it. Step 2: no program is written, with `setup.clearance.index_travel` for "Bottom" and the tool `flat-6`.
+- [ ] Pass
+
+### UAT-PST-137 Two Sheets need a stop to change the sheet
+
+- **Preconditions:** A project with one Sheet that has a calculated toolpath, on work offset `G54`. A second Sheet from **New Setup based on selected**, with artwork placed on it and a toolpath that cuts.
+- **Steps:**
+  1. Calculate all and look at the toolpath of the second Sheet.
+  2. **Post** the project.
+  3. Add a **Manual NC** toolpath of the kind **Stop** at the start of the second Sheet and post again.
+- **Expected:** Step 1: the toolpath has the warning `setup.sheet.change`, which names both Setups. Step 2: no program is written; the error has the same text. Step 3: the program is written, with `M0` between the cuts of the two Sheets.
+- [ ] Pass
+
+### UAT-PST-138 Two Sheets with their own work offsets
+
+- **Preconditions:** The project of UAT-PST-137 after step 1.
+- **Steps:**
+  1. Set the work offset of the second Sheet to `G55` and post the project.
+  2. Set it back to `G54` and post each Setup on its own.
+- **Expected:** Step 1: one program is written, with no `setup.sheet.change`, and `G55` before the cuts of the second Sheet. Step 2: both programs are written.
+- [ ] Pass

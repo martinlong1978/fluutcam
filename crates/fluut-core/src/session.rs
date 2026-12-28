@@ -1782,7 +1782,7 @@ impl Session {
     }
 
     /// The index turn at the start of `setup` (D11 §5): the tool where the
-    /// post leaves it, at the end of the previous Setup's last toolpath
+    /// post leaves it, at the end of the last toolpath before it that moves,
     /// raised to the turn height, against the Setup's start stock (`start`,
     /// else the full `stock` at `res`) turned about X. The error
     /// `sim.index_turn` when material reaches the tool; `None` when the
@@ -1799,20 +1799,9 @@ impl Session {
         let si = project.setup_index(setup)?;
         let h = self.turn_heights().0.get(si).copied().flatten()?;
         let resolved = resolve_all(project);
-        // The last toolpath of the nearest earlier Setup that has one.
-        let (r, t) = project.setups[..si]
-            .iter()
-            .zip(&resolved)
-            .rev()
-            .find_map(|(s, r)| {
-                s.toolpaths
-                    .iter()
-                    .rev()
-                    .find(|t| {
-                        t.is_enabled() && t.kind() != fluut_model::params::ToolpathTypeId::ManualNc
-                    })
-                    .map(|t| (r, t))
-            })?;
+        // Where the program left the tool, and the Setup where that was.
+        let (ri, t) = program::last_before(project, si, &self.in_program())?;
+        let r = &resolved[ri];
         // The frame of a three_axis Setup or a Sheet does not lie on the axis.
         if !r.as_ref().ok()?.kind.is_rotary() {
             return None;
@@ -2558,6 +2547,9 @@ impl Session {
                 rep.diagnostics.push(n.diagnostic(false));
             }
         }
+        if setups.is_some() {
+            self.calculate_spindle_tools(&chosen);
+        }
         let (turns, travel, _) = self.turn_heights();
         let program = self.program_notes(&chosen).into_iter();
         let errors: Vec<Diagnostic> = errors
@@ -2677,6 +2669,7 @@ impl Session {
         let mut errors = Vec::new();
         let mut unmeasured = Vec::new();
         let mut prev: Option<Option<f64>> = None;
+        let in_program = self.in_program();
         for (si, r) in resolve_all(&self.project).into_iter().enumerate() {
             let Ok(r) = r else {
                 heights.push(None);
@@ -2686,7 +2679,7 @@ impl Session {
                 .setup_bodies(&r)
                 .and_then(|b| SetupFrame::new(&r, b))
                 .ok()
-                .and_then(|f| f.turn_clearance_reaching(self.tool_reach(si)));
+                .and_then(|f| f.turn_clearance_reaching(self.tool_reach(si, &in_program)));
             let turns = match r.kind {
                 SetupKind::Indexed => true,
                 SetupKind::Rotary => prev.is_some(),
@@ -2707,11 +2700,16 @@ impl Session {
             };
             let axis = m.turning_axis().and_then(|a| a.centre[2]);
             if let (Some([_, top]), Some(axis)) = (m.fields.travel.z, axis) {
-                let tool = self.spindle_tool(si);
-                if let (Some(t), Some(tref)) = (tool, self.spindle_tool_ref(si))
+                // The turn comes before the Setup's first tool change: the
+                // tool of the Setups before is in the spindle.
+                let divided = self.divided();
+                let last = program::last_before(divided.project(), si, &in_program);
+                let tref = last.map(|(_, t)| t.tool_ref());
+                let tool = tref.and_then(|r| self.tools.get(r));
+                if let (Some(t), Some(tref)) = (tool, tref)
                     && t.gauge_length().is_none()
                 {
-                    unmeasured.push((r.id.clone(), tref));
+                    unmeasured.push((r.id.clone(), tref.to_owned()));
                 }
                 if let Some(d) = travel_error(&r.id, h, tool, top, axis, travel::machine_name(&m)) {
                     errors.push((r.id.clone(), d));
@@ -2722,38 +2720,50 @@ impl Session {
     }
 
     /// How far beyond the ends of the stock in X the tools of Setup `si`
-    /// reach: the largest cutter radius among its enabled toolpaths. A
+    /// reach: the largest cutter radius among its toolpaths that cut. A
     /// fixture within that range of the stock can be met by the tool.
-    fn tool_reach(&self, si: usize) -> f64 {
+    fn tool_reach(
+        &self,
+        si: usize,
+        in_program: &dyn Fn(&fluut_model::project::Toolpath) -> bool,
+    ) -> f64 {
         self.divided().project().setups[si]
             .toolpaths
             .iter()
-            .filter(|t| t.is_enabled() && t.kind() != fluut_model::params::ToolpathTypeId::ManualNc)
+            .filter(|t| in_program(t))
             .filter_map(|t| self.tools.get(t.tool_ref()))
             .map(|t| t.radius())
             .fold(0.0, f64::max)
     }
 
-    /// The tool in the spindle when A turns at the start of Setup `si`: the
-    /// tool of the last enabled toolpath of the nearest earlier Setup that
-    /// has one. The turn comes before the Setup's first tool change.
-    fn spindle_tool(&self, si: usize) -> Option<&fluut_model::tools::Tool> {
-        self.spindle_tool_ref(si).and_then(|r| self.tools.get(&r))
-    }
-
-    /// The tool reference of [`Session::spindle_tool`].
-    fn spindle_tool_ref(&self, si: usize) -> Option<String> {
+    /// Calculates what says which tool is in the spindle at a turn of the
+    /// Setups that `chosen` accepts, when it lies in a Setup that is left out
+    /// of the program: the toolpaths before it, from the last one, as far as
+    /// the first that cuts (#224). Their messages are not the program's.
+    fn calculate_spindle_tools(&mut self, chosen: &dyn Fn(&str) -> bool) {
         let divided = self.divided();
-        let setups = &divided.project().setups[..si];
-        setups.iter().rev().find_map(|s| {
-            s.toolpaths
-                .iter()
-                .rev()
-                .find(|t| {
+        let project = divided.project();
+        let mut walks: Vec<Vec<String>> = Vec::new();
+        for (si, r) in resolve_all(project).into_iter().enumerate() {
+            if r.is_ok_and(|r| r.kind.is_rotary() && chosen(&r.id)) {
+                let before = project.setups[..si].iter().rev();
+                let before = before.flat_map(|s| s.toolpaths.iter().rev()).filter(|t| {
                     t.is_enabled() && t.kind() != fluut_model::params::ToolpathTypeId::ManualNc
-                })
-                .map(|t| t.tool.clone())
-        })
+                });
+                walks.push(before.map(|t| t.id.clone()).collect());
+            }
+        }
+        for ids in walks {
+            for id in ids {
+                if self.result(&id).is_none() {
+                    self.calculate(&Targets::Toolpaths(vec![id.clone()]));
+                }
+                // What cannot be calculated counts as one that cuts.
+                if self.result(&id).is_none_or(|r| fluut_post::moves_tool(&r)) {
+                    break;
+                }
+            }
+        }
     }
 
     fn post_job(

@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.4)
+(FluutCAM 0.2.0-beta.5)
 (Project: Reference suite)
 (Post: fluut/mach4-4x)
 (Layers: fluut/gcode@1.12, fluut/mach3@1.0, fluut/mach4@1.0,)

@@ -1398,6 +1398,23 @@ fn encode_png(img: &RgbaImage, crop: Option<(u32, u32, u32, u32)>) -> Vec<u8> {
     bytes
 }
 
+/// Lays out every percentage a job can show, in every text style, so that the
+/// glyphs are in the font atlas in the same order each run. Which percentages
+/// the window draws depends on how long its jobs take, and another order of
+/// the atlas changes single pixels of other text.
+fn lay_out_progress(ctx: &egui::Context) {
+    let fonts: Vec<egui::FontId> = ctx.global_style().text_styles.values().cloned().collect();
+    ctx.fonts_mut(|f| {
+        for font in &fonts {
+            for p in 0..=100 {
+                for text in [format!("{p}%"), format!("Calculating {p} %")] {
+                    f.layout_no_wrap(text, font.clone(), egui::Color32::WHITE);
+                }
+            }
+        }
+    });
+}
+
 fn main() {
     let mut out: Option<PathBuf> = None;
     let mut check = false;
@@ -1458,6 +1475,9 @@ fn main() {
     let mut rig = Rig { h, samples };
     let mut drift: Vec<String> = Vec::new();
     rig.h.step();
+    // The fonts that the window set in its first frame are there from the next.
+    rig.h.step();
+    lay_out_progress(&rig.h.ctx);
     for s in SHOTS {
         (s.run)(&mut rig);
         // No pointer in the picture.

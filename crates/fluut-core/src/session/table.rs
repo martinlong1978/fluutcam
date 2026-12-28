@@ -437,6 +437,7 @@ impl Session {
         let graph = self.graph();
         let result = |id: &str| self.result_for(graph.hash(&NodeId::Result(id.to_owned()))?);
         let divided = self.divided();
+        let in_program = self.in_program();
         let stages = divided
             .project()
             .setups
@@ -449,7 +450,7 @@ impl Session {
                     .and_then(|b| SetupFrame::new(r, b))
                     .ok()?;
                 let on = || s.toolpaths.iter().filter(|t| t.is_enabled());
-                let is_move = |t: &&Toolpath| t.kind() != ToolpathTypeId::ManualNc;
+                let is_move = |t: &&Toolpath| in_program(t);
                 let first = on().position(|t| is_move(&t));
                 let last = on().enumerate().filter(|(_, t)| is_move(t)).last();
                 let last = last.map(|(i, _)| i);

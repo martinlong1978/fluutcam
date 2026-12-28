@@ -464,9 +464,12 @@ impl Session {
             .filter_map(|(si, (s, r))| Some((si, (s, r.ok()?))))
             .filter(|(_, (s, _))| chosen(&s.id))
             .collect();
-        let cutting = |t: &&fluut_model::project::Toolpath| {
+        let may_cut = |t: &&fluut_model::project::Toolpath| {
             t.is_enabled() && t.kind() != ToolpathTypeId::ManualNc
         };
+        // A toolpath with nothing left to cut brings no tool into the program.
+        let in_program = self.in_program();
+        let cutting = |t: &&fluut_model::project::Toolpath| in_program(t);
         // A pause or a park is written only in these cases.
         let mut tools: Vec<&str> = used
             .iter()
@@ -493,7 +496,7 @@ impl Session {
             (plate.is_some() || (post.no_g53 && (parks || over_top || other_offset))).then(|| {
                 used.iter()
                     .flat_map(|(si, (s, _))| {
-                        let safe = s.toolpaths.iter().filter(cutting).filter_map(|t| {
+                        let safe = s.toolpaths.iter().filter(may_cut).filter_map(|t| {
                             let r = self.result(&t.id)?;
                             r.segments().find_map(Segment::start).map(|a| a.xyz.z())
                         });
@@ -516,7 +519,8 @@ impl Session {
         let mut before: Option<&str> = None;
         for (si, (s, r)) in used.iter() {
             let name = if s.name.is_empty() { &s.id } else { &s.name };
-            let first = s.toolpaths.iter().find(cutting);
+            // A Setup that cuts nothing turns A all the same.
+            let first = s.toolpaths.iter().find(may_cut);
             if let (fluut_model::project::SetupKind::Indexed, Some(a), Some(first)) =
                 (r.kind, axis, first)
                 && !a.continuous
@@ -554,7 +558,7 @@ impl Session {
                 z: BTreeMap::new(),
                 first: first.id.clone(),
             };
-            let now = first.tool_ref();
+            let now = s.toolpaths.iter().find(cutting).map(|t| t.tool_ref());
             // The rise before A turns starts with the tool of the Setup
             // before still in the spindle, or with the program's first tool.
             // A rotary Setup rises again after a tool change (#170).
@@ -564,11 +568,11 @@ impl Session {
                 .flatten()
                 .filter(|_| r.kind.is_rotary())
             {
-                let mut risen = vec![before.unwrap_or(now)];
+                let mut risen = vec![before.or(now)];
                 if r.kind == fluut_model::project::SetupKind::Rotary {
                     risen.push(now);
                 }
-                for t in risen {
+                for t in risen.into_iter().flatten() {
                     let z = p.z.entry(tool_name(t)).or_default();
                     z.length = length(t);
                     z.all.add(h, "the retract before A turns");
@@ -577,7 +581,7 @@ impl Session {
             // So does the way from the Setup before.
             let approach = approaches.get(*si).copied().flatten();
             if let (Some(prev), Some(Approach::Over(h))) = (before, approach) {
-                for t in [prev, now] {
+                for t in [Some(prev), now].into_iter().flatten() {
                     let z = p.z.entry(tool_name(t)).or_default();
                     z.length = length(t);
                     z.all

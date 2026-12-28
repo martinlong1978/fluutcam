@@ -1385,3 +1385,50 @@ Tests of adding and editing Setups and basing one on another. Part of the [user 
   2. Click once with **Slot** and press **Enter**.
 - **Expected:** Step 1: the settings show inches. Step 2: a slot of 2.5 by 0.375 in.
 - [ ] Pass
+
+### UAT-SET-150 A template of a Setup that is based on another one
+
+- **Preconditions:** A copy of the `flipside` folder open.
+- **Steps:**
+  1. Select "Top" and set its **Work offset** to `G55`.
+  2. Select "Bottom", click **Save as template**, name it `Bottom job`, keep it in **The project** and close the window.
+  3. Click **New from template**, choose "Bottom job" and click **Make Setup**.
+  4. Compare the values of the new Setup with those of "Bottom".
+- **Expected:** The new Setup is indexed, in MDF, with work offset `G55`, the rotary axis `+X`, index angle 180 and the work zero of "Top". Its stock is a block of the same size as that of "Top", not **From previous**. It is based on no Setup.
+- [ ] Pass
+
+### UAT-SET-151 A chain of Setups
+
+- **Preconditions:** As UAT-SET-150 after step 1.
+- **Steps:**
+  1. Right-click "Bottom" and choose **New Setup based on selected**. Change nothing.
+  2. Save the new Setup as a template and make a Setup from it.
+- **Expected:** The Setup from the template has the values that "Bottom" shows, also those that came from "Top".
+- [ ] Pass
+
+### UAT-SET-152 An angle that adds to the parent's
+
+- **Preconditions:** A copy of the `flipside` folder open.
+- **Steps:**
+  1. Set the index angle of "Top" to 30, and that of "Bottom" to **relative** 90.
+  2. Save "Bottom" as a template and make a Setup from it.
+- **Expected:** The new Setup has the index angle 120, as an absolute angle.
+- [ ] Pass
+
+### UAT-SET-153 A Sheet that is based on a Sheet
+
+- **Preconditions:** A new project with a Sheet 600 by 400 by 18 mm in MDF, its zero in the centre, and a depth into the table of 0.3 mm.
+- **Steps:**
+  1. Add a second Sheet with **New Setup based on selected**.
+  2. Save the second Sheet as a template and make a Setup from it.
+- **Expected:** The new Sheet has the size 600 by 400 by 18, MDF, the zero in the centre and 0.3 mm into the table. It says nothing is missing.
+- [ ] Pass
+
+### UAT-SET-154 What nobody set stays a default
+
+- **Preconditions:** A copy of `block` open, with a second Setup based on the first one.
+- **Steps:**
+  1. Save the second Setup as a template in **The project**.
+  2. Open the template file in a text editor.
+- **Expected:** The file has no `based_on`. It has the values that the first Setup sets, such as the material, and no line for a setting that neither Setup sets, such as the depth into the table or the work offset.
+- [ ] Pass

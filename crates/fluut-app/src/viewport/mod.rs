@@ -77,6 +77,87 @@ mod tests {
         assert_eq!(r.set_stock(&device, None), 1);
     }
 
+    /// What is split over many small buffers (#231) is drawn and picked as
+    /// from one: faces, edges, hidden and tinted ones, toolpaths, the
+    /// section outline and the simulated stock.
+    #[test]
+    fn small_buffers_give_the_same_pictures_and_picks() {
+        let Some((device, queue)) = render::headless() else {
+            eprintln!("no wgpu adapter: small_buffers skipped");
+            return;
+        };
+        let mut j = opened("boss");
+        j.calculate(CalcTargets::All);
+        j.wait();
+        j.simulate("s1");
+        j.wait();
+        while j.frame.is_none() {
+            assert!(j.wait_event());
+        }
+        let blocks = j.frame.clone().unwrap().blocks.clone().unwrap();
+        let s = j.snapshot.clone().unwrap();
+        let scene = &s.scenes["s1"];
+        let (w, h) = (320, 240);
+        let mut camera = Camera::fit(scene.bounds.as_ref());
+        camera.pitch = 0.9;
+        let f = FrameState {
+            camera,
+            dark: true,
+            face: None,
+            toolpath: None,
+            stock_colour: Default::default(),
+            section: None,
+        };
+        // Every buffer takes 64 KiB or more on some graphics cards, and the
+        // stock is some megabytes: its buffers are not cut as small.
+        const STOCK: u64 = 16 * 1024;
+        let large = blocks.iter().filter(|b| b.indices.len() as u64 * 4 > STOCK);
+        assert!(large.count() > 1);
+        let shots = |limit: u64| {
+            let mut r = Renderer::new(&device);
+            r.limit_buffers(&device, limit);
+            r.set_scene(&device, &scene.mesh, &scene.edges, scene.stock.as_ref());
+            r.set_toolpaths(&device, &[s.paths.get("t1").map(|p| &p.lines)]);
+            r.set_section_lines(&device, &scene.edges.points[..200]);
+            r.ensure_size(&device, w, h);
+            let mut out = Vec::new();
+            let mut picks = Vec::new();
+            let mut shoot = |r: &mut Renderer| {
+                r.render(&device, &queue, &f);
+                out.push(r.read_pixels(&device, &queue).unwrap());
+                for y in (20..h).step_by(20) {
+                    for x in (20..w).step_by(20) {
+                        picks.push(r.pick_masked(&device, &queue, &f, x, y, PickMask::SHEET));
+                    }
+                }
+            };
+            shoot(&mut r);
+            let hide = |n: usize| (0..n).map(|i| i % 3 == 1).collect();
+            r.set_hidden(hide(scene.faces.len()), hide(scene.edge_ids.len()));
+            r.set_tints(Tints {
+                faces: (0..scene.faces.len() as u32).step_by(3).collect(),
+                edges: (0..scene.edge_ids.len() as u32).step_by(2).collect(),
+                hover_face: Some(2),
+                hover_edges: vec![3, 5],
+            });
+            shoot(&mut r);
+            r.limit_buffers(&device, limit.max(STOCK));
+            r.set_stock(&device, Some(&blocks));
+            shoot(&mut r);
+            (out, picks)
+        };
+        let whole = shots(u64::MAX);
+        assert!(whole.1.iter().any(|p| matches!(p, Pick::Face(_))));
+        assert!(whole.1.iter().any(|p| matches!(p, Pick::Edge(_))));
+        for limit in [1024, 4096] {
+            let cut = shots(limit);
+            for (k, (a, b)) in whole.0.iter().zip(&cut.0).enumerate() {
+                assert!(a == b, "picture {k} with buffers of {limit} bytes");
+            }
+            assert_eq!(whole.1, cut.1, "picks with buffers of {limit} bytes");
+        }
+    }
+
     /// An out of date toolpath (#109) is drawn fainter than a current one,
     /// in both themes, selected or not, and can still be picked.
     #[test]

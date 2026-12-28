@@ -265,27 +265,165 @@ struct Targets {
     pick_depth_view: wgpu::TextureView,
 }
 
+/// Vertices in as many buffers as the largest buffer asks for, each with
+/// whole triangles or lines only, drawn by ranges as if they were one.
 #[derive(Debug)]
-struct GpuLines {
-    buffer: wgpu::Buffer,
+struct Vertices {
+    parts: Vec<wgpu::Buffer>,
+    /// Vertices in each part but the last.
+    per: u32,
     count: u32,
+}
+
+impl Vertices {
+    /// Uploads `verts`, `unit` of which make a triangle or a line, into
+    /// buffers of at most `max` bytes. `None` when there are none, or more
+    /// than a `u32` numbers.
+    fn upload<T: Pod>(
+        device: &wgpu::Device,
+        label: &str,
+        verts: &[T],
+        unit: usize,
+        max: u64,
+    ) -> Option<Vertices> {
+        let count = u32::try_from(verts.len()).ok().filter(|&n| n > 0)?;
+        let per = most(max, std::mem::size_of::<T>(), unit);
+        let parts = verts
+            .chunks(per)
+            .map(|c| {
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents: bytemuck::cast_slice(c),
+                    usage: wgpu::BufferUsages::VERTEX,
+                })
+            })
+            .collect();
+        Some(Vertices {
+            parts,
+            per: u32::try_from(per).unwrap_or(u32::MAX),
+            count,
+        })
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, range: Range<u32>) {
+        for (part, r) in split(range.start..range.end.min(self.count), self.per) {
+            pass.set_vertex_buffer(0, self.parts[part].slice(..));
+            pass.draw(r, 0..1);
+        }
+    }
+}
+
+/// The most items of `size` bytes in a buffer of `max` bytes, in whole
+/// groups of `unit`, one group at least.
+fn most(max: u64, size: usize, unit: usize) -> usize {
+    let n = usize::try_from(max / size as u64).unwrap_or(usize::MAX);
+    (n / unit * unit).max(unit)
+}
+
+/// `range` cut where one part of `per` vertices ends: each piece with its
+/// part and its numbers within it.
+fn split(range: Range<u32>, per: u32) -> impl Iterator<Item = (usize, Range<u32>)> {
+    let parts = if range.is_empty() {
+        0..0
+    } else {
+        range.start / per..(range.end - 1) / per + 1
+    };
+    parts.map(move |k| {
+        let first = k * per;
+        let a = range.start.saturating_sub(first);
+        let b = (range.end - first).min(per);
+        (k as usize, a..b)
+    })
+}
+
+/// Triangles with indices, cut into pieces of at most `verts` vertices and
+/// `indices` indices: for each the vertices it takes, and its indices into
+/// those.
+fn split_indexed(indices: &[u32], verts: usize, max_indices: usize) -> Vec<(Vec<u32>, Vec<u32>)> {
+    let mut out = Vec::new();
+    let (mut taken, mut local) = (Vec::new(), Vec::new());
+    let mut at = std::collections::BTreeMap::new();
+    for t in indices.as_chunks::<3>().0 {
+        let new = t.iter().filter(|i| !at.contains_key(*i)).count();
+        if !local.is_empty() && (taken.len() + new > verts || local.len() + 3 > max_indices) {
+            out.push((std::mem::take(&mut taken), std::mem::take(&mut local)));
+            at.clear();
+        }
+        for &i in t {
+            let k = *at.entry(i).or_insert_with(|| {
+                taken.push(i);
+                taken.len() as u32 - 1
+            });
+            local.push(k);
+        }
+    }
+    if !local.is_empty() {
+        out.push((taken, local));
+    }
+    out
+}
+
+/// A piece of the stock mesh on the card: vertices, indices and their
+/// number.
+type Indexed = (wgpu::Buffer, wgpu::Buffer, u32);
+
+/// Uploads a block of the stock mesh, in pieces if its buffers would be
+/// larger than `max` bytes.
+fn upload_stock(device: &wgpu::Device, b: &StockMesh, max: u64) -> Vec<Indexed> {
+    let vertex = |i: usize| MeshVertex {
+        pos: b.positions[i],
+        normal: b.normals[i],
+        face: STOCK_BIT | b.tags[i],
+    };
+    let init = |label, contents: &[u8], usage| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents,
+            usage,
+        })
+    };
+    let buffers = |verts: Vec<MeshVertex>, indices: &[u32]| {
+        (
+            init(
+                "fluut stock",
+                bytemuck::cast_slice(&verts),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            init(
+                "fluut stock indices",
+                bytemuck::cast_slice(indices),
+                wgpu::BufferUsages::INDEX,
+            ),
+            indices.len() as u32,
+        )
+    };
+    if b.indices.is_empty() {
+        return Vec::new();
+    }
+    let verts = most(max, std::mem::size_of::<MeshVertex>(), 1).max(3);
+    let indices = most(max, std::mem::size_of::<u32>(), 3);
+    if b.positions.len() <= verts && b.indices.len() <= indices {
+        let all = (0..b.positions.len()).map(vertex).collect();
+        return vec![buffers(all, &b.indices)];
+    }
+    split_indexed(&b.indices, verts, indices)
+        .into_iter()
+        .map(|(taken, local)| {
+            let some = taken.iter().map(|&i| vertex(i as usize)).collect();
+            buffers(some, &local)
+        })
+        .collect()
 }
 
 /// Vertices to draw, and the part of [`Renderer::set_moved`] that they are in.
 type Run = (Option<usize>, [u32; 2]);
-
-#[derive(Debug)]
-struct GpuMesh {
-    buffer: wgpu::Buffer,
-    count: u32,
-}
 
 /// One block of the stock mesh, with the mesh it was uploaded from (kept,
 /// so that its address is not reused while it is compared).
 #[derive(Debug)]
 struct StockBlock {
     src: Arc<StockMesh>,
-    gpu: Option<(wgpu::Buffer, wgpu::Buffer, u32)>,
+    gpu: Vec<Indexed>,
 }
 
 /// What a frame shows besides the scene.
@@ -323,11 +461,13 @@ pub struct Renderer {
     draw_group: wgpu::BindGroup,
     draw_capacity: u64,
     targets: Option<Targets>,
-    mesh: Option<GpuMesh>,
+    mesh: Option<Vertices>,
+    /// The largest buffer of geometry made, bytes.
+    max_buffer: u64,
     /// The simulated stock by block; drawn instead of the faces while set.
     stock: Option<Vec<StockBlock>>,
-    edges: Option<GpuLines>,
-    toolpaths: Vec<Option<GpuLines>>,
+    edges: Option<Vertices>,
+    toolpaths: Vec<Option<Vertices>>,
     /// Parts of the edges, and where they are drawn now.
     moved: Vec<(Range<u32>, Map2)>,
     /// The highlighted edges: selected, then under the pointer.
@@ -344,7 +484,7 @@ pub struct Renderer {
     mesh_draws: Option<Vec<[u32; 2]>>,
     edge_draws: Vec<Run>,
     /// The outline of a section's cut.
-    section_lines: Option<GpuLines>,
+    section_lines: Option<Vertices>,
     tints: Tints,
     /// Display chord of the scene, mm: the line depth pull's floor.
     chord: f32,
@@ -560,6 +700,7 @@ impl Renderer {
             draw_capacity,
             targets: None,
             mesh: None,
+            max_buffer: device.limits().max_buffer_size,
             stock: None,
             edges: None,
             toolpaths: Vec::new(),
@@ -576,6 +717,12 @@ impl Renderer {
             tints: Tints::default(),
             chord: bias::MIN_CHORD,
         }
+    }
+
+    /// Makes the buffers of what is uploaded from now on no larger than
+    /// `bytes`, or than the device's limit.
+    pub fn limit_buffers(&mut self, device: &wgpu::Device, bytes: u64) {
+        self.max_buffer = bytes.min(device.limits().max_buffer_size);
     }
 
     /// Sets what is tinted. Returns whether it changed; nothing is uploaded.
@@ -666,7 +813,7 @@ impl Renderer {
             tag: vec![TAG_SECTION; points.len()],
             ..Lines::default()
         };
-        self.section_lines = upload_lines(device, &l, |t| t);
+        self.section_lines = upload_lines(device, &l, |t| t, self.max_buffer);
     }
 
     /// Uploads a Setup's faces, edges and stock box.
@@ -684,14 +831,7 @@ impl Renderer {
                 face: mesh.face[i],
             })
             .collect();
-        self.mesh = (!verts.is_empty()).then(|| GpuMesh {
-            buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fluut faces"),
-                contents: bytemuck::cast_slice(&verts),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            count: verts.len() as u32,
-        });
+        self.mesh = Vertices::upload(device, "fluut faces", &verts, 3, self.max_buffer);
         self.face_ranges.clone_from(&mesh.ranges);
         self.edge_ranges.clone_from(&edges.ranges);
         let mut size = stock.copied().unwrap_or(Bounds::EMPTY);
@@ -708,12 +848,13 @@ impl Renderer {
         if let Some(b) = stock {
             box_lines(b, &mut lines);
         }
-        self.edges = upload_lines(device, &lines, |t| match t {
+        let tag = |t| match t {
             1 => TAG_WIRE,
             2 => TAG_STOCK,
             crate::scene::FIXTURE_TAG => TAG_FIXTURE,
             _ => TAG_EDGE,
-        });
+        };
+        self.edges = upload_lines(device, &lines, tag, self.max_buffer);
         self.update_draws();
     }
 
@@ -734,35 +875,7 @@ impl Renderer {
             if shown.get(k).is_some_and(|s| Arc::ptr_eq(&s.src, b)) {
                 continue;
             }
-            let gpu = (!b.indices.is_empty()).then(|| {
-                let verts: Vec<MeshVertex> = (0..b.positions.len())
-                    .map(|i| MeshVertex {
-                        pos: b.positions[i],
-                        normal: b.normals[i],
-                        face: STOCK_BIT | b.tags[i],
-                    })
-                    .collect();
-                let init = |label, contents: &[u8], usage| {
-                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some(label),
-                        contents,
-                        usage,
-                    })
-                };
-                (
-                    init(
-                        "fluut stock",
-                        bytemuck::cast_slice(&verts),
-                        wgpu::BufferUsages::VERTEX,
-                    ),
-                    init(
-                        "fluut stock indices",
-                        bytemuck::cast_slice(&b.indices),
-                        wgpu::BufferUsages::INDEX,
-                    ),
-                    b.indices.len() as u32,
-                )
-            });
+            let gpu = upload_stock(device, b, self.max_buffer);
             let block = StockBlock {
                 src: b.clone(),
                 gpu,
@@ -782,7 +895,7 @@ impl Renderer {
     pub fn set_toolpaths(&mut self, device: &wgpu::Device, paths: &[Option<&Lines>]) {
         self.toolpaths = paths
             .iter()
-            .map(|l| l.and_then(|l| upload_lines(device, l, |t| t)))
+            .map(|l| l.and_then(|l| upload_lines(device, l, |t| t, self.max_buffer)))
             .collect();
         self.stale.clear();
     }
@@ -796,7 +909,8 @@ impl Renderer {
     /// Makes the output `width × height` (at least 1 × 1). Returns `true`
     /// when a new texture was made; it must then be registered again.
     pub fn ensure_size(&mut self, device: &wgpu::Device, width: u32, height: u32) -> bool {
-        let (width, height) = (width.max(1), height.max(1));
+        let most = device.limits().max_texture_dimension_2d;
+        let (width, height) = (width.clamp(1, most), height.clamp(1, most));
         if self
             .targets
             .as_ref()
@@ -982,7 +1096,7 @@ impl Renderer {
         if let Some(blocks) = &self.stock {
             if !picking {
                 pass.set_pipeline(&self.mesh_pipeline);
-                for (vb, ib, count) in blocks.iter().filter_map(|b| b.gpu.as_ref()) {
+                for (vb, ib, count) in blocks.iter().flat_map(|b| &b.gpu) {
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..*count, 0, 0..1);
@@ -994,10 +1108,9 @@ impl Renderer {
             } else {
                 &self.mesh_pipeline
             });
-            pass.set_vertex_buffer(0, m.buffer.slice(..));
             match &self.mesh_draws {
-                Some(rs) => rs.iter().for_each(|r| pass.draw(r[0]..r[1], 0..1)),
-                None => pass.draw(0..m.count, 0..1),
+                Some(rs) => rs.iter().for_each(|r| m.draw(pass, r[0]..r[1])),
+                None => m.draw(pass, 0..m.count),
             }
         }
         pass.set_pipeline(if picking {
@@ -1006,12 +1119,11 @@ impl Renderer {
             &self.line_pipeline
         });
         if let Some(e) = self.edges.as_ref().filter(|_| mask.edges) {
-            pass.set_vertex_buffer(0, e.buffer.slice(..));
             let first = 1 + self.toolpaths.len() as u64 + TINT_RECORDS;
             for (part, r) in &self.edge_draws {
                 let at = part.map_or(0, |i| first + MOVED_RECORDS * i as u64);
                 pass.set_bind_group(1, &self.draw_group, &[(at * DRAW_STRIDE) as u32]);
-                pass.draw(r[0]..r[1], 0..1);
+                e.draw(pass, r[0]..r[1]);
             }
         }
         // From above, a toolpath in a groove is under the artwork that it cuts.
@@ -1027,8 +1139,7 @@ impl Renderer {
             if let Some(l) = tp.as_ref().filter(|_| mask.toolpaths) {
                 let offset = ((1 + i as u64) * DRAW_STRIDE) as u32;
                 pass.set_bind_group(1, &self.draw_group, &[offset]);
-                pass.set_vertex_buffer(0, l.buffer.slice(..));
-                pass.draw(0..l.count, 0..1);
+                l.draw(pass, 0..l.count);
             }
         }
         if !picking && self.stock.is_none() {
@@ -1038,8 +1149,7 @@ impl Renderer {
             let at = 1 + self.toolpaths.len() as u64 + SECTION_RECORD;
             pass.set_pipeline(&self.line_pipeline);
             pass.set_bind_group(1, &self.draw_group, &[(at * DRAW_STRIDE) as u32]);
-            pass.set_vertex_buffer(0, l.buffer.slice(..));
-            pass.draw(0..l.count, 0..1);
+            l.draw(pass, 0..l.count);
         }
     }
 
@@ -1051,7 +1161,6 @@ impl Renderer {
         let hover_face = self.tints.hover_face;
         if let Some(m) = self.mesh.as_ref() {
             pass.set_pipeline(&self.mesh_pipeline);
-            pass.set_vertex_buffer(0, m.buffer.slice(..));
             let groups = [(0, self.tints.faces.as_slice()), (4, hover_face.as_slice())];
             for (at, faces) in groups {
                 pass.set_bind_group(1, &self.draw_group, &[record(at)]);
@@ -1066,13 +1175,12 @@ impl Renderer {
                     })
                     .filter_map(|f| self.face_ranges.get(*f as usize))
                 {
-                    pass.draw(r[0]..r[1], 0..1);
+                    m.draw(pass, r[0]..r[1]);
                 }
             }
         }
         if let Some(e) = self.edges.as_ref() {
             pass.set_pipeline(&self.line_pipeline);
-            pass.set_vertex_buffer(0, e.buffer.slice(..));
             for (k, runs) in self.tint_draws.iter().enumerate() {
                 for j in 0..3 {
                     for (part, r) in runs {
@@ -1080,7 +1188,7 @@ impl Renderer {
                             TINT_RECORDS + MOVED_RECORDS * i as u64 + (3 * k + 1 + j) as u64
                         });
                         pass.set_bind_group(1, &self.draw_group, &[record(at)]);
-                        pass.draw(r[0]..r[1], 0..1);
+                        e.draw(pass, r[0]..r[1]);
                     }
                 }
             }
@@ -1340,7 +1448,12 @@ fn shown_ranges(ranges: &[[u32; 2]], hidden: &[bool]) -> Option<Vec<[u32; 2]>> {
     Some(out)
 }
 
-fn upload_lines(device: &wgpu::Device, l: &Lines, tag: impl Fn(u32) -> u32) -> Option<GpuLines> {
+fn upload_lines(
+    device: &wgpu::Device,
+    l: &Lines,
+    tag: impl Fn(u32) -> u32,
+    max: u64,
+) -> Option<Vertices> {
     let verts: Vec<LineVertex> = l
         .points
         .iter()
@@ -1352,14 +1465,7 @@ fn upload_lines(device: &wgpu::Device, l: &Lines, tag: impl Fn(u32) -> u32) -> O
             pick: l.pick.get(i).copied().unwrap_or(0),
         })
         .collect();
-    (!verts.is_empty()).then(|| GpuLines {
-        buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("fluut lines"),
-            contents: bytemuck::cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        }),
-        count: verts.len() as u32,
-    })
+    Vertices::upload(device, "fluut lines", &verts, 2, max)
 }
 
 /// The 12 edges of a box, tagged 2 (stock).
@@ -1425,6 +1531,32 @@ mod tests {
         assert_eq!(Pick::None.encode(), 0);
         assert_ne!(Pick::Face(3).encode(), Pick::Toolpath(3).encode());
         assert_ne!(Pick::Edge(3).encode(), Pick::Toolpath(3).encode());
+    }
+
+    #[test]
+    fn a_range_is_cut_where_a_buffer_ends() {
+        let cut = |r: Range<u32>| split(r, 6).collect::<Vec<_>>();
+        assert_eq!(cut(0..6), [(0, 0..6)]);
+        assert_eq!(cut(3..15), [(0, 3..6), (1, 0..6), (2, 0..3)]);
+        assert_eq!(cut(12..18), [(2, 0..6)]);
+        assert_eq!(cut(6..6), []);
+        // Whole triangles and lines, one at least.
+        assert_eq!(most(100, 28, 3), 3);
+        assert_eq!(most(200, 28, 2), 6);
+        assert_eq!(most(1, 28, 3), 3);
+    }
+
+    #[test]
+    fn indexed_triangles_are_cut_into_pieces_that_give_the_same() {
+        let indices = [0, 1, 2, 2, 1, 3, 4, 5, 6, 0, 2, 6];
+        let pieces = split_indexed(&indices, 4, 6);
+        assert!(pieces.len() > 1);
+        let mut back = Vec::new();
+        for (verts, local) in &pieces {
+            assert!(verts.len() <= 4 && local.len() <= 6 && local.len() % 3 == 0);
+            back.extend(local.iter().map(|&i| verts[i as usize]));
+        }
+        assert_eq!(back, indices);
     }
 
     #[test]

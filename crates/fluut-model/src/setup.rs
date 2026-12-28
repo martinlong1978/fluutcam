@@ -234,7 +234,11 @@ impl Pick<'_> {
     }
 }
 
-fn merge(s: &Setup, parent: Option<&ResolvedSetup>, project_machine: &str) -> ResolvedSetup {
+pub(crate) fn merge(
+    s: &Setup,
+    parent: Option<&ResolvedSetup>,
+    project_machine: &str,
+) -> ResolvedSetup {
     let mut pk = Pick {
         parent,
         origins: BTreeMap::new(),
