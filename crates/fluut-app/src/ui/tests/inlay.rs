@@ -19,7 +19,7 @@ use crate::vm::timeline::Program;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton};
 use fluut_model::edit::Edit;
-use fluut_model::project::{Half, Inlay};
+use fluut_model::project::{Half, Inlay, half_id};
 
 const PARTS: [&str; 5] = ["i1~pocket~1", "i1~pocket~2", "t1", "i1~plug~1", "i1~plug~2"];
 
@@ -646,4 +646,258 @@ fn the_fit_is_shown_and_is_out_of_date_after_a_change() {
     });
     h.run_steps(3);
     assert!(app(&mut h).ui.inlay.fit.is_none());
+}
+
+/// An L of lines, in place of the star: not the same when it is mirrored.
+const L: &str = "kind = \"curves\"\n\n[[artwork.curve]]\nid = \"c1\"\n\
+                 path = \"M 0 0 L 40 0 L 40 14 L 12 14 L 12 46 L 0 46 Z\"\n";
+
+/// The reference project with that L, and with the plug turned by 10 degrees.
+fn with_l(s: &str) -> String {
+    let (a, b) = (
+        s.find("kind     = \"star\"").unwrap(),
+        s.find("[[inlay]]").unwrap(),
+    );
+    format!("{}{L}\n{}", &s[..a], &s[b..]).replace("turn = 0", "turn = 10")
+}
+
+type Line = [[f64; 2]; 2];
+
+/// The lines that are drawn of the only artwork on a Sheet.
+fn drawn(s: &crate::session::Snapshot, sheet: &str) -> Vec<Line> {
+    let scene = &s.scenes[sheet];
+    let [piece] = &scene.plane.pieces[..] else {
+        panic!("one artwork on {sheet}");
+    };
+    (piece.edges.clone())
+        .flat_map(|i| crate::plane::lines_of(scene, i))
+        .collect()
+}
+
+/// How far `q` is from the nearest of `lines`.
+fn far(q: [f64; 2], lines: &[Line]) -> f64 {
+    let one = |[a, b]: &Line| {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let v = [q[0] - a[0], q[1] - a[1]];
+        let len = d[0] * d[0] + d[1] * d[1];
+        let t = ((v[0] * d[0] + v[1] * d[1]) / len.max(1e-12)).clamp(0.0, 1.0);
+        libm::hypot(v[0] - t * d[0], v[1] - t * d[1])
+    };
+    lines.iter().map(one).fold(f64::INFINITY, f64::min)
+}
+
+/// Places along lines, 1 mm apart.
+fn along(lines: &[Line]) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    for [a, b] in lines {
+        let n = libm::hypot(b[0] - a[0], b[1] - a[1]).ceil().max(1.0);
+        for k in 0..=n as u32 {
+            let t = f64::from(k) / n;
+            out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_plug_is_the_mirror_image_of_the_pocket_and_is_cut_there() {
+    let (p, _d) = copy("inlay_mirror", |s| with_l(&s));
+    let mut h = opened(p);
+    let s = snapshot(&mut h);
+    let (hole, plug) = (drawn(&s, "s1"), drawn(&s, "s2"));
+    assert_eq!((hole.len(), plug.len()), (6, 6));
+    // Turned over and by 10 degrees, with the middle of its box in the middle
+    // of the sheet.
+    let (sin, cos) = (
+        libm::sin(10_f64.to_radians()),
+        libm::cos(10_f64.to_radians()),
+    );
+    let worst = |flip: f64| {
+        let turned: Vec<[f64; 2]> = (along(&hole).iter())
+            .map(|[x, y]| [flip * x * cos - y * sin, flip * x * sin + y * cos])
+            .collect();
+        let middle = [0, 1].map(|k| {
+            let v = turned.iter().map(|q| q[k]);
+            0.5 * (v.clone().fold(f64::INFINITY, f64::min) + v.fold(f64::NEG_INFINITY, f64::max))
+        });
+        (turned.iter())
+            .map(|q| far([0, 1].map(|k| q[k] - middle[k] + 50.0), &plug))
+            .fold(0.0, f64::max)
+    };
+    assert!(worst(-1.0) < 1e-3, "{}", worst(-1.0));
+    assert!(
+        worst(1.0) > 5.0,
+        "an L that is not mirrored is another shape"
+    );
+
+    // The V tool goes round that outline on the floor beside the plug: 1 mm
+    // deeper than the edge, which is tan 30 degrees of that to the side.
+    app(&mut h).jobs.calculate(CalcTargets::All);
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    let l = &s.paths["i1~plug~2"].lines.points;
+    let low = l.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+    assert!((low + 5.5).abs() < 0.01, "{low}");
+    let floor: Vec<Line> = (l.as_chunks::<2>().0.iter())
+        .filter(|x| x.iter().all(|p| p[2] < low + 0.01))
+        .map(|x| x.map(|p| [f64::from(p[0]), f64::from(p[1])]))
+        .collect();
+    let beside = libm::tan(30_f64.to_radians());
+    for q in along(&plug) {
+        let d = far(q, &floor);
+        // The way round an outer corner is no nearer than along a side.
+        assert!(d > beside - 0.03 && d < beside * 1.5, "{q:?}: {d}");
+    }
+    // On the screen it is there too.
+    select(&mut h, Selection::half("i1", Half::Plug));
+    let [a, b] = plug[0];
+    let q = at(&mut h, [0, 1].map(|k| (0.5 * (a[k] + b[k])) as f32));
+    select(&mut h, Selection::Setup("s2".into()));
+    h.hover_at(q);
+    h.run_steps(2);
+    drag(
+        &mut h,
+        PointerButton::Primary,
+        Modifiers::NONE,
+        q,
+        egui::Vec2::ZERO,
+    );
+    h.run_steps(2);
+    assert_eq!(app(&mut h).ui.selection, self::plug());
+}
+
+#[test]
+fn a_half_is_dragged_to_another_sheet() {
+    let (p, _d) = copy("inlay_other_sheet", |s| {
+        // A third sheet, and room for both halves on the first.
+        let third = s[s.rfind("[[setup]]").unwrap()..].to_owned();
+        let end = third.find("  [[setup.toolpath]]").unwrap();
+        let third = third[..end].replace("\"s2\"", "\"s3\"");
+        format!("{s}\n{}", third.replace("Contrast", "Third"))
+    });
+    let mut h = opened(p);
+    let row = |h: &Harness<'static, State>, l: &str| {
+        let all = h.query_all_by_label(l);
+        let first = all.min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+        first.unwrap_or_else(|| panic!("no {l}")).rect().center()
+    };
+    let (from, to) = (row(&h, "Star: Plug"), row(&h, "Third"));
+    change(&mut h, "the drop", |h| {
+        h.hover_at(from);
+        h.run_steps(2);
+        h.drag_at(from);
+        h.run_steps(2);
+        h.hover_at(from + egui::vec2(0.0, 8.0));
+        h.run_steps(2);
+        h.hover_at(to);
+        h.run_steps(2);
+        h.drop_at(to);
+        h.run_steps(2);
+    });
+    h.run_steps(3);
+    let on = |h: &mut Harness<'static, State>| {
+        let i = inlay(h);
+        (i.pocket.setup.unwrap(), i.plug.setup.unwrap(), i.plug.after)
+    };
+    assert_eq!(on(&mut h), ("s1".into(), "s3".into(), None));
+    // The outline and the toolpaths went with it.
+    let s = snapshot(&mut h);
+    assert!(s.scenes["s2"].plane.pieces.is_empty());
+    assert_eq!(s.scenes["s3"].plane.pieces[0].artwork, "i1~plug");
+    app(&mut h).jobs.calculate(CalcTargets::All);
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    let ids: Vec<String> = s.runs("s3").iter().map(|t| t.id.clone()).collect();
+    assert_eq!(ids, ["i1~plug~1", "i1~plug~2"]);
+    assert!(s.paths.contains_key("i1~plug~2"));
+    undo(&mut h);
+    assert_eq!(on(&mut h), ("s1".into(), "s2".into(), Some("t1".into())));
+    assert!(snapshot(&mut h).scenes["s3"].plane.pieces.is_empty());
+    redo(&mut h);
+    assert_eq!(on(&mut h).1, "s3");
+}
+
+#[test]
+fn the_handle_turns_the_plug() {
+    let (p, _d) = copy("inlay_turn", |s| {
+        with_l(&s).replace("turn = 10", "turn = 0")
+    });
+    let mut h = opened(p);
+    select(&mut h, Selection::Setup("s2".into()));
+    app(&mut h).ui.view2d.snap = false;
+    select(&mut h, plug());
+    let before = drawn(&snapshot(&mut h), "s2");
+    let from = app(&mut h)
+        .view
+        .artwork_handle(Grip::Turn)
+        .expect("the handle");
+    let centre = at(&mut h, [50.0, 50.0]);
+    // From above it to the left: a quarter turn, in steps of 15 degrees.
+    let to = centre + egui::vec2(-90.0, -9.0);
+    change(&mut h, "the turn", |h| {
+        drag(h, PointerButton::Primary, Modifiers::SHIFT, from, to - from);
+    });
+    h.run_steps(3);
+    let i = inlay(&mut h);
+    assert_eq!(i.plug.turn.v, 90.0);
+    // On the spot, and counter-clockwise as it is drawn.
+    let after = drawn(&snapshot(&mut h), "s2");
+    for [x, y] in along(&before) {
+        let q = [50.0 - (y - 50.0), 50.0 + (x - 50.0)];
+        assert!(far(q, &after) < 1e-3, "{q:?}");
+    }
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).plug.turn.v, 0.0);
+    assert_eq!(drawn(&snapshot(&mut h), "s2"), before);
+    redo(&mut h);
+    assert_eq!(inlay(&mut h).plug.turn.v, 90.0);
+}
+
+/// Each selected artwork becomes an inlay, all in one step, and the plugs do
+/// not lie on each other.
+#[test]
+fn several_artworks_become_an_inlay_each() {
+    let (p, _d) = copy("inlay_several", |s| {
+        let (a, b) = (s.find("[[inlay]]").unwrap(), s.find("[[setup]]").unwrap());
+        let two = "[[artwork]]\nid = \"a2\"\nname = \"Dot\"\nkind = \"circle\"\n\
+                   diameter = 20\n\n";
+        let s = format!("{}{two}{}", &s[..a], &s[b..]);
+        let s = s
+            .replace("diameter = 60", "diameter = 40")
+            .replace("inner    = 30", "inner    = 20");
+        let on = "  at      = [0, 0]\n";
+        let more = "\n  [[setup.artwork]]\n  artwork = \"a2\"\n  anchor  = \"centre\"\n  at      = [35, 0]\n";
+        s.replacen(on, &format!("  at      = [-20, 0]\n{more}"), 1)
+    });
+    let mut h = opened(p);
+    stage(&mut h, "TOOLPATHS");
+    let both = ["a1", "a2"].map(str::to_owned).into();
+    select(&mut h, ArtworkSel::several(Some("s1"), both).into());
+    change(&mut h, "V inlay", |h| h.get_by_label("V inlay").click());
+    h.run_steps(3);
+    let s = snapshot(&mut h);
+    let made: Vec<_> = (s.project.inlays.iter())
+        .map(|i| (i.artwork.as_str(), i.name.as_str(), i.plug.at.map(|v| v.v)))
+        .collect();
+    assert_eq!(
+        made,
+        [("a1", "Star", [-20.0, 0.0]), ("a2", "Dot", [35.0, 0.0])]
+    );
+    for l in ["Star: Pocket", "Dot: Pocket", "Star: Plug", "Dot: Plug"] {
+        assert!(h.query_all_by_label(l).count() > 0, "{l}");
+    }
+    let plugs: Vec<String> = (s.scenes["s2"].plane.pieces.iter())
+        .map(|p| p.artwork.clone())
+        .collect();
+    let ids: Vec<&str> = s.project.inlays.iter().map(|i| &*i.id).collect();
+    assert_eq!(
+        plugs,
+        ids.iter()
+            .map(|i| half_id(i, Half::Plug))
+            .collect::<Vec<_>>()
+    );
+    undo(&mut h);
+    assert!(snapshot(&mut h).project.inlays.is_empty());
+    redo(&mut h);
+    assert_eq!(snapshot(&mut h).project.inlays.len(), 2);
 }
