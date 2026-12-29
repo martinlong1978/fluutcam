@@ -8,7 +8,7 @@ mod support;
 
 use fluut_cam::cutter::Cutter;
 use fluut_cam::cutter::synth::{Builder, Lcg, cuboid};
-use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry, face_id};
+use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry, face_id, face_interior_points};
 use fluut_cam::overhang::Above;
 use fluut_cam::radial::{Radial, Turned as Grid};
 use fluut_cam::region::{Inside, Region2};
@@ -589,5 +589,132 @@ fn what_is_above_a_level_matches_dense_sections_and_drops() {
     assert!(
         slices > 500 && inside > 2000 && outside > 2000,
         "{slices} {inside} {outside}"
+    );
+}
+
+/// A bar with a round lower edge and an upright wall above it, once or
+/// twice: the tangent line of the round edge lies on the outline of the wall.
+fn round_edges(rng: &mut Lcg) -> Turned {
+    let (mut r, mut z) = (4.0 + 30.0 * rng.uniform(), 0.0);
+    let mut steps = Vec::new();
+    for _ in 0..1 + (2.0 * rng.uniform()) as usize {
+        let f = (0.2 + 0.5 * rng.uniform()) * r.min(6.0);
+        steps.push(To::Line(r - f, z));
+        steps.push(To::Arc {
+            centre: [r - f, z + f],
+            to: [r, z + f],
+            ccw: true,
+        });
+        z += f + 0.5 + 4.0 * rng.uniform();
+        steps.push(To::Line(r, z));
+        // The next one as wide, or nearly.
+        if rng.uniform() < 0.5 {
+            r += tiny(rng);
+        }
+    }
+    steps.push(To::Line(0.0, z));
+    turned([0.0; 2], 0.0, &steps)
+}
+
+/// 1e-7 to 1e-3, every power of ten as often.
+fn tiny(rng: &mut Lcg) -> f64 {
+    libm::pow(10.0, -7.0 + 4.0 * rng.uniform())
+}
+
+/// A part of one to three bars with round lower edges ([`round_edges`]),
+/// each shifted and tilted by next to nothing.
+fn nearly_on_each_other(rng: &mut Lcg) -> SetupGeometry {
+    let base = round_edges(rng);
+    let bodies = (0..1 + (3.0 * rng.uniform()) as usize)
+        .flat_map(|k| {
+            let axis = Vec3::new(rng.uniform() - 0.5, rng.uniform() - 0.5, 0.0);
+            // Tilted about its foot, by up to 1e-3 mm at its rim.
+            let g = tilted(&base.geometry, axis, tiny(rng).to_degrees() / 10.0);
+            let by = if k == 0 {
+                Vec3::ZERO
+            } else {
+                Vec3::new(tiny(rng), -tiny(rng), 3.0 * rng.uniform())
+            };
+            moved(&g, by).bodies.into_iter().map(move |b| SetupBody {
+                id: format!("b-{k}"),
+                ..b
+            })
+        })
+        .collect();
+    SetupGeometry { bodies }
+}
+
+fn moved(g: &SetupGeometry, by: Vec3) -> SetupGeometry {
+    let a = Rigid::from_rotation_translation(glam::DQuat::IDENTITY, by);
+    SetupGeometry::transformed(&g.bodies, &Affine::from_rigid(&a)).unwrap()
+}
+
+/// Where a round edge runs out on the outline of a wall, the outline of what
+/// is above a level never crosses itself, so that it can be grown by a tool
+/// radius (#237), and it leaves out nothing of the part.
+/// `NEARLY_CASES` sets the number of parts.
+#[test]
+fn round_edges_on_the_outline_of_a_wall_do_not_fold_it() {
+    /// Each source of error of an outline at a tolerance of 0.01 mm.
+    const E: f64 = 5e-4;
+    let mut rng = Lcg(237);
+    let cases = std::env::var("NEARLY_CASES").map_or(60, |n| n.parse().unwrap());
+    let parts: Vec<SetupGeometry> = (0..cases).map(|_| nearly_on_each_other(&mut rng)).collect();
+    let (mut folded, mut failed, mut points, mut levels) = (Vec::new(), Vec::new(), 0, 0);
+    for (case, g) in parts.iter().enumerate() {
+        let bb = g.bounds(0.01);
+        let (lo, hi) = (bb.min.z(), bb.max.z());
+        let sec = Sectioner::new(g, 0.01).unwrap();
+        let mut above = Above::new(g, lo, E).unwrap();
+        let mut sections = Region2::empty();
+        for k in 1..6 {
+            let z = hi - (hi - lo) * (f64::from(k) - 0.6 * rng.uniform()) / 5.0;
+            let Ok(s) = sec.section(z) else { continue };
+            sections = if sections.is_empty() {
+                s.region
+            } else {
+                sections.union(&s.region)
+            };
+            let (all, error) = above.down_to(z, &sections).unwrap();
+            levels += 1;
+            for l in &all.loops {
+                let path = fluut_cam::path2::Path2::from_loop(l);
+                let z = fluut_geom::Interval { lo: z, hi: z };
+                if (fluut_cam::chain::Chain { path, z }).self_intersects() {
+                    folded.push((case, k));
+                }
+            }
+            if all.try_offset(3.0 + error).is_err() {
+                failed.push((case, k));
+            }
+            // Points on the faces of the part itself.
+            for body in &g.bodies {
+                let BodyGeom::Brep(b) = &body.geom else {
+                    unreachable!()
+                };
+                for f in 0..b.faces.len() as u32 {
+                    for p in face_interior_points(b, f, 0.5) {
+                        if p.z() <= z {
+                            continue;
+                        }
+                        points += 1;
+                        let p = Point2::new(p.x(), p.y());
+                        let by = match all.contains(p) {
+                            Inside::Out => all.boundary_distance(p),
+                            _ => 0.0,
+                        };
+                        assert!(by <= error + 1e-3, "case {case}, {k}: {by} > {error}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        folded.is_empty() && failed.is_empty(),
+        "{levels} levels; folded: {folded:?}; not grown: {failed:?}"
+    );
+    assert!(
+        levels > 4 * cases && points > 100 * cases,
+        "{levels} {points}"
     );
 }
