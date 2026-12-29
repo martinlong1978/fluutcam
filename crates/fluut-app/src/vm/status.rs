@@ -49,6 +49,7 @@ impl StatusVm {
                         .map_or_else(|| r.subject.clone(), |s| s.name.clone());
                     tr_args("job-simulating", &[("setup", &name)])
                 }
+                JobKind::Fit => tr("job-fitting"),
                 JobKind::Post if r.toolpath.is_none() => {
                     tr_args("job-posting", &[("post", &r.subject)])
                 }
@@ -238,6 +239,7 @@ impl StatusVm {
                     tr_args("job-simulated", &[("count", &findings.to_string())]),
                     false,
                 ),
+                Outcome::Fitted { name } => (tr_args("job-fitted", &[("name", name)]), false),
                 Outcome::Cancelled => (tr("job-cancelled"), false),
                 Outcome::Failed(d) => {
                     // A message of several lines (a post stopped by its

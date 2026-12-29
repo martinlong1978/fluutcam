@@ -13,6 +13,7 @@ use crate::session::Snapshot;
 use crate::vm::Selection;
 use fluut_core::artwork::split;
 use fluut_model::Sel;
+use fluut_model::project::half_of;
 use std::collections::BTreeSet;
 
 /// The artwork that is selected. It is never empty.
@@ -179,6 +180,13 @@ impl From<ArtworkSel> for Selection {
     }
 }
 
+/// The half that `artwork` of a scene is the outline of: the plug of an inlay,
+/// which is no artwork of the project (#147).
+pub fn plug_of(artwork: &str) -> Option<Selection> {
+    let (inlay, half) = half_of(artwork)?;
+    Some(Selection::half(inlay, half))
+}
+
 /// Takes `x` in, or out when it is there.
 fn toggle(set: &BTreeSet<String>, x: &str) -> BTreeSet<String> {
     let mut set = set.clone();
@@ -203,6 +211,9 @@ pub fn clicked(now: &Selection, sheet: &str, hit: Option<&str>, how: Click) -> S
             _ => Selection::Setup(sheet.to_owned()),
         };
     };
+    if let Some(plug) = plug_of(artwork) {
+        return plug;
+    }
     let on = Some(sheet);
     let inside = match own.map(|a| &a.what) {
         Some(What::Curves { artwork: a, curves }) if a == artwork => Some(curves),
@@ -229,6 +240,9 @@ pub fn menu_on(now: &Selection, sheet: &str, hit: &str) -> Selection {
     let Some((artwork, _)) = split(hit) else {
         return now.clone();
     };
+    if let Some(plug) = plug_of(artwork) {
+        return plug;
+    }
     match now {
         Selection::Artwork(a)
             if a.sheet.as_deref() == Some(sheet) && a.artworks().contains(&artwork) =>
@@ -267,8 +281,9 @@ pub struct Swept {
 }
 
 /// What is selected after a box in a view of the Sheet `sheet`: the artwork
-/// in it, or the curves in it while the user is inside an artwork. `maps` are
-/// where each artwork of the plane is now.
+/// in it, or the curves in it while the user is inside an artwork. A plug is
+/// selected alone, when there is nothing else in the box. `maps` are where
+/// each artwork of the plane is now.
 pub fn swept(
     now: &Selection,
     sheet: &str,
@@ -322,6 +337,7 @@ pub fn swept(
         Some(What::Whole(had)) if by.add => had.clone(),
         _ => BTreeSet::new(),
     };
+    let mut plug = None;
     for (k, p) in plane.pieces.iter().enumerate() {
         let m = of(k);
         let mut edges = p.edges.clone();
@@ -332,12 +348,16 @@ pub fn swept(
             let drawn = |i: &u32| lines_of(scene, *i).next().is_some();
             !p.hull.is_empty() && edges.filter(drawn).all(|i| takes(i, &m))
         };
-        if hit {
-            left.insert(p.artwork.clone());
+        match plug_of(&p.artwork) {
+            half @ Some(_) if hit => plug = plug.or(half),
+            None if hit => {
+                left.insert(p.artwork.clone());
+            }
+            _ => {}
         }
     }
     if left.is_empty() {
-        Selection::Setup(sheet.to_owned())
+        plug.unwrap_or_else(|| Selection::Setup(sheet.to_owned()))
     } else {
         ArtworkSel::several(on, left).into()
     }

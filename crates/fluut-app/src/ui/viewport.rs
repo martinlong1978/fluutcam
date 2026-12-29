@@ -22,13 +22,14 @@ use crate::text::{data, field_label, tr, tr_args};
 use crate::viewport::{Camera, FrameState, Pick, PickMask, Renderer, Tints};
 use crate::vm::artwork::drag::Grip;
 use crate::vm::artwork::draw::Tool;
-use crate::vm::artwork::select::{Click, clicked, menu_on};
+use crate::vm::artwork::select::{Click, clicked, menu_on, plug_of};
 use crate::vm::artwork::{name_of, selected_text};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
 use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight};
 use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
 use crate::vm::setup::sheet;
+use crate::vm::tree::half_name;
 use crate::vm::{Selection, bodies, section};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
@@ -154,12 +155,15 @@ fn pick_mask(mode: &PickMode) -> PickMask {
     }
 }
 
-/// The entity a pick hit, by its persistent id.
+/// The entity a pick hit, by its persistent id. The outline of a plug is none:
+/// no toolpath can pick it.
 fn entity(scene: Option<&SetupScene>, p: Pick) -> Option<Sel> {
     let s = scene?;
     match p {
         Pick::Face(i) => s.faces.get(i as usize).cloned().map(Sel::Face),
-        Pick::Edge(i) => s.edge_ids.get(i as usize).map(|e| edge_sel(e)),
+        Pick::Edge(i) => (s.edge_ids.get(i as usize))
+            .map(|e| edge_sel(e))
+            .filter(|x| x.in_artwork().is_none_or(|(a, _)| plug_of(a).is_none())),
         Pick::Toolpath(_) | Pick::None => None,
     }
 }
@@ -289,15 +293,7 @@ fn triad(
 
 /// The Setup the viewport shows for a selection.
 pub fn shown_setup(s: &Snapshot, sel: &Selection) -> Option<String> {
-    let id = match sel {
-        Selection::Setup(id)
-        | Selection::Face { setup: id, .. }
-        | Selection::Edge { setup: id, .. } => Some(id.clone()),
-        Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
-        Selection::Artwork(a) => a.sheet.clone(),
-        Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => None,
-    };
-    id.or_else(|| s.project.setups.first().map(|st| st.id.clone()))
+    crate::vm::ribbon::current_setup(s, sel)
 }
 
 /// The scene the viewport shows for a selection: its Setup's, or with no
@@ -370,12 +366,10 @@ fn upload(
 /// Which of the toolpaths drawn, `ids`, are the selected one: the tool chosen
 /// of one with several, or all of its tools. From the first to after the last.
 fn lit(ids: &[String], state: &UiState) -> Option<(u32, u32)> {
-    let Selection::Toolpath(t) = &state.selection else {
-        return None;
-    };
+    state.selection.row_id()?;
     let on = |id: &String| match state.part() {
         Some(part) => id == part,
-        None => plan_id(id) == t,
+        None => Selection::of_toolpath(id) == state.selection,
     };
     let (a, b) = (ids.iter().position(on)?, ids.iter().rposition(on)?);
     Some((a as u32, b as u32 + 1))
@@ -1000,7 +994,7 @@ pub fn show(
                     .toolpaths
                     .get(i as usize)
                     .map_or(Selection::Setup(setup.clone()), |t| {
-                        Selection::Toolpath(plan_id(t).to_owned())
+                        Selection::of_toolpath(t)
                     }),
                 Pick::Edge(i) => {
                     let edge = scene.and_then(|s| s.edge_ids.get(i as usize));
@@ -1051,7 +1045,7 @@ pub fn show(
             Pick::Toolpath(i) => vs
                 .toolpaths
                 .get(i as usize)
-                .map(|t| Selection::Toolpath(plan_id(t).to_owned())),
+                .map(|t| Selection::of_toolpath(t)),
             Pick::Edge(i) => scene.and_then(|s| edge_selection(s, &state.selection, &setup, i)),
             Pick::None => None,
         };
@@ -1184,6 +1178,7 @@ pub fn show(
             .toolpath(state.part().unwrap_or(t))
             .map(|tp| tr_args("viewport-picked-toolpath", &[("name", &data(&tp.name))])),
         Selection::Artwork(a) => Some(selected_text(&snap.project, a)),
+        Selection::Half { inlay, half } => (snap.project.inlay(inlay)).map(|i| half_name(i, *half)),
         _ => None,
     };
     if let Some(t) = picked {

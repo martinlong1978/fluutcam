@@ -114,7 +114,9 @@ fn a_toolpath_with_no_result_has_no_time_and_the_total_says_so() {
 #[test]
 fn a_disabled_toolpath_stays_in_its_place_and_is_not_missing() {
     let mut j = calculated("block");
-    j.edit(Edit::Model(enable_edit("t2", false)));
+    j.edit(Edit::Model(
+        enable_edit(&Selection::of_toolpath("t2"), false).unwrap(),
+    ));
     j.wait_snapshot().unwrap();
     j.calculate(CalcTargets::All);
     j.wait();

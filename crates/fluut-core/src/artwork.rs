@@ -22,8 +22,8 @@ use fluut_io_2d::conic;
 use fluut_model::Diagnostic;
 use fluut_model::hash::sha256_hex;
 use fluut_model::project::{
-    Artwork, ArtworkKind, GeometrySource, Placed, Project, Setup, SetupKind, SheetAt, SourceKind,
-    Toolpath,
+    Artwork, ArtworkKind, GeometrySource, Inlay, Placed, Project, Setup, SetupKind, SheetAt,
+    SourceKind, Toolpath,
 };
 use fluut_model::setup::ResolvedSetup;
 use fluut_topo::{CurveLook, Lost, LostKind, WireBody, WireCurve};
@@ -38,15 +38,27 @@ pub fn is_drawing(g: &GeometrySource) -> bool {
     matches!(g.kind, SourceKind::Dxf | SourceKind::Svg)
 }
 
-/// The toolpaths that pick artwork `id` or a curve of it, with their Setups,
-/// in project order.
-pub fn users<'a>(p: &'a Project, id: &str) -> Vec<(&'a Setup, &'a Toolpath)> {
+/// What cuts an artwork.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub enum User<'a> {
+    /// A toolpath that picks it or a curve of it, on its Setup.
+    Toolpath(&'a Setup, &'a Toolpath),
+    /// An inlay in its shape.
+    Inlay(&'a Inlay),
+}
+
+/// What cuts artwork `id`, in project order: the toolpaths, then the inlays.
+pub fn users<'a>(p: &'a Project, id: &str) -> Vec<User<'a>> {
     let all = (p.setups.iter()).flat_map(|s| s.toolpaths.iter().map(move |t| (&**s, t)));
-    all.filter(|(_, t)| {
+    let toolpaths = all.filter(|(_, t)| {
         let picks = t.params.selections();
         (picks.iter()).any(|(_, s)| s.in_artwork().is_some_and(|(a, _)| a == id))
-    })
-    .collect()
+    });
+    let inlays = p.inlays.iter().filter(|i| i.artwork == id);
+    toolpaths
+        .map(|(s, t)| User::Toolpath(s, t))
+        .chain(inlays.map(User::Inlay))
+        .collect()
 }
 
 /// `a1/e-g1.1.17` as the artwork `a1` and the id in its drawing. `None` for

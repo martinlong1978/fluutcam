@@ -15,13 +15,17 @@ use super::Session;
 use crate::artwork::{Lying, on_sheet, picked};
 use crate::frame::SetupFrame;
 use crate::sim::{SimResult, SimSettings};
+use fluut_cam::region::Loop2;
 use fluut_cam::strategy::{Fit, artwork_region};
 use fluut_cam::{Region2, strategy::Step};
 use fluut_geom::{Affine, Point2, Point3, Vec2};
 use fluut_model::Diagnostic;
 use fluut_model::project::{Half, half_id};
 use fluut_model::setup::resolve_setup;
+use fluut_sim::Monitor;
+use rayon::prelude::*;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The most places that are compared.
 const MOST: f64 = 4e6;
@@ -29,6 +33,23 @@ const MOST: f64 = 4e6;
 const TOL: f64 = 0.01;
 /// What still counts as the surface of a sheet, mm.
 const FLUSH: f64 = 0.02;
+
+/// A place of a cross-section, in mm below the surface of the pocket's sheet.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct SectionPoint {
+    /// Along the section.
+    pub at: f64,
+    /// Where the wood of the pocket's sheet begins.
+    pub pocket: f64,
+    /// Where the wood of the plug ends.
+    pub plug: f64,
+}
+
+impl SectionPoint {
+    pub fn gap(&self) -> f64 {
+        self.pocket - self.plug
+    }
+}
 
 /// How two halves are at a place.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -52,6 +73,9 @@ pub struct InlayFit {
     /// The gap in depth at each place, row by row along X, mm. Below 0 the
     /// halves overlap. NaN where nothing is compared.
     pub gaps: Vec<f32>,
+    /// How deep the pocket is at the same places, mm; NaN where nothing is
+    /// compared.
+    pub floors: Vec<f32>,
     /// Tangent of the half angle of the V tool: times this, a gap in depth is
     /// one across a wall.
     pub tan: f64,
@@ -80,6 +104,43 @@ impl InlayFit {
         }
         let g = self.gaps[k[1] as usize * self.size[0] + k[0] as usize];
         (!g.is_nan()).then_some(f64::from(g))
+    }
+
+    /// The joint cut through along X (`along` 0) or along Y (1), at `across` on
+    /// the other axis: a line for each stretch where the halves are compared.
+    pub fn section(&self, along: usize, across: f64) -> Vec<Vec<SectionPoint>> {
+        let other = 1 - along;
+        let k = ((across - self.origin[other]) / self.step).round();
+        let mut out = vec![Vec::new()];
+        if !(k >= 0.0 && k < self.size[other] as f64) {
+            return Vec::new();
+        }
+        for i in 0..self.size[along] {
+            let (x, y) = if along == 0 {
+                (i, k as usize)
+            } else {
+                (k as usize, i)
+            };
+            let n = y * self.size[0] + x;
+            let (pocket, gap) = (f64::from(self.floors[n]), f64::from(self.gaps[n]));
+            if gap.is_nan() {
+                out.push(Vec::new());
+            } else if let Some(l) = out.last_mut() {
+                l.push(SectionPoint {
+                    at: self.origin[along] + i as f64 * self.step,
+                    pocket,
+                    plug: pocket - gap,
+                });
+            }
+        }
+        out.retain(|l| !l.is_empty());
+        out
+    }
+
+    /// The first and the last place along an axis, mm.
+    pub fn range(&self, axis: usize) -> [f64; 2] {
+        let last = self.size[axis].saturating_sub(1) as f64;
+        [self.origin[axis], self.origin[axis] + last * self.step]
     }
 
     /// What a gap in depth means, with the error of the simulation.
@@ -130,67 +191,107 @@ impl InlayFit {
 }
 
 /// How deep a half is at a place of its sheet; `None` beside the sheet.
-type Depth<'a> = dyn Fn([f64; 2]) -> Option<f64> + 'a;
+type Depth<'a> = dyn Fn([f64; 2]) -> Option<f64> + Sync + 'a;
+/// From a place of one sheet to one of another.
+type Map<'a> = dyn Fn([f64; 2]) -> [f64; 2] + Sync + 'a;
+
+/// A region whose loops are looked up by their place along Y, so that a line
+/// along X needs only those that it can cross.
+struct Rows {
+    /// The loops, each with where it begins and ends.
+    loops: Vec<([f64; 2], Loop2)>,
+}
+
+impl Rows {
+    fn new(r: Region2) -> Rows {
+        let one = |l: Loop2| {
+            let r = Region2 { loops: vec![l] };
+            let (a, b) = r.support(Vec2::new(0.0, 1.0));
+            // More than any tolerance of the region.
+            r.loops.into_iter().map(move |l| ([a - 1e-3, b + 1e-3], l))
+        };
+        let loops = r.loops.into_iter().flat_map(one).collect();
+        Rows { loops }
+    }
+
+    /// The parts of the line along X at `y` that are in the region, from `x`.
+    fn at(&self, x: f64, y: f64) -> Vec<(f64, f64)> {
+        let near = self.loops.iter().filter(|([a, b], _)| *a <= y && y <= *b);
+        let loops: Vec<Loop2> = near.map(|(_, l)| l.clone()).collect();
+        if loops.is_empty() {
+            return Vec::new();
+        }
+        Region2 { loops }.clip_line(Point2::new(x, y), Vec2::new(1.0, 0.0))
+    }
+}
 
 /// Where the halves are compared, on the pocket's sheet.
 struct Where {
-    all: Region2,
+    lo: Point2,
+    hi: Point2,
+    all: Rows,
     /// Over the floor of the pocket.
-    floor: Region2,
-    /// Over the floor round the plug.
-    round: Region2,
+    floor: Rows,
+    /// Not over the floor round the plug.
+    wall: Rows,
 }
 
 impl Where {
     /// For the edge `shape` of the inlay, as far as `border` from it. The
     /// foot of a wall is not known better than by `res`.
     fn new(fit: &Fit, shape: &Region2, border: f64, res: f64) -> Where {
-        let all = shape.offset(border);
         let wall = fit.surface_gap * fit.tan + fit.tip + res;
+        let by = [border, -(fit.pocket_depth * fit.tan + fit.tip + res), wall];
+        let [all, floor, wall] = by.map(|d| shape.offset(d));
+        let (lo, hi) = all.bbox();
         Where {
-            floor: shape.offset(-(fit.pocket_depth * fit.tan + fit.tip + res)),
-            round: all.subtract(&shape.offset(wall)),
-            all,
+            lo,
+            hi,
+            all: Rows::new(all),
+            floor: Rows::new(floor),
+            wall: Rows::new(wall),
         }
     }
 }
 
+/// What one row of places has.
+#[derive(Default)]
+struct Row {
+    /// The number of a place, its gap and the floor there.
+    cells: Vec<(usize, f32, f32)>,
+    overlap: (f64, Option<[f64; 2]>),
+    wall_gap: (f64, Option<[f64; 2]>),
+    glue_gap: Option<[f64; 2]>,
+    surface_gap: Option<[f64; 2]>,
+}
+
 /// Compares the two halves at places `step` apart. `to_plug` maps a place of
-/// the pocket's sheet to that of the plug.
+/// the pocket's sheet to that of the plug. `None` when `monitor` cancels.
 fn compare(
     fit: &Fit,
     place: &Where,
     step: f64,
     hole: &Depth,
     plug: &Depth,
-    to_plug: &dyn Fn([f64; 2]) -> [f64; 2],
-) -> InlayFit {
-    let (lo, hi) = place.all.bbox();
+    to_plug: &Map,
+    monitor: &dyn Monitor,
+) -> Option<InlayFit> {
+    let (lo, hi) = (place.lo, place.hi);
     let count = |a: f64, b: f64| ((b - a) / step).floor() as usize + 1;
     let size = [count(lo.x(), hi.x()), count(lo.y(), hi.y())];
-    let mut out = InlayFit {
-        inlay: String::new(),
-        origin: [lo.x(), lo.y()],
-        step,
-        size,
-        gaps: vec![f32::NAN; size[0] * size[1]],
-        tan: fit.tan,
-        error: 0.0,
-        overlap: 0.0,
-        overlap_at: None,
-        wall_gap: 0.0,
-        wall_gap_at: None,
-        glue_gap: None,
-        surface_gap: None,
+    let add = |x: &mut Option<[f64; 2]>, [c, d]: [f64; 2]| {
+        *x = Some(x.map_or([c, d], |[a, b]| [a.min(c), b.max(d)]));
     };
-    let add = |x: &mut Option<[f64; 2]>, v: f64| {
-        *x = Some(x.map_or([v, v], |[a, b]| [a.min(v), b.max(v)]));
-    };
-    for j in 0..size[1] {
+    let done = AtomicU64::new(0);
+    let one = |j: usize| -> Option<Row> {
+        if monitor.cancelled() {
+            return None;
+        }
         let y = lo.y() + j as f64 * step;
-        let row = |r: &Region2| r.clip_line(Point2::new(lo.x(), y), Vec2::new(1.0, 0.0));
-        let (floor, round) = (row(&place.floor), row(&place.round));
+        let row = |r: &Rows| r.at(lo.x(), y);
+        let (floor, wall) = (row(&place.floor), row(&place.wall));
         let on = |r: &[(f64, f64)], x: f64| r.iter().any(|(a, b)| *a <= x && x <= *b);
+        let mut out = Row::default();
         for (a, b) in row(&place.all) {
             let first = (a / step).ceil().max(0.0) as usize;
             let last = ((b / step).floor().max(0.0) as usize).min(size[0] - 1);
@@ -200,23 +301,66 @@ fn compare(
                     continue;
                 };
                 let gap = down - (fit.face() - off);
-                out.gaps[j * size[0] + i] = gap as f32;
+                out.cells.push((i, gap as f32, down as f32));
                 let across = gap * fit.tan;
-                if -across > out.overlap {
-                    (out.overlap, out.overlap_at) = (-across, Some(q));
+                if -across > out.overlap.0 {
+                    out.overlap = (-across, Some(q));
                 }
                 let x = i as f64 * step;
                 if on(&floor, x) {
-                    add(&mut out.glue_gap, gap);
-                } else if on(&round, x) {
-                    add(&mut out.surface_gap, gap);
-                } else if down > FLUSH && off > FLUSH && across > out.wall_gap {
-                    (out.wall_gap, out.wall_gap_at) = (across, Some(q));
+                    add(&mut out.glue_gap, [gap; 2]);
+                } else if !on(&wall, x) {
+                    add(&mut out.surface_gap, [gap; 2]);
+                } else if down > FLUSH && off > FLUSH && across > out.wall_gap.0 {
+                    out.wall_gap = (across, Some(q));
                 }
             }
         }
+        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+        monitor.progress(n, size[1] as u64);
+        Some(out)
+    };
+    let rows: Vec<Row> = (0..size[1])
+        .into_par_iter()
+        .map(one)
+        .collect::<Option<_>>()?;
+    let mut out = InlayFit {
+        inlay: String::new(),
+        origin: [lo.x(), lo.y()],
+        step,
+        size,
+        gaps: vec![f32::NAN; size[0] * size[1]],
+        floors: vec![f32::NAN; size[0] * size[1]],
+        tan: fit.tan,
+        error: 0.0,
+        overlap: 0.0,
+        overlap_at: None,
+        wall_gap: 0.0,
+        wall_gap_at: None,
+        glue_gap: None,
+        surface_gap: None,
+    };
+    for (j, r) in rows.into_iter().enumerate() {
+        for (i, gap, floor) in r.cells {
+            out.gaps[j * size[0] + i] = gap;
+            out.floors[j * size[0] + i] = floor;
+        }
+        if r.overlap.0 > out.overlap {
+            (out.overlap, out.overlap_at) = r.overlap;
+        }
+        if r.wall_gap.0 > out.wall_gap {
+            (out.wall_gap, out.wall_gap_at) = r.wall_gap;
+        }
+        for (all, g) in [
+            (&mut out.glue_gap, r.glue_gap),
+            (&mut out.surface_gap, r.surface_gap),
+        ] {
+            if let Some(g) = g {
+                add(all, g);
+            }
+        }
     }
-    out
+    Some(out)
 }
 
 /// A half where it lies, and its simulation.
@@ -273,10 +417,12 @@ impl Session {
     /// Puts the simulated halves of `inlay` together. Both need a current
     /// simulation with these `settings`, else the error is
     /// `inlay.fit.stale`; what is wrong with the inlay itself comes first.
+    /// When `monitor` cancels, the error is `inlay.fit.cancelled`.
     pub fn inlay_fit(
         &self,
         inlay: &str,
         settings: &SimSettings,
+        monitor: &dyn Monitor,
     ) -> Result<InlayFit, Vec<Diagnostic>> {
         let err = |code: &str, m: String| vec![Diagnostic::error(code, m)];
         let Some(i) = self.project.inlay(inlay) else {
@@ -345,8 +491,7 @@ impl Session {
         let edge = 1.5 * res[1] + TOL;
         let border = (c.border - edge).max(0.0);
         let place = Where::new(&c.fit, &c.fit.shape(&drawn), border, res[0].max(res[1]));
-        let (lo, hi) = place.all.bbox();
-        let area = (hi.x() - lo.x()) * (hi.y() - lo.y());
+        let area = (place.hi.x() - place.lo.x()) * (place.hi.y() - place.lo.y());
         let step = res[0].min(res[1]).max((area / MOST).sqrt());
         let back = undo(&hole.lying.place);
         let there = plug.lying.place;
@@ -362,7 +507,11 @@ impl Session {
             &|q| hole.depth(q),
             &|q| plug.depth(q),
             &to_plug,
+            monitor,
         );
+        let Some(fit) = fit else {
+            return Err(err("inlay.fit.cancelled", "the fit was cancelled".into()));
+        };
         Ok(InlayFit {
             inlay: i.id.clone(),
             // Half the space between the rays, for each half.
@@ -375,6 +524,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fluut_sim::Quiet;
 
     const FIT: Fit = Fit {
         tan: 1.0,
@@ -400,7 +550,7 @@ mod tests {
         let hole = move |q: [f64; 2]| Some(deep(q).clamp(0.0, 5.0));
         let plug = move |q: [f64; 2]| Some((4.5 - more - deep([-q[0], q[1]])).clamp(0.0, 5.5));
         let place = Where::new(&FIT, &Region2::rect(0.0, 0.0, 30.0, 30.0), 8.0, 0.05);
-        let mut f = compare(&FIT, &place, 0.25, &hole, &plug, &|q| [-q[0], q[1]]);
+        let mut f = compare(&FIT, &place, 0.25, &hole, &plug, &|q| [-q[0], q[1]], &Quiet).unwrap();
         f.error = 0.05;
         f
     }
@@ -421,6 +571,50 @@ mod tests {
         assert_eq!(at(15.0, 15.0), Contact::Gap);
         assert_eq!(at(-6.0, 15.0), Contact::Gap);
         assert!(f.at([-8.6, 15.0]).is_none());
+    }
+
+    /// Cancels after some rows, and keeps the furthest progress.
+    #[derive(Default)]
+    struct Stop(AtomicU64);
+
+    impl Monitor for Stop {
+        fn cancelled(&self) -> bool {
+            self.0.load(Ordering::Relaxed) >= 5
+        }
+
+        fn progress(&self, done: u64, total: u64) {
+            assert!(done <= total && total == 185);
+            self.0.fetch_max(done, Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn it_stops_when_it_is_cancelled() {
+        let place = Where::new(&FIT, &Region2::rect(0.0, 0.0, 30.0, 30.0), 8.0, 0.05);
+        let flat = |_: [f64; 2]| Some(0.0);
+        let stop = Stop::default();
+        assert!(compare(&FIT, &place, 0.25, &flat, &flat, &|q| q, &stop).is_none());
+        assert!(stop.0.load(Ordering::Relaxed) < 185);
+    }
+
+    #[test]
+    fn a_section_has_the_pocket_and_the_plug() {
+        let f = square(0.0);
+        for along in [0, 1] {
+            let [l] = &f.section(along, 15.0)[..] else {
+                panic!("one line");
+            };
+            let [a, b] = f.range(along);
+            assert!(l[0].at >= a && l[l.len() - 1].at <= b && b - a > 40.0);
+            let at = |x: f64| *l.iter().find(|p| (p.at - x).abs() < 0.13).unwrap();
+            // Over the floor, on a wall, and beside the inlay.
+            assert!((at(15.0).pocket - 5.0).abs() < 1e-3);
+            assert!((at(15.0).gap() - 0.5).abs() < 1e-3);
+            assert!(at(3.0).gap().abs() < 1e-3);
+            assert!(at(-4.0).pocket.abs() < 1e-3);
+            assert!((at(-4.0).plug + 1.0).abs() < 1e-3);
+        }
+        assert!(f.section(0, 100.0).is_empty());
     }
 
     #[test]

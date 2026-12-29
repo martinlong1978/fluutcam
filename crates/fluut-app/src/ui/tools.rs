@@ -15,7 +15,7 @@ use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::inspector::{FieldVm, ToolEntryVm, ToolListVm, Widget};
 use crate::vm::ribbon::Command;
-use crate::vm::tool_list::{ToolAct, lost_feeds, typed};
+use crate::vm::tool_list::{ToolAct, lost_feeds, owner, typed};
 use crate::vm::tree::{RowStatus, calculating};
 use eframe::egui::{self, Color32, CornerRadius, Stroke, Vec2};
 
@@ -26,7 +26,7 @@ pub(super) fn act(jobs: &mut Jobs, state: &mut UiState, id: &str, act: ToolAct) 
     };
     // Text being typed is for the place of a tool, which may be another now.
     if !matches!(act, ToolAct::Value { .. }) {
-        let tp = s.project.toolpath(id).map(|(_, t)| t.kind());
+        let tp = owner(&s.project, id).map(|t| t.kind());
         if let Some(field) = tp.and_then(fluut_model::project::tool_list_field) {
             let list = format!("{id}/{field}");
             state.entries.retain(|k, _| !k.starts_with(&list));
@@ -83,7 +83,10 @@ pub(super) fn show(
         });
     }
     ui.separator();
-    let selection = Selection::Toolpath(id.to_owned());
+    let selection = match &state.selection {
+        half @ Selection::Half { .. } => half.clone(),
+        _ => Selection::Toolpath(id.to_owned()),
+    };
     let vm = super::ribbon::vm_for(jobs, state, &selection);
     super::ribbon::command_row(ui, &vm, &[Command::AddTool], (jobs, state, dialogs));
     if let Some(a) = done {

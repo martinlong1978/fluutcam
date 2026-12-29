@@ -36,12 +36,12 @@ use fluut_core::session::{INLAY_CHECKS, MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
     Divided, JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
-use fluut_core::{SimResult, SimSettings, SimState};
+use fluut_core::{InlayFit, SimResult, SimSettings, SimState};
 use fluut_geom::{Aabb3, Point3};
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
-use fluut_model::project::{SetupKind, Toolpath, half_of, plan_id};
+use fluut_model::project::{Half, Inlay, SetupKind, Toolpath, half_id, half_of, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::ToolStore;
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
@@ -95,6 +95,25 @@ pub struct LinkView {
     pub material: Option<String>,
     pub part_number: Option<String>,
 }
+
+/// What a fit is worked out from: an inlay and the simulations of the Sheets
+/// of its pocket and its plug.
+#[derive(Debug)]
+struct FitOf(Inlay, [Arc<SimResult>; 2]);
+
+impl FitOf {
+    fn same(&self, o: &FitOf) -> bool {
+        self.0 == o.0 && (self.1.iter().zip(&o.1)).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+}
+
+/// `None` when a half has no current simulation; `sim` gives that of a Setup.
+fn fit_of(i: &Inlay, sim: impl Fn(&str) -> Option<Arc<SimResult>>) -> Option<FitOf> {
+    let of = |h: Half| sim(i.half(h).setup.as_ref()?);
+    Some(FitOf(i.clone(), [of(Half::Pocket)?, of(Half::Plug)?]))
+}
+
+pub type FitResult = Result<Arc<InlayFit>, Vec<Diagnostic>>;
 
 /// The document and its results as of one moment. Immutable; the worker
 /// sends a new one after every change.
@@ -150,7 +169,8 @@ pub struct Snapshot {
     /// Every artwork of the project in short, by id. Not the ones whose file
     /// is not loaded.
     pub artwork: BTreeMap<String, Arc<Summary>>,
-    /// Per Sheet: its artwork where it lies, the hidden too.
+    /// Per Sheet: its artwork where it lies, the hidden too, and the plugs of
+    /// inlays, `i1~plug`.
     pub lying: BTreeMap<String, Vec<Arc<Lying>>>,
     /// Every body of the model, in the model frame: what picking whole
     /// bodies shows. `None` while no geometry is imported.
@@ -174,6 +194,10 @@ pub struct Snapshot {
     pub times_worked: usize,
     /// Current simulations, by Setup id.
     pub sims: BTreeMap<String, Arc<SimView>>,
+    /// The two halves of an inlay put together, by its id, or what is wrong
+    /// (D19 §7.1): those that [`crate::jobs::Jobs::fit`] was asked for, until
+    /// the inlay or a simulation changes.
+    pub fits: BTreeMap<String, FitResult>,
     /// The project differs from its file (the title shows `*`).
     pub dirty: bool,
     /// Opened read-only: another FluutCAM has the project open, so Save
@@ -439,16 +463,6 @@ impl Snapshot {
         self.runs.get(setup).map_or(&[], Vec::as_slice)
     }
 
-    /// The Setup with the toolpath `id` of an inlay, or with a half of the
-    /// inlay `id`.
-    pub fn setup_of_inlay(&self, id: &str) -> Option<&str> {
-        self.project.inlay(plan_id(id))?;
-        let of = |t: &Toolpath| t.id == id || plan_id(&t.id) == id;
-        let mut all = self.runs.iter();
-        all.find(|(_, made)| made.iter().any(of))
-            .map(|(s, _)| s.as_str())
-    }
-
     /// What the view draws of a toolpath, and whether it is out of date.
     pub fn drawn(&self, toolpath: &str) -> Option<(&Arc<ToolpathLines>, bool)> {
         let stale = || self.stale_paths.get(toolpath).map(|p| (p, true));
@@ -562,6 +576,9 @@ struct State {
     posts: LibraryPosts,
     /// Views of the simulations, with the result they show.
     sim_views: BTreeMap<String, Arc<SimView>>,
+    /// How the halves of inlays fit, with the inlay and the simulations that
+    /// it was worked out from.
+    fits: BTreeMap<String, (FitOf, FitResult)>,
     /// The stock shown per Setup, with the result it plays.
     players: BTreeMap<String, (Arc<SimResult>, Player)>,
     /// Where to show how far the scenes are, while a job waits for them.
@@ -763,6 +780,10 @@ impl Worker {
                 let outcome = self.simulate(&cx, &setup);
                 self.finish(&cx, outcome);
             }
+            Request::Fit(cx, inlay) => {
+                let outcome = self.fit(&cx, &inlay);
+                self.finish(&cx, outcome);
+            }
             Request::Scrub { setup, t } => self.scrub(&setup, t, 1),
             Request::Edit(n, e) => {
                 self.edits = n;
@@ -827,6 +848,29 @@ impl Worker {
             return Outcome::Cancelled;
         }
         outcome
+    }
+
+    /// Puts the halves of `inlay` together, with progress and cancel. What is
+    /// wrong with them is a result too: the window shows it.
+    fn fit(&mut self, cx: &JobCx, inlay: &str) -> Outcome {
+        let Some(st) = self.state.as_mut() else {
+            return Outcome::Failed(vec![no_project()]);
+        };
+        cx.progress.set_total(1);
+        let settings = st.sim_settings;
+        let fit = st.session.inlay_fit(inlay, &settings, &JobMonitor(cx));
+        if cx.cancel.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+        let sim = |id: &str| st.session.simulation(id, &settings);
+        let i = st.session.project.inlay(inlay);
+        let Some(of) = i.and_then(|i| fit_of(i, sim)) else {
+            return Outcome::Failed(fit.err().unwrap_or_default());
+        };
+        let name = of.0.title().to_owned();
+        st.fits.insert(inlay.to_owned(), (of, fit.map(Arc::new)));
+        self.snapshot();
+        Outcome::Fitted { name }
     }
 
     /// Builds the player of `setup`'s current simulation at its end, with
@@ -1323,6 +1367,18 @@ impl Worker {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
                 st.session.remove_artwork(&ids).err().map(|e| e.0)
             }
+            Edit::MakeInlays {
+                sheet,
+                artworks,
+                plugs,
+            } => {
+                let made = st.session.make_inlays(&sheet, &artworks, &plugs);
+                made.err().map(|d| d.message)
+            }
+            Edit::CopyInlay { inlay, name } => {
+                let made = st.session.duplicate_inlay(&inlay, &name);
+                made.err().map(|d| d.message)
+            }
             Edit::ReloadToolLibraries => {
                 st.session.reload_tool_libraries();
                 None
@@ -1358,10 +1414,7 @@ impl Worker {
             .flat_map(|s| s.toolpaths.iter())
             .filter(|t| match targets {
                 CalcTargets::All => true,
-                // A toolpath of an inlay is named by its own id.
-                CalcTargets::Toolpaths(ids) => {
-                    ids.iter().any(|x| *x == t.id || x == plan_id(&t.id))
-                }
+                CalcTargets::Toolpaths(ids) => ids.iter().any(|x| divided.is_of(&t.id, x)),
             })
             .map(|t| t.id.clone())
             .collect();
@@ -1709,6 +1762,7 @@ impl State {
             sim_settings: SimSettings::default(),
             posts: LibraryPosts::default(),
             sim_views: BTreeMap::new(),
+            fits: BTreeMap::new(),
             players: BTreeMap::new(),
         }
     }
@@ -1765,9 +1819,11 @@ impl State {
             .collect()
     }
 
-    fn setup_bodies(&self, s: &ResolvedSetup) -> Vec<SetupBody> {
+    fn setup_bodies(&self, divided: &Divided, s: &ResolvedSetup) -> Vec<SetupBody> {
         if s.kind == SetupKind::Sheet {
-            let mut on = self.session.setup_bodies(s).unwrap_or_default();
+            // The plugs of inlays too: they are drawn mirrored, as they lie.
+            let on = self.session.drawn_on(divided, s);
+            let mut on: Vec<SetupBody> = on.iter().flat_map(|a| a.bodies.clone()).collect();
             // Hidden artwork still cuts, but it is not drawn.
             let placed = self.session.project.setup(&s.id);
             on.retain(|b| {
@@ -1795,6 +1851,7 @@ impl State {
 
     fn snapshot(&mut self, revision: u64) -> Snapshot {
         let graph = self.session.graph();
+        let divided = self.session.divided();
         let project = self.session.project.clone();
         // Setup scenes, rebuilt only when the hash of the Setup changes, or
         // of the artwork on a Sheet.
@@ -1809,7 +1866,8 @@ impl State {
             if self.scenes.get(&s.id).is_none_or(|(h, _)| *h != hash) {
                 let fixtures = rs.as_ref().map(|r| r.fixtures.clone()).unwrap_or_default();
                 let on_sheet = rs.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet);
-                let frame = rs.and_then(|rs| SetupFrame::new(&rs, self.setup_bodies(&rs)));
+                let frame =
+                    rs.and_then(|rs| SetupFrame::new(&rs, self.setup_bodies(&divided, &rs)));
                 let scene = match frame {
                     Ok(fr) => {
                         self.frame_errors.remove(&s.id);
@@ -1835,11 +1893,11 @@ impl State {
                 p.advance();
             }
         }
-        let artwork = self.artwork();
         let lying = (resolved.iter().flatten())
             .filter(|r| r.kind == SetupKind::Sheet)
-            .map(|r| (r.id.clone(), self.session.artwork_on(r)))
+            .map(|r| (r.id.clone(), self.session.drawn_on(&divided, r)))
             .collect();
+        let artwork = self.artwork();
         let all_bodies = self.model_scene();
         // The scenes are made: what is left of the snapshot is quick.
         if let Some(p) = self.progress.take() {
@@ -1890,6 +1948,15 @@ impl State {
             let made = divided.parts_of(&t.id);
             if t.tool_list().is_some() && made.iter().any(|p| p.id != t.id) {
                 parts.insert(t.id.clone(), made.into_iter().cloned().collect());
+            }
+        }
+        // A half of an inlay is always in parts.
+        for i in &project.inlays {
+            for id in Half::ALL.map(|h| half_id(&i.id, h)) {
+                let made: Vec<Toolpath> = divided.parts_of(&id).into_iter().cloned().collect();
+                if !made.is_empty() {
+                    parts.insert(id, made);
+                }
             }
         }
         let runs: BTreeMap<String, Vec<Toolpath>> = (divided.project().setups.iter())
@@ -2087,6 +2154,15 @@ impl State {
             };
             sims.insert(s.id.clone(), view);
         }
+        let sim_of = |id: &str| sims.get(id).map(|v: &Arc<SimView>| v.result.clone());
+        let current = |id: &str, of: &FitOf| {
+            let now = project.inlay(id).and_then(|i| fit_of(i, sim_of));
+            now.is_some_and(|now| now.same(of))
+        };
+        self.fits.retain(|id, (of, _)| current(id, of));
+        let fits = (self.fits.iter())
+            .map(|(id, (_, fit))| (id.clone(), fit.clone()))
+            .collect();
         let setup_notes = (resolved.iter().flatten())
             .map(|r| (r.id.clone(), self.session.setup_notes(r)))
             .collect();
@@ -2150,6 +2226,7 @@ impl State {
             times,
             times_worked: self.session.times_worked_out(),
             sims,
+            fits,
             dirty: self.session.is_dirty(),
             read_only: self.session.is_read_only(),
             can_undo: self.session.can_undo(),

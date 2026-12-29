@@ -4,7 +4,7 @@
 //! each stage holds, and what is enabled, comes from
 //! [`RibbonVm`]; this file paints it and runs the commands.
 
-use super::draw::artwork_ids;
+use super::draw::taken_ids;
 use super::{UiState, browser, group_frame, icons, project};
 use crate::brand::{self, Palette, c};
 use crate::change::Change;
@@ -771,6 +771,9 @@ pub(super) fn run(
         Command::Delete if matches!(vm.selection, Selection::Artwork(_)) => {
             super::artwork::delete(jobs, state, &vm.selection);
         }
+        Command::Delete if matches!(vm.selection, Selection::Half { .. }) => {
+            super::inlay::delete(jobs, state, &vm.selection);
+        }
         Command::Delete => {
             if let Some(e) = tree::delete_edit(&vm.selection) {
                 jobs.edit(Edit::Model(e));
@@ -788,22 +791,47 @@ pub(super) fn run(
             Selection::Setup(id) => jobs.duplicate_setup(id),
             Selection::Toolpath(id) => jobs.duplicate_toolpath(id),
             Selection::Artwork(a) => {
-                state.select_new = jobs.snapshot.as_ref().map(|s| artwork_ids(s));
+                state.select_new = jobs.snapshot.as_ref().map(|s| taken_ids(s));
                 jobs.edit(Edit::Change(Change::Duplicate {
                     sheet: a.sheet.clone(),
                     ids: vm.artwork.clone(),
                 }));
             }
+            Selection::Half { inlay, .. } => super::inlay::copy(jobs, state, inlay),
             _ => {}
         },
+        Command::AddInlay => {
+            if let Some(sheet) = &vm.setup {
+                super::inlay::add(jobs, state, sheet);
+            }
+        }
+        Command::ShowFit => {
+            if let Selection::Half { inlay, .. } = &vm.selection {
+                state.inlay.fit = Some(super::fit::FitWindow::new(inlay));
+            }
+        }
+        Command::OtherHalf => {
+            if let Selection::Half { inlay, half } = &vm.selection {
+                let to = Selection::half(inlay, half.other());
+                state.select(to.clone());
+                state.reveal = Some((browser::Reveal::Row(to), browser::REVEAL_FRAMES));
+            }
+        }
         Command::ToggleEnabled => {
-            if let (Selection::Toolpath(id), Some(on)) = (&vm.selection, vm.toolpath_on) {
-                jobs.edit(Edit::Model(tree::enable_edit(id, !on)));
+            let edit = vm
+                .toolpath_on
+                .and_then(|on| tree::enable_edit(&vm.selection, !on));
+            if let Some(e) = edit {
+                jobs.edit(Edit::Model(e));
             }
         }
         // The list is on the Tool tab.
         Command::AddTool | Command::OneTool => {
-            if let Selection::Toolpath(id) = &vm.selection {
+            let of = match &vm.selection {
+                Selection::Half { inlay, .. } => Some(inlay.clone()),
+                other => other.row_id(),
+            };
+            if let Some(id) = &of {
                 let act = if c == Command::AddTool {
                     ToolAct::Add
                 } else {

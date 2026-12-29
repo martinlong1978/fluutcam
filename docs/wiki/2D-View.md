@@ -88,6 +88,10 @@ With **Snap** (**S**) a drag catches at places near it. A sign and a word show w
 - A number that you type is never changed.
 - Turning does not catch. Use **Shift** for steps of 15°.
 
+## The plug of an inlay
+
+The plug of an [inlay](Make-an-Inlay) is drawn on its Sheet as it will be cut: mirrored, and in the size of the pocket. You select, drag and turn it like artwork. It has no handles for its size.
+
 ## The commands
 
 **2D view**, **Grid** and **Snap** are in the group **View** of the **Draw** stage, in the menu of the viewport (right-click beside the artwork) and in the [command palette](Keyboard-Shortcuts#command-palette). **Grid** and **Snap** are also beside the 2D and 3D switch. Their keys do nothing while you type in a field or while a pick waits.
@@ -96,4 +100,5 @@ With **Snap** (**S**) a drag catches at places near it. A sign and a word show w
 
 - [Place artwork on a Sheet](Place-Artwork): bring drawings in, and type their place
 - [Draw shapes on a Sheet](Draw-Shapes)
+- [Make an inlay](Make-an-Inlay)
 - [Known limits](Known-Limits)

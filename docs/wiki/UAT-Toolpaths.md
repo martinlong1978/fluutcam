@@ -1532,7 +1532,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Open `inlay.fluut` and go through all stages. Calculate all.
   2. Click a toolpath of the plug in the view, then one of the pocket.
   3. Change the name of the Setup "Lid", undo it, and save. Compare the file with the copy in the repository.
-- **Expected:** Step 1: "Lid" and "Contrast" each show the toolpaths of an end mill and of a V tool. The Browser shows only the toolpath "Change the sheet". Step 2: the Sheet of that half is selected. Step 3: the two files are the same.
+- **Expected:** Step 1: "Lid" and "Contrast" each show the toolpaths of an end mill and of a V tool. The Browser has the row "Star: Pocket" on "Lid", and "Star: Plug" after "Change the sheet" on "Contrast". Step 2: the row of that half is selected and the row of the other half is marked. Step 3: the two files are the same.
 - [ ] Pass
 
 ### UAT-TP-211 Both halves go out of date together
@@ -1568,4 +1568,72 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Set `diameter = 12` and `inner = 5` for the star. Run `fluut calc inlay.fluut`.
 - **Expected:** The warning `inlay.detail.shallow` for the pocket and `inlay.detail.sharp` for the plug: the star needs 5.77 mm for a floor and 5.2 mm for a flat face. Both halves are calculated.
+- [ ] Pass
+
+### UAT-TP-215 Make an inlay in the window
+
+- **Preconditions:** A project with a Sheet that has a closed shape, and nothing else.
+- **Steps:**
+  1. On **Toolpaths**, with nothing selected but the Sheet, choose **V inlay**.
+  2. With the window open, select the shape.
+  3. Choose the new Sheet and **Make the inlay**.
+  4. Type 5 for **Pocket depth**. Calculate all.
+  5. Undo until the inlay is gone. Then right-click the shape in the 2D view and look for **V inlay** in the menu.
+- **Expected:** Step 1: a window says that no artwork is selected, and **Make the inlay** is greyed out. Step 2: the window names the shape and can go on. Step 3: a second Sheet with the same size, a row for each half, and the pocket is selected. The depth is empty and marked. Step 4: both halves are calculated. Step 5: one undo step takes away the inlay and the new Sheet together. The menu has the command.
+- [ ] Pass
+
+### UAT-TP-216 The two halves in the Browser
+
+- **Preconditions:** The folder `inlay` of the reference projects, copied to a work folder, and `inlay.fluut` open.
+- **Steps:**
+  1. Select "Star: Pocket", then **Other half** in its menu.
+  2. Move "Star: Plug" above "Change the sheet", and undo it.
+  3. Rename one half with F2.
+  4. Duplicate the inlay, and undo it.
+  5. Delete the plug: first press Esc in the question, then choose **Only take the plug off**. Look under **Model**. Undo.
+  6. Delete the plug again, with **Delete both halves**. Undo.
+- **Expected:** Step 1: the row of the plug is selected, on "Contrast". Step 3: both rows have the new name. Step 4: the copy has two rows too. Step 5: Esc changes nothing; after the second answer the pocket stays, and "Star: Plug" is under **Model**, with a message that no program has it. Step 6: both rows go, and come back in one step.
+- [ ] Pass
+
+### UAT-TP-217 One set of values for both halves
+
+- **Preconditions:** As UAT-TP-216.
+- **Steps:**
+  1. Select the pocket, then the plug, and compare the inspector.
+  2. Change **Glue gap** to 0.8 while the plug is selected. Look at the pocket.
+  3. Type 8.8 for **Pocket depth**. Undo.
+  4. Add a tool for the floors, change its values, and take it away again.
+  5. Switch the project to inches.
+- **Expected:** Step 1: the same values. Those of one half are under **The pocket only** or **The plug only**. There is no value for a fit. Step 2: both show 0.8, and the toolpaths of the plug are out of date. Step 3: the message that a sheet is too thin is on the row at once. Step 5: all lengths are in inches, and nothing is out of date because of it.
+- [ ] Pass
+
+### UAT-TP-218 The plug in the 2D view
+
+- **Preconditions:** As UAT-TP-216, with a shape that is not the same when it is mirrored, such as an L of lines. Nothing is calculated.
+- **Steps:**
+  1. Select the Sheet of the plug and open the 2D view.
+  2. Click the outline and drag it. Turn it with its handle. Undo both.
+  3. Right-click it.
+- **Expected:** Step 1: the outline is there, mirrored. Step 2: it moves and turns, and the numbers under **The plug only** in the inspector follow. There are no handles for the size. The shape on the other Sheet stays where it is. Step 3: the menu of the half.
+- [ ] Pass
+
+### UAT-TP-219 Show fit
+
+- **Preconditions:** As UAT-TP-216.
+- **Steps:**
+  1. Select a half and choose **Show fit** under **Simulate**. Choose **Simulate both halves**.
+  2. Move the cut with the slider and by a drag on the picture from above. Choose **Cut along Y**. Point at the glue gap.
+  3. Change **Glue gap** to 0.8.
+  4. Simulate again from the window.
+  5. Do step 1 with a drawing of 200 letters. While the halves are put together, turn the view and choose **Cancel**. Then choose **Put the halves together**.
+- **Expected:** Step 1: "The halves fit." The plug is in the pocket, its walls touch, and there is a gap of about 0.5 mm on the floor and 1 mm between the sheets, in the picture and in the numbers. Step 2: the picture follows, and the line below it says the gap at the pointer. Step 3: the window says at once that the fit is out of date, and shows no old picture. Step 4: a glue gap of about 0.8 mm. Step 5: the window does not stop answering. After Cancel there is no fit until you ask for it.
+- [ ] Pass
+
+### UAT-TP-220 Delete the artwork of an inlay
+
+- **Preconditions:** As UAT-TP-216.
+- **Steps:**
+  1. Select the star on "Lid" and look at **Used by** in the inspector.
+  2. Delete it, and say yes. Undo.
+- **Expected:** Step 1: the inlay is named. Step 2: the question names the inlay. After it both halves have an error, and Undo takes it away.
 - [ ] Pass

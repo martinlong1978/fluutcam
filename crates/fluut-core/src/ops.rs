@@ -18,10 +18,11 @@ use fluut_model::library::{DefKind, check_tool_ref, resolve_tool_ref, tool_ref_f
 use fluut_model::params::{Num, ToolpathTypeId};
 use fluut_model::persist;
 use fluut_model::project::{
-    AxisX, BodyEntry, ClearanceSpec, DisplayUnit, GeometrySource, Half, Inlay, Link, Project,
-    Setup, SetupKind, SourceKind, StockSpec, Toolpath, ZeroSpec,
+    AxisX, BodyEntry, ClearanceSpec, DisplayUnit, GeometrySource, Half, HalfSpec, Inlay, Link,
+    Project, Setup, SetupKind, SourceKind, StockSpec, Toolpath, ZeroSpec, half_id,
 };
 use fluut_model::setup::{default_zero, resolve_setup};
+use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{Diagnostic, PValue, Sel, Severity};
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -797,10 +798,7 @@ impl Session {
                 ));
             }
             if !self.is_sheet(s) {
-                return Err(Diagnostic::error(
-                    "inlay.setup.kind",
-                    format!("Setup `{s}` is no Sheet: an inlay is cut from sheets"),
-                ));
+                return Err(no_sheet(s));
             }
         }
         let wrong = crate::inlay::numbers(&i).into_iter();
@@ -815,6 +813,156 @@ impl Session {
         self.apply(Edit::Inlay(InlayEdit::add(None, &i)))
             .map_err(|e| Diagnostic::error("inlay.add", e.to_string()))?;
         Ok(i.id)
+    }
+}
+
+fn no_sheet(setup: &str) -> Diagnostic {
+    Diagnostic::error(
+        "inlay.setup.kind",
+        format!("Setup `{setup}` is no Sheet: an inlay is cut from sheets"),
+    )
+}
+
+/// Where the plugs of new inlays go.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum PlugSheet {
+    On(String),
+    /// A new Sheet with this name, like that of the pocket: its size, its
+    /// material and its zero, and nothing on it.
+    New(String),
+}
+
+/// The V tool of a new inlay: the usual one of a V-carving, or else the first
+/// in the loaded libraries that an inlay can have.
+pub fn usual_v_tool(tools: &ToolStore) -> Option<String> {
+    let usual = default_tool(ToolpathTypeId::Engrave);
+    let fits = |t: &Tool| t.shape == ToolShape::V && t.v_angle().is_some();
+    if tools.get(usual).is_some_and(fits) {
+        return Some(usual.to_owned());
+    }
+    let all = tools.libraries();
+    all.flat_map(|l| l.tools.iter().map(move |t| (l, t)))
+        .find(|(_, t)| fits(t))
+        .map(|(l, t)| format!("{}#{}", l.id, t.id))
+}
+
+/// The edit that makes an inlay of each of the `artworks` that lie on the
+/// Sheet `sheet`, with its pocket there, and the ids of the new inlays: one
+/// undo step, a new Sheet for the plugs included. A plug is in the middle of
+/// its Sheet; those of several lie as their artworks do. The depth of the
+/// pockets is to be given later. No new id is one of `taken`.
+pub fn inlays_edit(
+    p: &Project,
+    tools: &ToolStore,
+    mut taken: BTreeSet<String>,
+    sheet: &str,
+    artworks: &[String],
+    plugs: &PlugSheet,
+) -> Result<(Edit, Vec<String>), Diagnostic> {
+    let sheet_of = |id: &str| {
+        let s = p.setup(id).ok_or_else(|| {
+            Diagnostic::error(
+                "setup.missing",
+                format!("Setup `{id}` is not in the project"),
+            )
+        })?;
+        let r = resolve_setup(p, id)?;
+        if r.kind == SetupKind::Sheet {
+            Ok((s, r))
+        } else {
+            Err(no_sheet(id))
+        }
+    };
+    let (on, like) = sheet_of(sheet)?;
+    let mut edits = Vec::new();
+    let plug_on = match plugs {
+        PlugSheet::On(id) => sheet_of(id)?.1.id,
+        PlugSheet::New(name) => {
+            let mut s = Setup::new(&free_id(p, "s"), name);
+            s.kind = Some(SetupKind::Sheet);
+            s.material = like.material;
+            s.zero = Some(like.zero);
+            s.sheet = like.sheet;
+            s.clearance = like.clearance;
+            edits.push(Edit::add_setup(None, &s));
+            s.id
+        }
+    };
+    let tool = usual_v_tool(tools).unwrap_or_default();
+    let mut ids = Vec::new();
+    for a in artworks {
+        let (Some(art), Some(lies)) = (p.artwork(a), on.placed(a)) else {
+            return Err(Diagnostic::error(
+                "inlay.artwork.unplaced",
+                format!("artwork `{a}` is not on the Sheet `{sheet}`"),
+            ));
+        };
+        let id = next_id(&taken, "i");
+        taken.insert(id.clone());
+        // Without a name it shows its id.
+        let mut i = Inlay::new(&id, &art.name, a, &tool);
+        i.pocket = HalfSpec::on(Some(sheet));
+        i.plug = HalfSpec::on(Some(&plug_on));
+        if artworks.len() > 1 {
+            i.plug.anchor = lies.anchor;
+            i.plug.at = lies.at;
+        }
+        edits.push(Edit::Inlay(InlayEdit::add(None, &i)));
+        ids.push(id);
+    }
+    let label = "Add V inlay".to_owned();
+    Ok((Edit::Group { label, edits }, ids))
+}
+
+/// The edit that copies the inlay `id`, each half to just after itself, and
+/// the id of the copy. The copy has the same artwork, so its pocket is in the
+/// same place until it gets another.
+pub fn copy_inlay_edit(
+    p: &Project,
+    taken: &BTreeSet<String>,
+    id: &str,
+    name: &str,
+) -> Result<(Edit, String), Diagnostic> {
+    let Some(k) = p.inlays.iter().position(|i| i.id == id) else {
+        return Err(Diagnostic::error(
+            "inlay.missing",
+            format!("inlay `{id}` is not in the project"),
+        ));
+    };
+    let mut copy = p.inlays[k].clone();
+    copy.id = next_id(taken, "i");
+    copy.name = name.to_owned();
+    for h in Half::ALL {
+        if copy.half(h).setup.is_some() {
+            copy.half_mut(h).after = Some(half_id(id, h));
+        }
+    }
+    let label = format!("Duplicate {id}");
+    let edits = vec![Edit::Inlay(InlayEdit::add(Some(k + 1), &copy))];
+    Ok((Edit::Group { label, edits }, copy.id))
+}
+
+impl Session {
+    /// Does [`inlays_edit`]; returns the ids of the new inlays.
+    pub fn make_inlays(
+        &mut self,
+        sheet: &str,
+        artworks: &[String],
+        plugs: &PlugSheet,
+    ) -> Result<Vec<String>, Diagnostic> {
+        let taken = self.taken_ids();
+        let (e, ids) = inlays_edit(&self.project, &self.tools, taken, sheet, artworks, plugs)?;
+        self.apply(e)
+            .map_err(|e| Diagnostic::error("inlay.add", e.to_string()))?;
+        Ok(ids)
+    }
+
+    /// Does [`copy_inlay_edit`]; returns the id of the copy.
+    pub fn duplicate_inlay(&mut self, id: &str, name: &str) -> Result<String, Diagnostic> {
+        let (e, new) = copy_inlay_edit(&self.project, &self.taken_ids(), id, name)?;
+        self.apply(e)
+            .map_err(|e| Diagnostic::error("inlay.duplicate", e.to_string()))?;
+        Ok(new)
     }
 }
 

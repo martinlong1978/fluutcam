@@ -28,9 +28,11 @@ use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
 };
+pub use inlay::{DEPTHS, InlayGroup, InlayRow, InlayVm};
 use std::path::Path;
 pub use tools::{ToolEntryVm, ToolListVm};
 
+mod inlay;
 mod tools;
 
 /// How a field is edited.
@@ -171,6 +173,8 @@ pub enum InspectorVm {
     Empty(String),
     Setup(SetupVm),
     Toolpath(ToolpathVm),
+    /// Either half of an inlay: the values are of both (#147).
+    Inlay(InlayVm),
     Body(BodyVm),
     Artwork(ArtworkVm),
     /// More than one.
@@ -257,7 +261,7 @@ pub(crate) fn num_text(v: f64, kind: FieldKind, unit: DisplayUnit) -> String {
     fmt_num(v / display(kind, unit).1)
 }
 
-fn num_with_unit(v: f64, kind: FieldKind, unit: DisplayUnit) -> String {
+pub(crate) fn num_with_unit(v: f64, kind: FieldKind, unit: DisplayUnit) -> String {
     match display(kind, unit).0 {
         Some("°") => format!("{}°", num_text(v, kind, unit)),
         Some(u) => format!("{} {u}", num_text(v, kind, unit)),
@@ -534,6 +538,9 @@ impl InspectorVm {
                 }
                 None => empty(),
             },
+            Selection::Half { inlay, half } => {
+                InlayVm::new(s, inlay, *half).map_or_else(empty, InspectorVm::Inlay)
+            }
             Selection::Setup(id)
             | Selection::Face { setup: id, .. }
             | Selection::Edge { setup: id, .. } => {

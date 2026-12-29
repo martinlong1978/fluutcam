@@ -12,8 +12,9 @@ use crate::vm::artwork::{self, ArtworkRow};
 use crate::vm::playback::clock;
 use crate::vm::setup::sheet;
 use fluut_model::PValue;
-use fluut_model::edit::{ArtworkEdit, Edit, apply};
-use fluut_model::project::{SetupKind, plan_id};
+use fluut_model::edit::{ArtworkEdit, Edit, InlayEdit, apply};
+use fluut_model::project::Toolpath;
+use fluut_model::project::{Half, Inlay, Row, SetupKind, half_of, rows};
 use fluut_model::tools::Tool;
 use std::path::Path;
 
@@ -62,9 +63,17 @@ impl RowStatus {
     }
 }
 
+/// A toolpath, or a half of a V inlay, which is a row among them.
 #[derive(Clone, PartialEq, Debug)]
 pub struct ToolpathRow {
+    /// Of a half: `i1~plug`.
     pub id: String,
+    /// What a click on it selects.
+    pub item: Selection,
+    /// Which half of an inlay it is.
+    pub half: Option<Half>,
+    /// The other half of the inlay is selected.
+    pub mate: bool,
     pub label: String,
     /// Toolpath type.
     pub detail: String,
@@ -120,6 +129,8 @@ pub struct TreeVm {
     pub bodies: Vec<BodyRow>,
     /// The artwork that is on no Sheet, under "Model" too.
     pub loose: Vec<ArtworkRow>,
+    /// The halves of inlays that are on no Sheet, there too.
+    pub loose_halves: Vec<ToolpathRow>,
     /// The tool libraries the project refers to (D06 §7.2.1).
     pub tool_libraries: Vec<ToolLibRow>,
     /// Shown instead of the tree when no project is open.
@@ -147,13 +158,96 @@ pub fn parts(s: &Snapshot, id: &str, calculating: Option<(&str, u8)>) -> Vec<Par
         let time = s.times.get(&t.id);
         PartRow {
             id: t.id.clone(),
-            label: tool_name(s, &t.tool),
+            label: part_name(s, t),
             status,
             status_text: status.text(),
             time: time.map_or_else(String::new, |t| clock(*t)),
         }
     })
     .collect()
+}
+
+/// The name of a part: of its tool, and of an inlay what the tool does there.
+fn part_name(s: &Snapshot, t: &Toolpath) -> String {
+    let of_half = half_of(&t.id).and_then(|(i, half)| {
+        let whole = format!("{}, {}, ", s.project.inlay(i)?.title(), half.as_str());
+        t.name.strip_prefix(&whole)
+    });
+    of_half.map_or_else(|| tool_name(s, &t.tool), data)
+}
+
+/// What the icon of a half of an inlay shows, for its hover text: which half
+/// it is.
+pub fn half_text(half: Half) -> String {
+    tr(match half {
+        Half::Pocket => "inlay-half-pocket",
+        Half::Plug => "inlay-half-plug",
+    })
+}
+
+/// `Star: pocket`.
+pub fn half_name(i: &Inlay, half: Half) -> String {
+    let args = [("name", &*data(i.title())), ("half", &half_text(half))];
+    tr_args("inlay-half-name", &args)
+}
+
+/// The icon of a half of an inlay: a file stem in `assets/icons/`.
+pub fn half_icon(half: Half) -> &'static str {
+    match half {
+        Half::Pocket => "half-pocket",
+        Half::Plug => "half-plug",
+    }
+}
+
+/// The rows of toolpaths and of halves of inlays, as the Browser shows them.
+fn toolpath_rows(
+    s: &Snapshot,
+    rows: &[Row<'_>],
+    sel: &Selection,
+    calculating: Option<(&str, u8)>,
+) -> Vec<ToolpathRow> {
+    let row = |r: &Row<'_>| {
+        let id = r.id();
+        let item = Selection::of_toolpath(&id);
+        let status = match calculating {
+            Some((c, p)) if Selection::of_toolpath(c) == item => RowStatus::Calculating(p),
+            _ => RowStatus::of(s.status(&id)),
+        };
+        let (half, label, detail, enabled) = match r {
+            Row::Toolpath(t) => (None, data(&t.name), data(t.kind().as_str()), t.is_enabled()),
+            Row::Half(i, h) => {
+                let detail = tr(match h {
+                    Half::Pocket => "inlay-pocket-help",
+                    Half::Plug => "inlay-plug-help",
+                });
+                (Some(*h), half_name(i, *h), detail, i.half(*h).enabled)
+            }
+        };
+        let mate = matches!((sel, r), (Selection::Half { inlay, half }, Row::Half(i, h))
+            if *inlay == i.id && half != h);
+        ToolpathRow {
+            half,
+            mate,
+            label,
+            detail,
+            status,
+            status_text: status.text(),
+            selected: *sel == item,
+            enabled,
+            parts: parts(s, &id, calculating),
+            item,
+            id,
+        }
+    };
+    rows.iter().map(row).collect()
+}
+
+/// The halves of inlays that are on no Sheet.
+fn loose_halves(s: &Snapshot) -> Vec<Row<'_>> {
+    let all = (s.project.inlays.iter()).flat_map(|i| Half::ALL.map(|h| (i, h)));
+    all.filter(|(i, h)| i.half(*h).setup.is_none())
+        .map(|(i, h)| Row::Half(i, h))
+        .collect()
 }
 
 /// The name of the tool `reference`, or its id, or else the reference.
@@ -189,26 +283,7 @@ impl TreeVm {
                 artwork: (rs.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet))
                     .then(|| artwork::rows_on(s, &st.id, sel)),
                 selected: *sel == Selection::Setup(st.id.clone()),
-                toolpaths: st
-                    .toolpaths
-                    .iter()
-                    .map(|t| {
-                        let status = match &calculating {
-                            Some((id, p)) if plan_id(id) == t.id => RowStatus::Calculating(*p),
-                            _ => RowStatus::of(s.status(&t.id)),
-                        };
-                        ToolpathRow {
-                            id: t.id.clone(),
-                            label: data(&t.name),
-                            detail: data(t.kind().as_str()),
-                            status,
-                            status_text: status.text(),
-                            selected: *sel == Selection::Toolpath(t.id.clone()),
-                            enabled: t.is_enabled(),
-                            parts: parts(s, &t.id, calculating),
-                        }
-                    })
-                    .collect(),
+                toolpaths: toolpath_rows(s, &rows(&s.project, &st.id), sel, calculating),
             })
             .collect();
         let bodies = s
@@ -230,6 +305,7 @@ impl TreeVm {
             setups,
             bodies,
             loose: artwork::rows_nowhere(s, sel),
+            loose_halves: toolpath_rows(s, &loose_halves(s), sel, calculating),
             tool_libraries: tool_libs::rows(&s.project, &dir, &s.warnings),
             empty: None,
         }
@@ -246,6 +322,9 @@ pub fn rename_edit(item: &Selection, name: &str) -> Option<Edit> {
     match item {
         Selection::Setup(id) => Some(Edit::set_setup_field(id, "name", Some(&text))),
         Selection::Toolpath(id) => Some(Edit::set_toolpath_field(id, "name", Some(&text))),
+        Selection::Half { inlay, .. } => {
+            Some(Edit::Inlay(InlayEdit::set(inlay, "name", Some(&text))))
+        }
         Selection::Artwork(a) => Some(Edit::Artwork(ArtworkEdit::Set {
             artwork: a.whole_one()?.to_owned(),
             key: "name".to_owned(),
@@ -260,25 +339,36 @@ pub fn name_of(s: &Snapshot, item: &Selection) -> Option<String> {
     match item {
         Selection::Setup(id) => s.project.setup(id).map(|x| x.name.clone()),
         Selection::Toolpath(id) => s.project.toolpath(id).map(|(_, t)| t.name.clone()),
+        Selection::Half { inlay, .. } => s.project.inlay(inlay).map(|i| i.name.clone()),
         Selection::Artwork(a) => s.project.artwork(a.whole_one()?).map(|a| a.name.clone()),
         _ => None,
     }
 }
 
-/// The edit that removes a Setup or a toolpath. Artwork goes with its
+/// The edit that removes a Setup, a toolpath or both halves of an inlay.
+/// Artwork goes with its
 /// drawing: [`crate::jobs::Edit::RemoveArtwork`].
 pub fn delete_edit(item: &Selection) -> Option<Edit> {
     match item {
         Selection::Setup(id) => Some(Edit::RemoveSetup(id.clone())),
         Selection::Toolpath(id) => Some(Edit::RemoveToolpath(id.clone())),
+        Selection::Half { inlay, .. } => Some(Edit::Inlay(InlayEdit::Remove(inlay.clone()))),
         _ => None,
     }
 }
 
-/// The edit that turns a toolpath on or off. Enabled is the default, so on
-/// clears the key.
-pub fn enable_edit(toolpath: &str, on: bool) -> Edit {
-    Edit::set_toolpath_field(toolpath, "enabled", (!on).then_some("false"))
+/// The edit that turns a toolpath, or a half of an inlay, on or off. Enabled
+/// is the default, so on clears the key.
+pub fn enable_edit(item: &Selection, on: bool) -> Option<Edit> {
+    let value = (!on).then_some("false");
+    match item {
+        Selection::Toolpath(id) => Some(Edit::set_toolpath_field(id, "enabled", value)),
+        Selection::Half { inlay, half } => {
+            let e = InlayEdit::set_half(inlay, *half, "enabled", value);
+            Some(Edit::Inlay(e))
+        }
+        _ => None,
+    }
 }
 
 /// Keeps an edit the model takes: a move that would break a `based_on`
@@ -299,19 +389,70 @@ fn move_setup(s: &Snapshot, id: &str, to: usize) -> Option<Edit> {
     )
 }
 
-fn move_toolpath(s: &Snapshot, id: &str, setup: &str, to: usize) -> Option<Edit> {
-    let (from, _) = s.project.toolpath(id)?;
-    if from.id == setup && from.toolpaths.iter().position(|t| t.id == id) == Some(to) {
+/// The Setup of the toolpath or half `item`, the place of its row there, and
+/// how many rows the Setup has.
+fn row_place(s: &Snapshot, item: &Selection) -> Option<(String, usize, usize)> {
+    let setup = match item {
+        Selection::Toolpath(id) => &s.project.toolpath(id)?.0.id,
+        Selection::Half { inlay, half } => s.project.inlay(inlay)?.half(*half).setup.as_ref()?,
+        _ => return None,
+    };
+    let id = item.row_id()?;
+    let all = rows(&s.project, setup);
+    let i = all.iter().position(|r| r.id() == id)?;
+    Some((setup.clone(), i, all.len()))
+}
+
+/// The id of the row just above (`up`) or below the toolpath or half `item`.
+pub fn row_beside(s: &Snapshot, item: &Selection, up: bool) -> Option<String> {
+    let (setup, i, _) = row_place(s, item)?;
+    let j = if up { i.checked_sub(1)? } else { i + 1 };
+    rows(&s.project, &setup).get(j).map(Row::id)
+}
+
+/// Puts the row `item` at place `to` among all rows of `setup`. A half of an
+/// inlay goes on Sheets only.
+fn move_row(s: &Snapshot, item: &Selection, setup: &str, to: usize) -> Option<Edit> {
+    let from = row_place(s, item);
+    let same = from.as_ref().is_some_and(|f| f.0 == setup);
+    if same && from.is_some_and(|f| f.1 == to) {
         return None;
     }
-    allowed(
-        s,
-        Edit::MoveToolpath {
-            id: id.to_owned(),
-            setup: setup.to_owned(),
-            to: to as u32,
-        },
-    )
+    let id = item.row_id()?;
+    let there = rows(&s.project, setup);
+    let halves = there.iter().any(|r| matches!(r, Row::Half(..)));
+    let place = Edit::Inlay(InlayEdit::MoveRow {
+        setup: setup.to_owned(),
+        row: id.clone(),
+        to: to as u32,
+    });
+    let own = |to: usize| Edit::MoveToolpath {
+        id: id.clone(),
+        setup: setup.to_owned(),
+        to: to as u32,
+    };
+    let to_setup = |e: Edit| Edit::Group {
+        label: place.label(),
+        edits: vec![e, place.clone()],
+    };
+    let edit = match item {
+        Selection::Toolpath(_) if !halves => own(to),
+        _ if same => place,
+        Selection::Toolpath(_) => to_setup(own(s.project.setup(setup)?.toolpaths.len())),
+        Selection::Half { inlay, half } if is_sheet(s, setup) => {
+            let v = PValue::Enum(setup.to_owned()).to_toml();
+            let e = InlayEdit::set_half(inlay, *half, "setup", Some(&v));
+            to_setup(Edit::Inlay(e))
+        }
+        _ => return None,
+    };
+    allowed(s, edit)
+}
+
+/// Whether Setup `id` is a Sheet.
+pub fn is_sheet(s: &Snapshot, id: &str) -> bool {
+    let r = fluut_model::setup::resolve_setup(&s.project, id);
+    r.is_ok_and(|r| r.kind == SetupKind::Sheet)
 }
 
 fn move_artwork(s: &Snapshot, sheet: &str, id: &str, to: usize) -> Option<Edit> {
@@ -338,12 +479,8 @@ fn place_on(s: &Snapshot, sheet: &str, id: &str) -> Option<usize> {
 pub fn position(s: &Snapshot, item: &Selection) -> Option<(usize, usize)> {
     match item {
         Selection::Setup(id) => Some((s.project.setup_index(id)?, s.project.setups.len())),
-        Selection::Toolpath(id) => {
-            let (st, _) = s.project.toolpath(id)?;
-            Some((
-                st.toolpaths.iter().position(|t| t.id == *id)?,
-                st.toolpaths.len(),
-            ))
+        Selection::Toolpath(_) | Selection::Half { .. } => {
+            row_place(s, item).map(|(_, i, n)| (i, n))
         }
         Selection::Artwork(a) => {
             let sheet = a.sheet.as_deref()?;
@@ -378,10 +515,9 @@ pub fn step_edit(s: &Snapshot, item: &Selection, up: bool) -> Option<Edit> {
             let i = s.project.setup_index(id)?;
             move_setup(s, id, shift(i, s.project.setups.len())?)
         }
-        Selection::Toolpath(id) => {
-            let (st, _) = s.project.toolpath(id)?;
-            let i = st.toolpaths.iter().position(|t| t.id == *id)?;
-            move_toolpath(s, id, &st.id, shift(i, st.toolpaths.len())?)
+        Selection::Toolpath(_) | Selection::Half { .. } => {
+            let (setup, i, n) = row_place(s, item)?;
+            move_row(s, item, &setup, shift(i, n)?)
         }
         Selection::Artwork(a) => {
             let (i, n) = position(s, item)?;
@@ -391,22 +527,24 @@ pub fn step_edit(s: &Snapshot, item: &Selection, up: bool) -> Option<Edit> {
     }
 }
 
-/// The edit for dropping row `item` on row `on`: a toolpath takes the place
-/// of the toolpath it lands on, or goes last in the Setup it lands on; a
+/// The edit for dropping row `item` on row `on`: a toolpath or a half of an
+/// inlay takes the place of the one it lands on, or goes last in the Setup it lands on; a
 /// Setup takes the place of the Setup it lands on, and an artwork that of the
 /// artwork of the same Sheet.
 pub fn drop_edit(s: &Snapshot, item: &Selection, on: &Selection) -> Option<Edit> {
     match (item, on) {
         (Selection::Setup(a), Selection::Setup(b)) => move_setup(s, a, s.project.setup_index(b)?),
-        (Selection::Toolpath(a), Selection::Toolpath(b)) => {
-            let (st, _) = s.project.toolpath(b)?;
-            let to = st.toolpaths.iter().position(|t| t.id == *b)?;
-            move_toolpath(s, a, &st.id, to)
+        (Selection::Toolpath(_) | Selection::Half { .. }, Selection::Setup(b)) => {
+            let last = rows(&s.project, b).len();
+            let same = row_place(s, item).is_some_and(|f| f.0 == *b);
+            move_row(s, item, b, last - usize::from(same))
         }
-        (Selection::Toolpath(a), Selection::Setup(b)) => {
-            let st = s.project.setup(b)?;
-            let same = st.toolpaths.iter().any(|t| t.id == *a);
-            move_toolpath(s, a, b, st.toolpaths.len() - usize::from(same))
+        (
+            Selection::Toolpath(_) | Selection::Half { .. },
+            Selection::Toolpath(_) | Selection::Half { .. },
+        ) => {
+            let (setup, to, _) = row_place(s, on)?;
+            move_row(s, item, &setup, to)
         }
         (Selection::Artwork(a), Selection::Artwork(b)) if a.sheet == b.sheet => {
             let sheet = a.sheet.as_deref()?;
@@ -548,13 +686,19 @@ mod tests {
     fn delete_and_enable_undo() {
         let mut j = opened("block");
         let t = Selection::Toolpath("t2".into());
-        let s = run(&mut j, enable_edit("t2", false));
+        let s = run(
+            &mut j,
+            enable_edit(&Selection::of_toolpath("t2"), false).unwrap(),
+        );
         let row = |s: &Snapshot| {
             TreeVm::new(Some(s), None, &Selection::None).setups[0].toolpaths[1].clone()
         };
         assert!(!row(&s).enabled);
         assert_eq!(row(&s).status, RowStatus::Disabled);
-        let s = run(&mut j, enable_edit("t2", true));
+        let s = run(
+            &mut j,
+            enable_edit(&Selection::of_toolpath("t2"), true).unwrap(),
+        );
         assert!(row(&s).enabled);
         assert_eq!(s.project.toolpath("t2").unwrap().1.enabled, None);
         let s = run(&mut j, delete_edit(&t).unwrap());

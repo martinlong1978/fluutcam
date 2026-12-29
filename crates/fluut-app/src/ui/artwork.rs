@@ -243,7 +243,7 @@ pub(super) fn inspector(
         }
         for u in &a.users {
             if ui.link(&u.label).clicked() {
-                state.select_toolpath(&u.toolpath);
+                state.select(u.item.clone());
             }
         }
     });

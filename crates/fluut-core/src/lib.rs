@@ -41,8 +41,9 @@ pub use graph::{Graph, NodeId};
 pub use linked::BrokenPick;
 pub use plan::Divided;
 pub use session::{
-    Contact, InlayFit, JobReport, JobState, OpenOptions, PostInUse, PostOptions, Session,
-    SetupCheck, SimState, Targets, builtin_library, leftover_files, machine_risks, post_files,
+    Contact, InlayFit, JobReport, JobState, OpenOptions, PostInUse, PostOptions, SectionPoint,
+    Session, SetupCheck, SimState, Targets, builtin_library, leftover_files, machine_risks,
+    post_files,
 };
 pub use sim::{SimNote, SimResult, SimSettings};
 pub use store::{LinkInfo, LoadedSource, ModelStore};

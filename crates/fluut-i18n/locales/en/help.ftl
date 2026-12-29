@@ -200,3 +200,21 @@ help-shape-points = How many points the star has, 3 or more. A toolpath that pic
 help-shape-inner = The diameter of the circle through the inner corners.
 help-shape-length = The length from end to end.
 help-shape-width = The width of the slot, which is also the diameter of its round ends.
+
+# V inlays (#147).
+help-inlay-artwork = What the inlay has the shape of. All that lies on the Sheet of the pocket can be chosen.
+help-inlay-pocket-depth = From the surface of the sheet to the floor of the pocket. Narrow parts are less deep: the V tool goes down until it touches both sides.
+help-inlay-glue-gap = What stays free for the glue between the face of the plug and the floor of the pocket. The walls touch.
+help-inlay-surface-gap = What stays free between the two sheets when they are glued. The sheet of the plug is cut off there afterwards.
+help-inlay-border = How far round the plug its sheet is cleared. The tools go round the plug there.
+help-inlay-plug-depth = From the surface of the sheet of the plug to the floor round it: the depth of the pocket, less the glue gap, and the gap between the sheets.
+help-inlay-full-from = Parts of the shape that are narrower than this get no floor: the V tool does not reach the full depth there.
+help-inlay-setup = The Sheet that this half is cut from.
+help-inlay-enabled = Off: this half is not calculated and not in the program. The other half is not changed.
+help-inlay-anchor = The place on the sheet that X and Y are measured from. The same place of the plug lies there.
+help-inlay-at = The distance from the anchor. X goes to the right, Y to the back.
+help-inlay-turn = Counter-clockwise, about the anchor of the plug. Turn it so that the grain of both sheets runs the way you want.
+help-inlay-spindle-rpm = The speed of the V tool in both halves.
+help-inlay-feed = The feed of the V tool in both halves.
+help-inlay-step-down = How deep the V tool cuts in one pass.
+help-inlay-stepover = Between the passes of the V tool on a floor.

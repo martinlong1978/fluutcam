@@ -8,6 +8,8 @@ use crate::session::Snapshot;
 use crate::text::{data, tr, tr_args};
 use crate::vm::library_tools;
 use crate::vm::ribbon::Stage;
+use crate::vm::tree::half_name;
+use fluut_model::project::{self, Half, half_id};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -85,6 +87,17 @@ fn objects(s: &Snapshot) -> Vec<Object> {
                 apart: tr_args("palette-number", &[("n", &(k + 1).to_string())]),
             });
         }
+        for (k, r) in project::rows(project, &setup.id).iter().enumerate() {
+            if let project::Row::Half(i, h) = r {
+                out.push(Object {
+                    to: Goto::Toolpath(r.id()),
+                    stage: Stage::Toolpaths,
+                    name: half_name(i, *h),
+                    place: tr_args("palette-object-inlay", &[("setup", &within)]),
+                    apart: tr_args("palette-number", &[("n", &(k + 1).to_string())]),
+                });
+            }
+        }
         // Its own list only: an inherited one is the parent's.
         for (k, f) in setup.fixtures.iter().flatten().enumerate() {
             let n = (k + 1).to_string();
@@ -94,6 +107,17 @@ fn objects(s: &Snapshot) -> Vec<Object> {
                 name: tr_args(&format!("fixture-{}", f.kind()), &[("n", &n)]),
                 place: tr_args("palette-object-fixture", &[("setup", &within)]),
                 apart: tr_args("palette-number", &[("n", &n)]),
+            });
+        }
+    }
+    for i in &project.inlays {
+        for h in Half::ALL.into_iter().filter(|h| i.half(*h).setup.is_none()) {
+            out.push(Object {
+                to: Goto::Toolpath(half_id(&i.id, h)),
+                stage: Stage::Toolpaths,
+                name: half_name(i, h),
+                place: tr("palette-object-inlay-nowhere"),
+                apart: data(&i.id),
             });
         }
     }

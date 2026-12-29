@@ -430,3 +430,28 @@ fn a_sheet_is_found_by_its_name() {
     assert_eq!(labels(&p)[0], "New Sheet");
     assert!(p.entries[0].enabled);
 }
+
+/// A row for each half of an inlay (#147), also for one on no Sheet.
+#[test]
+fn the_halves_of_an_inlay_are_found_by_name() {
+    use fluut_model::edit::{Edit as ModelEdit, InlayEdit};
+    use fluut_model::project::Half;
+    let mut j = opened("inlay");
+    let place = |j: &Jobs, id: &str| {
+        let p = palette(j, &Selection::None, "star");
+        let want = Goto::Toolpath(id.to_owned());
+        let found = gotos(&p);
+        let row = found.iter().find(|x| *x.2 == want).expect("the half");
+        (row.0.to_owned(), row.1.to_owned())
+    };
+    let (label, on) = place(&j, "i1~pocket");
+    assert_eq!(label, "Go to Star: Pocket");
+    assert!(on.ends_with("Lid"), "{on}");
+    let (label, on) = place(&j, "i1~plug");
+    assert_eq!(label, "Go to Star: Plug");
+    assert!(on.ends_with("Contrast"), "{on}");
+    let off = InlayEdit::set_half("i1", Half::Plug, "setup", None);
+    j.edit(crate::jobs::Edit::Model(ModelEdit::Inlay(off)));
+    j.wait_snapshot().expect("the edit");
+    assert!(place(&j, "i1~plug").1.contains("no Sheet"));
+}

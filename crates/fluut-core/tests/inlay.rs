@@ -16,11 +16,15 @@ mod gcode;
 #[allow(unused_imports)]
 mod support;
 
+use fluut_core::fluut_sim::Quiet;
+use fluut_core::inlay::has_shape;
+use fluut_core::ops::PlugSheet;
 use fluut_core::{JobReport, JobState, PostOptions, Session, SimSettings, Targets};
 use fluut_model::Diagnostic;
 use fluut_model::edit::{ArtworkEdit, Edit, InlayEdit};
 use fluut_model::params::{Num, PValue, ToolpathTypeId};
-use fluut_model::project::{Half, HalfSpec, Inlay, Toolpath};
+use fluut_model::project::{Half, HalfSpec, Inlay, Row, Toolpath, rows};
+use fluut_model::setup::resolve_setup;
 use std::fmt::Write as _;
 use std::path::Path;
 use support::parts::Rng;
@@ -1016,8 +1020,7 @@ fn a_program_has_both_halves() {
 /// Both halves simulated, on their one or two Sheets.
 fn simulate(s: &mut Session, c: &Case, settings: &SimSettings) {
     for setup in if c.one { &["s1"][..] } else { &["s1", "s2"] } {
-        s.simulate(setup, settings, &fluut_core::fluut_sim::Quiet)
-            .unwrap();
+        s.simulate(setup, settings, &Quiet).unwrap();
     }
 }
 
@@ -1041,14 +1044,14 @@ fn the_simulated_halves_together_are_as_the_programs_cut_them() {
         c.plug = Put::at(if one { 75.0 } else { 20.0 }, 15.0);
         let mut s = c.open(&format!("show-{k}"));
         let stale = |s: &Session| {
-            let e = s.inlay_fit("i1", &settings).unwrap_err();
+            let e = s.inlay_fit("i1", &settings, &Quiet).unwrap_err();
             assert_eq!(e[0].code, "inlay.fit.stale", "{e:?}");
         };
         stale(&s);
         done(&s.calculate(&Targets::All));
         stale(&s);
         simulate(&mut s, &c, &settings);
-        let f = s.inlay_fit("i1", &settings).unwrap();
+        let f = s.inlay_fit("i1", &settings, &Quiet).unwrap();
         println!(
             "{vee}: error {}, overlap {}, wall gap {}, glue {:?}, surface {:?}",
             f.error, f.overlap, f.wall_gap, f.glue_gap, f.surface_gap
@@ -1203,4 +1206,132 @@ fn an_inlay_is_added_with_a_free_id_and_undone_in_one_step() {
         assert_eq!(s.add_inlay(i).unwrap_err().code, code);
         assert!(s.project == before);
     }
+}
+
+/// What the window makes from selected artwork: a V tool from the loaded
+/// libraries, the plug on the other Sheet or on a new one, and one step to
+/// undo for all of it.
+#[test]
+fn inlays_are_made_of_artwork_on_a_sheet() {
+    let c = simple();
+    let mut s = c.open("made");
+    let before = s.project.clone();
+    let ids = s
+        .make_inlays("s1", &["a1".into()], &PlugSheet::On("s2".into()))
+        .unwrap();
+    assert_eq!(ids, ["i2"]);
+    let i = s.project.inlay("i2").unwrap().clone();
+    assert_eq!(
+        (&i.artwork, &i.name),
+        (&"a1".into(), &s.project.artwork("a1").unwrap().name)
+    );
+    assert_eq!(i.pocket.setup.as_deref(), Some("s1"));
+    assert_eq!(i.plug.setup.as_deref(), Some("s2"));
+    assert_eq!(i.pocket_depth, None);
+    let v = s.tools.get(&i.tool).unwrap();
+    assert!(v.v_angle().is_some());
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+
+    s.make_inlays("s1", &["a1".into()], &PlugSheet::New("Wood".into()))
+        .unwrap();
+    let new = s.project.setups.last().unwrap();
+    assert_eq!((new.name.as_str(), new.artwork.len()), ("Wood", 0));
+    let sheet = |id: &str| resolve_setup(&s.project, id).unwrap();
+    assert_eq!(sheet(&new.id).sheet, sheet("s1").sheet);
+    assert_eq!(sheet(&new.id).material, sheet("s1").material);
+    let i = s.project.inlays.last().unwrap();
+    assert_eq!(i.plug.setup.as_ref(), Some(&new.id));
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+
+    let code = |s: &mut Session, sheet: &str, a: &str, on: &str| {
+        let made = s.make_inlays(sheet, &[a.into()], &PlugSheet::On(on.into()));
+        made.unwrap_err().code
+    };
+    assert_eq!(code(&mut s, "s1", "a9", "s2"), "inlay.artwork.unplaced");
+    assert_eq!(code(&mut s, "s9", "a1", "s2"), "setup.missing");
+    assert_eq!(code(&mut s, "s1", "a1", "s9"), "setup.missing");
+    assert_eq!(s.project, before);
+}
+
+#[test]
+fn a_copy_of_an_inlay_has_both_halves_after_the_first() {
+    let c = simple();
+    let mut s = c.open("copied");
+    let before = s.project.clone();
+    let id = s.duplicate_inlay("i1", "Two").unwrap();
+    assert_eq!(id, "i2");
+    for on in ["s1", "s2"] {
+        let rows: Vec<String> = rows(&s.project, on).iter().map(Row::id).collect();
+        let k = rows.iter().position(|r| r.starts_with("i1~")).unwrap();
+        assert!(rows[k + 1].starts_with("i2~"), "{rows:?}");
+    }
+    let (a, b) = (
+        s.project.inlay("i1").unwrap(),
+        s.project.inlay("i2").unwrap(),
+    );
+    assert_eq!((b.name.as_str(), b.pocket_depth), ("Two", a.pocket_depth));
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+    assert_eq!(
+        s.duplicate_inlay("i9", "").unwrap_err().code,
+        "inlay.missing"
+    );
+}
+
+/// The plug lies mirrored on its Sheet before anything is calculated.
+#[test]
+fn the_outline_of_a_plug_is_on_its_sheet() {
+    let s = simple().open("outline");
+    let r = resolve_setup(&s.project, "s2").unwrap();
+    let divided = s.divided();
+    let ids: Vec<String> = (s.drawn_on(&divided, &r).iter())
+        .map(|l| l.artwork.clone())
+        .collect();
+    assert_eq!(ids, ["i1~plug"]);
+    assert!(s.artwork_on(&r).is_empty());
+    let r = resolve_setup(&s.project, "s1").unwrap();
+    let pocket = s.artwork_on(&r);
+    assert!(has_shape(&pocket[0]));
+}
+
+/// How long Show fit takes with 200 letters (#147). Run it with `--release`:
+/// `cargo test --release -p fluut-core --test inlay many -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn many_letters_are_put_together() {
+    let two = letters(1.5);
+    let [lo, hi] = bounds(two.iter().flatten().copied());
+    let by = [hi[0] - lo[0] + 8.0, hi[1] - lo[1] + 8.0];
+    let mut d = Drawing::new();
+    for k in 0..100_u32 {
+        let (i, j) = (f64::from(k % 10) * by[0], f64::from(k / 10) * by[1]);
+        d.extend(
+            two.iter()
+                .map(|c| c.iter().map(|p| [p[0] + i, p[1] + j]).collect()),
+        );
+    }
+    let mut c = Case::new(d, "v60", 3.0);
+    c.mills = vec!["f3"];
+    c.border = 6.0;
+    let (w, l) = (by[0] * 10.0 + 60.0, by[1] * 10.0 + 60.0);
+    c.sheets = [[w, l, 9.0]; 2];
+    c.pocket = Put::at(20.0, 20.0);
+    c.plug = Put::at(20.0, 20.0);
+    let settings = SimSettings::default();
+    let mut s = c.open("many");
+    let mut last = std::time::Instant::now();
+    let mut say = |what: &str| {
+        println!("{what}: {:.2} s", last.elapsed().as_secs_f64());
+        last = std::time::Instant::now();
+    };
+    done(&s.calculate(&Targets::All));
+    say("calculated");
+    simulate(&mut s, &c, &settings);
+    say("simulated");
+    let f = s.inlay_fit("i1", &settings, &Quiet).unwrap();
+    say("fit");
+    println!("sheet {w} x {l}, {:?} places, step {}", f.size, f.step);
+    assert!(f.fits());
 }

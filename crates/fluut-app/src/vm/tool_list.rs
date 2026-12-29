@@ -12,11 +12,13 @@
 use crate::session::Snapshot;
 use crate::text::{field_label, tr};
 use crate::vm::inspector::number_value;
-use fluut_model::edit::Edit as ModelEdit;
+use fluut_core::inlay::as_vcarving;
+use fluut_model::edit::{Edit as ModelEdit, InlayEdit};
 use fluut_model::params::ParamMap;
-use fluut_model::project::{FLAT_TOOLS, TOOL_LIST, Toolpath, tool_list_field};
+use fluut_model::project::{FLAT_TOOLS, Project, TOOL_LIST, Toolpath, tool_list_field};
 use fluut_model::tools::ToolStore;
 use fluut_model::{FieldMeta, PValue, Params, ToolpathTypeId};
+use std::borrow::Cow;
 
 /// What a user does to the tools of a toolpath. A place counts from 0.
 #[derive(Clone, PartialEq, Debug)]
@@ -47,7 +49,16 @@ pub enum ToolAct {
     },
 }
 
-/// The edit that does `act` to toolpath `id` as it is in `now`; `None` when
+/// The toolpath `id`; the inlay `id` as the V-carving that its values are of
+/// ([`as_vcarving`]).
+pub fn owner<'a>(p: &'a Project, id: &str) -> Option<Cow<'a, Toolpath>> {
+    match p.inlay(id) {
+        Some(i) => Some(Cow::Owned(as_vcarving(i))),
+        None => p.toolpath(id).map(|(_, t)| Cow::Borrowed(t)),
+    }
+}
+
+/// The edit that does `act` to toolpath or inlay `id` as it is in `now`; `None` when
 /// there is nothing to do. `seen` is the list the window showed.
 ///
 /// # Errors
@@ -60,7 +71,8 @@ pub fn act_edit(
     seen: &[ParamMap],
 ) -> Result<Option<ModelEdit>, String> {
     let gone = || tr("change-tools-moved");
-    let (_, tp) = now.project.toolpath(id).ok_or_else(gone)?;
+    let tp = owner(&now.project, id).ok_or_else(gone)?;
+    let tp = &*tp;
     let Some((field, m)) = list_meta(tp.kind()) else {
         return Ok(None);
     };
@@ -123,7 +135,13 @@ pub fn act_edit(
     let single = matches!(act, ToolAct::One | ToolAct::Remove { .. }) && new.len() == 1;
     let edits = if beside {
         let v = (!new.is_empty()).then_some(PValue::Tables(new));
-        vec![set(id, field, v.as_ref())]
+        let text = v.as_ref().map(PValue::to_toml);
+        if now.project.inlay(id).is_some() {
+            let e = InlayEdit::set(id, "clear_tools", text.as_deref());
+            vec![ModelEdit::Inlay(e)]
+        } else {
+            vec![set(id, field, v.as_ref())]
+        }
     } else if single {
         to_one(id, &new[0])
     } else if list == Some(&new[..]) {
@@ -146,7 +164,7 @@ pub fn act_edit(
 /// A message for display under the box.
 pub fn typed(s: &Snapshot, id: &str, at: usize, key: &str, text: &str) -> Result<ToolAct, String> {
     let gone = || tr("change-tools-moved");
-    let (_, tp) = s.project.toolpath(id).ok_or_else(gone)?;
+    let tp = owner(&s.project, id).ok_or_else(gone)?;
     let e = tp.tool_list().and_then(|l| l.get(at)).ok_or_else(gone)?;
     let fields = list_meta(tp.kind()).map_or(&[][..], |(_, m)| m.item_fields());
     let m = fields.iter().find(|m| m.key == key).ok_or_else(gone)?;

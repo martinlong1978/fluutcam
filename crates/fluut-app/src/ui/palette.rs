@@ -200,7 +200,7 @@ pub fn frame(
 fn goto(to: &Goto, state: &mut UiState) {
     let (stage, selection) = match to {
         Goto::Setup(id) => (Stage::Setup, Some(Selection::Setup(id.clone()))),
-        Goto::Toolpath(id) => (Stage::Toolpaths, Some(Selection::Toolpath(id.clone()))),
+        Goto::Toolpath(id) => (Stage::Toolpaths, Some(Selection::of_toolpath(id))),
         Goto::Body(id) => (Stage::Model, Some(Selection::Body(id.clone()))),
         Goto::Model => (Stage::Model, None),
         Goto::Fixture(setup) => {

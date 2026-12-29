@@ -16,10 +16,11 @@ use crate::plane::{Box2, Map2, P2};
 use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::entry::{EntryUnit, evaluate};
+use crate::vm::inlay::plug_place;
 use fluut_core::artwork::{Lying, at_of, box_after, turned};
 use fluut_geom::{Affine, Vec3};
 use fluut_model::FieldKind;
-use fluut_model::project::{DisplayUnit, Placed};
+use fluut_model::project::{DisplayUnit, Placed, half_of};
 use std::sync::Arc;
 
 /// What a drag does to the plane.
@@ -189,7 +190,12 @@ impl Frame {
         let lying: &[Arc<Lying>] = s.lying.get(sheet)?;
         let mut on = Vec::new();
         for id in ids {
-            let x = setup.placed(id).filter(|x| !x.hidden);
+            // The outline of a plug is no artwork of the project.
+            let plug = half_of(id).and_then(|(i, _)| s.project.inlay(i));
+            let x = match plug {
+                Some(i) => (i.plug.setup.as_deref() == Some(sheet)).then(|| plug_place(i)),
+                None => setup.placed(id).filter(|x| !x.hidden).cloned(),
+            };
             let l = lying.iter().find(|l| l.artwork == *id);
             if let (Some(x), Some(l)) = (x, l) {
                 let map = landed_on(landed, sheet, id);
@@ -270,6 +276,10 @@ pub enum Grip {
 pub fn grips(f: &Frame) -> Vec<Grip> {
     let has = f.size.map(|v| v > SMALLEST);
     let mut out = vec![Grip::Turn];
+    // A plug has the size of its pocket.
+    if f.ids.iter().any(|id| half_of(id).is_some()) {
+        return out;
+    }
     if has[0] && has[1] {
         for (x, y) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
             out.push(Grip::Size([x, y]));

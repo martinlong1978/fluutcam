@@ -419,7 +419,8 @@ The messages on this page have a code. The window also writes a log file with te
 
 | Code | Kind | Message | What it means and what to do |
 |---|---|---|---|
-| `inlay.add` | error |  | The inlay could not be added. The message says why. |
+| `inlay.<type>` | error or warning |  |  |
+| `inlay.add` | error | Setup `…` is no Sheet: an inlay is cut from sheets | The inlay could not be added. The message says why. |
 | `inlay.artwork.missing` | error | the artwork `…` of "…" is not in the project | The artwork that the inlay is made from was taken out of the project. Bring it back with Undo, or give the inlay other artwork. |
 | `inlay.artwork.unplaced` | error | … is not on the Sheet of the pocket: place it there | The pocket is cut where its artwork lies on the Sheet. Place the artwork on the Sheet of the pocket. The plug has a place of its own and needs no artwork on its Sheet. |
 | `inlay.border.range` | error | the border round the plug must be above 0, not … | The border is how far the sheet is cleared round the plug. It must be above 0. |
@@ -431,10 +432,12 @@ The messages on this page have a code. The window also writes a log file with te
 | `inlay.detail.none` | error | nothing of the artwork is wider than the tip of the V tool, … mm: take a V tool with a smaller tip, or make the artwork larger | The flat tip of the V tool is wider than everything in the artwork. Take a V tool with a smaller tip, or make the artwork larger. |
 | `inlay.detail.shallow` | warning | too narrow for the depth of the pocket: … of the … shapes. The walls meet in a V above the floor there. A shape needs … mm for a floor | Nothing to do if you accept it. The two walls meet above the depth of the pocket, so there is no floor and less glue. The halves still fit. A smaller depth or a V tool with a smaller angle gives these shapes a floor. |
 | `inlay.detail.sharp` | warning | too narrow for a flat face on the plug: … of the … shapes. The plug ends in a ridge there, and only its walls are glued. A shape needs … mm for a face | Nothing to do if you accept it. The plug ends in an edge there and has no flat face, so only the walls hold the glue. The halves still fit. |
-| `inlay.fit.stale` | error | simulate both halves of "…" first: the … … | The halves are compared as the simulation left them. Calculate and simulate the Sheets of both halves, and ask again. |
+| `inlay.duplicate` | error |  |  |
+| `inlay.fit.cancelled` | error | the fit was cancelled |  |
+| `inlay.fit.stale` | error | Out of date: something has changed since both halves were simulated. | The halves are compared as the simulation left them. Calculate and simulate the Sheets of both halves, and ask again. |
 | `inlay.gap.small` | error | … is … mm. The point of the V tool leaves ridges on the floor, and the plug would stand on them: give a gap of … mm or more, or take a V tool with a flat tip | The V tool clears the floors in passes and leaves small ridges between them. The gap must have room for them. An end mill in `clear_tools` does not change this: the V tool still cuts where the end mill cannot reach. |
 | `inlay.glue_gap.range` | error | the glue gap, … mm, must be less than the depth of the pocket, … mm: the plug would not reach into it | The glue gap is the space between the floor of the pocket and the face of the plug. It must be 0 or more, and less than the depth of the pocket. |
-| `inlay.half.missing` | warning | the … of "…" is on no Sheet, so nothing cuts it… | One half of the inlay is on no Sheet, so no program cuts it. Give its `setup`, or leave it if you only want the other half. |
+| `inlay.half.missing` | error | This half is on no Sheet, so no program has it. | One half of the inlay is on no Sheet, so no program cuts it. Give its `setup`, or leave it if you only want the other half. |
 | `inlay.missing` | error | inlay `…` is not in the project | Name an inlay of the project by its id, such as `i1`. |
 | `inlay.overlap` | error | … and … are too close to each other on this Sheet: one cuts into the other near X… Y…. The floor round a plug goes as far as its border, and its wall is wider at the top | Move the plug, or the artwork of the pocket, so that the two do not touch. A plug needs its border and the width of its wall round it, and nothing else may be cut there. Two plugs may share the floor between them. |
 | `inlay.plug.place` | error | the place of the plug is no number | Type numbers for the place and the turn of the plug. |

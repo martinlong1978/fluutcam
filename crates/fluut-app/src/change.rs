@@ -17,9 +17,11 @@ use crate::jobs::Edit;
 use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
+use crate::vm::artwork::drag::Drag;
 use crate::vm::artwork::draw::{self, Drawn};
 use crate::vm::artwork::edit::{Act, act_edit};
 use crate::vm::handles::{self, HandleKind};
+use crate::vm::inlay;
 use crate::vm::tool_libs::{self, AddError};
 use crate::vm::tool_list::{self, ToolAct};
 use fluut_model::params::ParamMap;
@@ -111,6 +113,18 @@ pub enum Change {
         act: ToolAct,
         /// The list the window showed: a place in it names one of its tools.
         seen: Vec<ParamMap>,
+    },
+    /// A value of row `key` of an inlay (#147).
+    Inlay {
+        inlay: String,
+        key: String,
+        text: String,
+        units: DisplayUnit,
+    },
+    /// The plug of an inlay moved or turned with the pointer.
+    Plug {
+        inlay: String,
+        drag: Drag,
     },
     AddLibrary(PathBuf),
     /// By its reference, as the project lists it.
@@ -206,6 +220,13 @@ impl Change {
                 act,
                 seen,
             } => tool_list::act_edit(now, toolpath, act, seen)?.map(Edit::Model),
+            Change::Inlay {
+                inlay,
+                key,
+                text,
+                units,
+            } => inlay::edit(now, inlay, key, text, *units)?.map(Edit::Model),
+            Change::Plug { inlay, drag } => inlay::drag_edit(now, inlay, drag)?.map(Edit::Model),
             Change::AddLibrary(file) => match tool_libs::add_edit(&now.project, dir(now), file) {
                 Ok(e) => Some(Edit::Model(e)),
                 Err(AddError::Listed) => Some(Edit::ReloadToolLibraries),
@@ -270,9 +291,8 @@ fn fixture_row(now: &Snapshot, setup: &str, key: &str, seen: &[Fixture]) -> Resu
 fn beside(s: &Snapshot, item: &Selection, up: bool) -> Option<String> {
     let ids: Vec<&str> = match item {
         Selection::Setup(_) => s.project.setups.iter().map(|x| x.id.as_str()).collect(),
-        Selection::Toolpath(id) => {
-            let (setup, _) = s.project.toolpath(id)?;
-            setup.toolpaths.iter().map(|t| t.id.as_str()).collect()
+        Selection::Toolpath(_) | Selection::Half { .. } => {
+            return crate::vm::tree::row_beside(s, item, up);
         }
         Selection::Artwork(a) => {
             let setup = s.project.setup(a.sheet.as_deref()?)?;
@@ -281,7 +301,7 @@ fn beside(s: &Snapshot, item: &Selection, up: bool) -> Option<String> {
         _ => return None,
     };
     let id = match item {
-        Selection::Setup(id) | Selection::Toolpath(id) => id,
+        Selection::Setup(id) => id,
         Selection::Artwork(a) => a.whole_one()?,
         _ => return None,
     };
@@ -396,8 +416,8 @@ pub fn angle(s: &Snapshot, setup: &str, deg: f64) -> Option<Edit> {
 /// Something done to the tools of a toolpath; `None` when there is nothing to
 /// do.
 pub fn tools(s: &Snapshot, toolpath: &str, act: ToolAct) -> Option<Edit> {
-    let seen = s.project.toolpath(toolpath)?.1.tool_list();
-    let seen = seen.unwrap_or_default().to_vec();
+    let owner = tool_list::owner(&s.project, toolpath)?;
+    let seen = owner.tool_list().unwrap_or_default().to_vec();
     tool_list::act_edit(s, toolpath, &act, &seen)
         .ok()
         .flatten()?;

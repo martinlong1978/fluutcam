@@ -2,7 +2,7 @@
 
 //! The browser (S 08 §8.2): Setups and toolpaths with status icons.
 
-use super::{UiState, artwork, ribbon, status_colour, tool_libs};
+use super::{UiState, artwork, icons, ribbon, status_colour, tool_libs};
 use crate::brand::{self, Palette, c};
 use crate::change;
 use crate::dialogs::Dialogs;
@@ -12,9 +12,11 @@ use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::ribbon::{Command, Target};
 use crate::vm::tool_libs::ToolLibRow;
-use crate::vm::tree::{BodyRow, PartRow, RowStatus, ToolpathRow, TreeVm, name_of, rename_edit};
+use crate::vm::tree::{
+    self, BodyRow, PartRow, RowStatus, ToolpathRow, TreeVm, half_text, name_of, rename_edit,
+};
 use eframe::egui::{self, Pos2, Sense, Shape, Stroke, Vec2};
-use fluut_model::project::plan_id;
+use fluut_model::project::Half;
 
 fn colour(st: RowStatus) -> egui::Color32 {
     status_colour(match st {
@@ -346,10 +348,15 @@ fn toolpaths(
     for t in rows {
         ui.horizontal(|ui| {
             status_icon(ui, t.status, &t.status_text);
-            let item = Selection::Toolpath(t.id.clone());
+            if let Some(half) = t.half {
+                half_icon(ui, half, t.enabled, state.dark);
+            }
             let all = t.selected && state.part().is_none();
-            let row = (&item, t.label.as_str(), all);
+            let row = (&t.item, t.label.as_str(), all);
             if let Some(r) = name_row(ui, jobs, state, dialogs, snap, row) {
+                if t.mate {
+                    mate_mark(ui, &r);
+                }
                 r.on_hover_text(&t.detail);
             }
         });
@@ -357,6 +364,23 @@ fn toolpaths(
             part_row(ui, jobs, state, dialogs, part);
         }
     }
+}
+
+/// The mark of a half of an inlay: which one it is.
+fn half_icon(ui: &mut egui::Ui, half: Half, enabled: bool, dark: bool) {
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+    let text = half_text(half);
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, &text));
+    let icon = tree::half_icon(half);
+    icons::paint(ui, rect, icon, 16.0, enabled, Palette::get(dark));
+    r.on_hover_text(&text);
+}
+
+/// The other half of the selected inlay has a frame.
+fn mate_mark(ui: &egui::Ui, r: &egui::Response) {
+    let line = Stroke::new(1.0, c(brand::CUTTER_ORANGE));
+    ui.painter()
+        .rect_stroke(r.rect, 3.0, line, egui::StrokeKind::Inside);
 }
 
 /// One tool of a toolpath with several: its state, its name and its time. A
@@ -394,7 +418,7 @@ fn part_row(
         if r.clicked() || r.secondary_clicked() {
             state.select_toolpath(&part.id);
         }
-        let whole = Selection::Toolpath(plan_id(&part.id).to_owned());
+        let whole = Selection::of_toolpath(&part.id);
         r.context_menu(|ui| object_menu(ui, jobs, state, dialogs, &whole));
         ui.label(time);
     });
@@ -425,8 +449,8 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
             // A jump to one of its toolpaths or to its artwork opens a closed
             // group.
             let to = match &state.reveal {
-                Some((Reveal::Row(Selection::Toolpath(t)), _)) => {
-                    s.toolpaths.iter().any(|x| x.id == *t)
+                Some((Reveal::Row(i @ (Selection::Toolpath(_) | Selection::Half { .. })), _)) => {
+                    s.toolpaths.iter().any(|x| x.item == *i)
                 }
                 Some((Reveal::Row(Selection::Artwork(a)), _)) => a.sheet.as_deref() == Some(&*s.id),
                 _ => false,
@@ -498,6 +522,11 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
                     let none = egui::RichText::new(tr("browser-artwork-loose"));
                     ui.label(none.color(c(p.weak_text)));
                     artwork::rows(ui, (jobs, state, dialogs), &snap, None, &vm.loose, p);
+                }
+                if !vm.loose_halves.is_empty() {
+                    let none = egui::RichText::new(tr("browser-halves-loose"));
+                    ui.label(none.color(c(p.weak_text)));
+                    toolpaths(ui, jobs, state, dialogs, &snap, &vm.loose_halves);
                 }
                 super::linked::model_panel(ui, jobs, state, p);
             });

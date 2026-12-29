@@ -19,8 +19,9 @@ use crate::text::{tr, tr_args};
 use crate::vm::Selection;
 use crate::vm::artwork::drag::{Dragging, Frame, Grip, Landed, Pull, grips, landed_on};
 use crate::vm::artwork::edit::{Act, act};
-use crate::vm::artwork::select::{Click, Swept, What, added, clicked, swept};
+use crate::vm::artwork::select::{Click, Swept, What, added, clicked, plug_of, swept};
 use crate::vm::artwork::snap::{Catcher, Found, Kind};
+use crate::vm::inlay::move_plug;
 use crate::vm::inspector::{display, num_text};
 use crate::vm::ribbon::Stage;
 use eframe::egui::{
@@ -29,7 +30,7 @@ use eframe::egui::{
 };
 use fluut_core::artwork::split;
 use fluut_model::FieldKind;
-use fluut_model::project::DisplayUnit;
+use fluut_model::project::{DisplayUnit, Half, half_of};
 
 /// How near the pointer must be to a line, and to a handle, points.
 pub(super) const LINE_REACH: f64 = 6.0;
@@ -154,6 +155,13 @@ impl Arrange {
             let frame = match now {
                 Selection::Artwork(a) if a.sheet.as_deref() == Some(on.setup) && !a.is_inside() => {
                     Frame::of(on.snap, on.setup, &a.artworks(), &self.landed)
+                }
+                // The place of a pocket is that of its artwork.
+                Selection::Half {
+                    half: Half::Plug, ..
+                } => {
+                    let id = now.row_id().unwrap_or_default();
+                    Frame::of(on.snap, on.setup, &[&id], &self.landed)
                 }
                 _ => None,
             };
@@ -337,10 +345,11 @@ fn begin(a: &mut Arrange, state: &mut UiState, on: &Shown<'_>, maps: &[Map2], q:
     let frame = match artwork {
         // What is under the pointer comes along, or is taken instead.
         Some(id) => {
-            let has =
-                matches!(&state.selection, Selection::Artwork(x) if x.has(Some(on.setup), id));
+            let plug = plug_of(id);
+            let has = plug.as_ref() == Some(&state.selection)
+                || matches!(&state.selection, Selection::Artwork(x) if x.has(Some(on.setup), id));
             if !has {
-                state.selection = if add {
+                state.selection = if add && plug.is_none() {
                     added(&state.selection, Some(on.setup), id)
                 } else {
                     clicked(&state.selection, on.setup, line.and_then(of), Click::One)
@@ -450,7 +459,11 @@ fn land(a: &mut Arrange, d: &Dragging, jobs: &mut Jobs, state: &mut UiState, on:
     }
     let drag = d.drag.from_origin(on.corner());
     let ids: Vec<&str> = d.frame.ids.iter().map(String::as_str).collect();
-    match act(on.snap, on.setup, &ids, Act::Drag(drag)) {
+    let edit = match ids.first().and_then(|id| half_of(id)) {
+        Some((inlay, _)) => move_plug(on.snap, inlay, drag),
+        None => act(on.snap, on.setup, &ids, Act::Drag(drag)),
+    };
+    match edit {
         Ok(Some(e)) => {
             let before = jobs.last_edit();
             jobs.edit(e);

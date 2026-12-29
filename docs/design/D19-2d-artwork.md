@@ -530,7 +530,7 @@ Example: pointed 60° tool, Dp 5, g 0.5, s 1. H is 5.5. Strips narrower than 5.8
 
 #### As built (#147), the engine
 
-Everything but the window (5.2, Show fit in 7.1).
+The window is in 5.2.
 
 - **Where.** `fluut-model` `project/inlay.rs` (the object, its halves, the order of rows) and `edit/inlay.rs`. `fluut-core` `inlay.rs` (the parts, the numbers, the errors), called by `plan.rs`; `session/inlays.rs` (halves that cut into each other, halves on no Sheet); `session/inlay_fit.rs` (Show fit); `session/program.rs` (the stop between the sheets). `fluut-cam` `strategy/inlay.rs` (the shapes) and `strategy/engrave.rs` (the passes).
 - **Parts.** Each half is a `pocket_2d` for each clearing tool, then an `engrave` with the V tool; the plug has a second `engrave` for the ridge pass when the tip is flat. Their ids are `i1~pocket~1`, `i1~plug~2`. They are in the divided project only, at the place of their half, and everything that works with toolpaths works with them.
@@ -546,7 +546,6 @@ Everything but the window (5.2, Show fit in 7.1).
 - **Clearing tools** must be flat or bull nosed.
 - **A V tool with a corner radius** is refused with `param.engrave.tip_shape`.
 - **Show fit.** `Session::inlay_fit` reads the simulated stock of both halves and gives the gap at each place of a grid (`InlayFit::gaps`), what touches and what overlaps there (`contact`), and the numbers. It compares up to 1.5 cells short of the border, because the upright wall of an end mill is not known between two rays. `error` is how far the simulation can be wrong; `fits()` is false only beyond that. `fluut sim` prints it and exits with 1 on an overlap. Scripts have no simulation, so they have no fit.
-- **In the window** until it has a row: a toolpath of an inlay is drawn, on the timeline and in the messages (`Snapshot::runs`); a click selects its Sheet.
 
 **Measured** on the posted G-code of both halves (`fluut-core/tests/inlay.rs`), by a measure that shares no code with the calculation: it places the drawing itself, reads the program, and looks how deep the tools go at a point of the pocket and at the same point of the plug turned over. Random shapes and letters, six V tools (half angles of 10° to 45°, pointed and flat), with and without end mills, the plug on another Sheet or on the same one, both turned, moved and scaled. A run with 150 inlays and 455,000 points (`INLAY_CASES=150`), with a tolerance of 0.01 mm:
 
@@ -648,6 +647,18 @@ Inspector of an inlay:
 └────────────────────────────────┘
 ```
 
+#### As built (#147), the window
+
+- **Where.** `fluut-app` `vm/inlay.rs` (what a new inlay needs, the edits of the plug's place), `vm/inspector/inlay.rs`, `vm/fit.rs`, `ui/inlay.rs` and `ui/fit.rs`. `fluut-core` `ops.rs` has the edits that make and copy an inlay.
+- **Selection.** `Selection::Half` is an inlay and one of its halves. The row, the outline and the toolpaths of a half select it. The other half is marked, not selected.
+- **V inlay** makes one inlay for each selected artwork, in one undo step. When nothing is missing and the project has exactly one other Sheet, it asks nothing. Otherwise a small window says what is missing, follows the selection, and offers the Sheets and a new one like the Sheet of the pocket. The depth stays empty, with the error of the engine on its row: there is no good guess (`pocket_depth` has no default).
+- **One set of values.** The inspector has the same rows from both halves. The Sheet and the switch of a half, and the place of the plug, are in groups named after the half. There is no value "Fit" (question 3 in 10).
+- **Tools** are the list of a pocket with several tools: the V tool, then the end mills for the floors, with the same commands.
+- **The plug in the 2D view** is the artwork `i1~plug` of the divided project (`Session::drawn_on`), so it is there before a calculation. It moves and turns by the same drag as artwork. It has no handles for a size, because the size is that of the pocket.
+- **Delete** asks: both halves (`InlayEdit::Remove`), or only take this one off its Sheet. A half on no Sheet is listed under Model.
+- **Show fit** is a window beside the 2D and 3D views. A job puts the halves together (`Jobs::fit`), with progress and **Cancel**. The window starts it when both halves have a current simulation, and nothing is worked out while the window is closed. The result is kept until the inlay or a simulation changes. So a changed value takes the picture away at once and the window says that it is out of date. **Speed:** 200 letters on a sheet of 725 × 470 mm, 3.7 million places, take 0.9 s in a release build on a desktop computer (`many_letters_are_put_together` in `fluut-core/tests/inlay.rs`). The section (`InlayFit::section`) is at a line along X or Y that the user moves.
+- **Not built:** the live cross-section in the inspector, and the button to the places that are too narrow. The numbers "Plug depth" and "Full depth from" are there, and the messages name the narrow places.
+
 ### 5.3 Commands
 
 A new ribbon tab **Draw** stands between Setup and Toolpaths (question 5). All commands are values of `Command` in `vm/ribbon.rs`, with `targets()` for a new `Target::Artwork`. So label, reason when grey, undo step and shortcut are shared, and the command palette has all of them under the same name. R = ribbon place, M = context menu, I = inspector.
@@ -689,6 +700,7 @@ A new ribbon tab **Draw** stands between Setup and Toolpaths (question 5). All c
 | Snap | Draw / View | background | – | S |
 | Grid | Draw / View | background | – | G |
 | V inlay | Toolpaths / 2D | artwork, Sheet | artwork | – |
+| Other half | Toolpaths / Selected | inlay | inlay | – |
 | Straight inlay | Toolpaths / 2D | artwork, Sheet | artwork | – |
 | Show fit | Simulate / Simulation | inlay | inlay | – |
 | Material look | Simulate / Show | background | Sheet | – |
