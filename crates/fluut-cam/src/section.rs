@@ -365,12 +365,18 @@ fn cuts(
             }
             let Some((i, t, d)) = best else { continue };
             let fit = fit(&curves[i].curve, tol);
-            // As near as the arithmetic is: there is no need to look.
+            // A face next to upright or level gets the section of one that is
+            // (`tol.angle`), which leaves the plane by that angle over its
+            // size: only the way across counts, and what the height makes of
+            // it.
+            let q = curves[i].curve.eval(t);
+            let d = if d > NEAR { across(x.p, q) } else { d };
+            // Nearly on it: there is no need to look at the face.
             if d > NEAR {
-                let Some((stands_off, reach)) = reach(f, x.p, tol) else {
+                let Some((stands_off, reach)) = reach(f, x.p, (q.z() - x.p.z()).abs(), tol) else {
                     continue;
                 };
-                if d > 2.0 * (reach + fit) + NEAR || d > OFF_CURVE_MOST + fit {
+                if d > 2.0 * (reach + fit) + GAP_LEAST || d > OFF_CURVE_MOST + fit {
                     continue;
                 }
                 *off = off.max(stands_off);
@@ -381,18 +387,25 @@ fn cuts(
     out
 }
 
-/// A crossing this near to a section curve is on it, mm.
+/// A crossing this near to a section curve is on it, mm. One on the curve can
+/// be found farther off: the nearest point of an ellipse that is almost round
+/// is found to about a millionth of a turn.
 const NEAR: f64 = 1e-5;
 
 /// How far `p`, a point of an edge of face `f`, is off the face, and how far
-/// off a level section of the face it is for that: more, the more level the
-/// face is there. `None` when it is too far off to be on the edge of `f`.
-fn reach(f: &SFace, p: Point3, tol: &Tol) -> Option<(f64, f64)> {
+/// off a section of the face, itself `by` too high or too low, it is for that:
+/// more, the more level the face is there. `None` when it is too far off to be
+/// on the edge of `f`.
+fn reach(f: &SFace, p: Point3, by: f64, tol: &Tol) -> Option<(f64, f64)> {
     let c = f.surface.closest(p, f.uv, tol);
     // Where the surface has no normal (the tip of a cone) any slope can be.
     let level = f.surface.normal(c.u, c.v).map_or(1.0, |n| n.get().z());
     let slope = (1.0 - level * level).max(0.0).sqrt();
-    (c.dist <= OFF_FACE_MOST).then_some((c.dist, c.dist / slope.max(1e-9)))
+    (c.dist <= OFF_FACE_MOST).then_some((c.dist, (c.dist + by) / slope.max(1e-9)))
+}
+
+fn across(a: Point3, b: Point3) -> f64 {
+    Point2::new(a.x(), a.y()).distance(Point2::new(b.x(), b.y()))
 }
 
 /// Sub-ranges of a section curve that lie on face `f`, split at `cuts`

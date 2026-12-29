@@ -659,20 +659,33 @@ fn moved(g: &SetupGeometry, by: Vec3) -> SetupGeometry {
 #[test]
 fn round_edges_on_the_outline_of_a_wall_do_not_fold_it() {
     let cases = std::env::var("NEARLY_CASES").map_or(100, |n| n.parse().unwrap());
-    let found: Vec<(usize, usize, Vec<String>)> = (0..cases).into_par_iter().map(nearly).collect();
-    let bad: Vec<&String> = found.iter().flat_map(|f| &f.2).collect();
+    let found: Vec<Looked> = (0..cases).into_par_iter().map(nearly).collect();
+    let bad: Vec<&String> = found.iter().flat_map(|f| &f.bad).collect();
     assert!(bad.is_empty(), "{bad:#?}");
-    let levels: usize = found.iter().map(|f| f.0).sum();
-    let points: usize = found.iter().map(|f| f.1).sum();
+    let levels: usize = found.iter().map(|f| f.levels).sum();
+    let points: usize = found.iter().map(|f| f.points).sum();
+    // A plane within some 1e-5 mm of an edge that is all but level can be
+    // taken for one on the other side of it: that level is left out.
+    let open: Vec<&String> = found.iter().flat_map(|f| &f.open).collect();
+    assert!(1000 * open.len() <= levels, "{levels} levels, {open:#?}");
     assert!(
         levels > 4 * cases as usize && points > 100 * cases as usize,
         "{levels} {points}"
     );
 }
 
-/// The levels and the points looked at on part number `case`, and what is
-/// wrong there.
-fn nearly(case: u32) -> (usize, usize, Vec<String>) {
+/// What was looked at on a part.
+struct Looked {
+    levels: usize,
+    points: usize,
+    /// The levels whose section does not close.
+    open: Vec<String>,
+    /// What is wrong.
+    bad: Vec<String>,
+}
+
+/// Looks at five levels of part number `case`.
+fn nearly(case: u32) -> Looked {
     // Each source of error of an outline, as at a tolerance of 0.01 mm for
     // every fourth part and at 0.04 mm, which is quicker, for the others.
     let e = if case.is_multiple_of(4) { 5e-4 } else { 2e-3 };
@@ -683,10 +696,16 @@ fn nearly(case: u32) -> (usize, usize, Vec<String>) {
     let sec = Sectioner::new(&g, 0.01).unwrap();
     let mut above = Above::new(&g, lo, e).unwrap();
     let mut sections = Region2::empty();
-    let (mut levels, mut points, mut bad) = (0, 0, Vec::new());
+    let (mut levels, mut points, mut open, mut bad) = (0, 0, Vec::new(), Vec::new());
     for k in 1..6 {
         let z = hi - (hi - lo) * (f64::from(k) - 0.6 * rng.uniform()) / 5.0;
-        let Ok(s) = sec.section(z) else { continue };
+        let s = match sec.section(z) {
+            Ok(s) => s,
+            Err(e) => {
+                open.push(format!("case {case}, level {k}: {e}"));
+                continue;
+            }
+        };
         sections = if sections.is_empty() {
             s.region
         } else {
@@ -744,5 +763,10 @@ fn nearly(case: u32) -> (usize, usize, Vec<String>) {
             }
         }
     }
-    (levels, points, bad)
+    Looked {
+        levels,
+        points,
+        open,
+        bad,
+    }
 }
