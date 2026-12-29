@@ -96,8 +96,23 @@ pub struct LinkView {
     pub part_number: Option<String>,
 }
 
-/// An inlay and the simulations of the Sheets of its pocket and its plug.
-type FitOf = (Inlay, [Arc<SimResult>; 2]);
+/// What a fit is worked out from: an inlay and the simulations of the Sheets
+/// of its pocket and its plug.
+#[derive(Debug)]
+struct FitOf(Inlay, [Arc<SimResult>; 2]);
+
+impl FitOf {
+    fn same(&self, o: &FitOf) -> bool {
+        self.0 == o.0 && (self.1.iter().zip(&o.1)).all(|(a, b)| Arc::ptr_eq(a, b))
+    }
+}
+
+/// `None` when a half has no current simulation; `sim` gives that of a Setup.
+fn fit_of(i: &Inlay, sim: impl Fn(&str) -> Option<Arc<SimResult>>) -> Option<FitOf> {
+    let of = |h: Half| sim(i.half(h).setup.as_ref()?);
+    Some(FitOf(i.clone(), [of(Half::Pocket)?, of(Half::Plug)?]))
+}
+
 pub type FitResult = Result<Arc<InlayFit>, Vec<Diagnostic>>;
 
 /// The document and its results as of one moment. Immutable; the worker
@@ -179,8 +194,9 @@ pub struct Snapshot {
     pub times_worked: usize,
     /// Current simulations, by Setup id.
     pub sims: BTreeMap<String, Arc<SimView>>,
-    /// The two halves of each inlay put together, by its id, once both have a
-    /// current simulation (D19 §7.1); or what is wrong.
+    /// The two halves of an inlay put together, by its id, or what is wrong
+    /// (D19 §7.1): those that [`crate::jobs::Jobs::fit`] was asked for, until
+    /// the inlay or a simulation changes.
     pub fits: BTreeMap<String, FitResult>,
     /// The project differs from its file (the title shows `*`).
     pub dirty: bool,
@@ -764,6 +780,10 @@ impl Worker {
                 let outcome = self.simulate(&cx, &setup);
                 self.finish(&cx, outcome);
             }
+            Request::Fit(cx, inlay) => {
+                let outcome = self.fit(&cx, &inlay);
+                self.finish(&cx, outcome);
+            }
             Request::Scrub { setup, t } => self.scrub(&setup, t, 1),
             Request::Edit(n, e) => {
                 self.edits = n;
@@ -828,6 +848,29 @@ impl Worker {
             return Outcome::Cancelled;
         }
         outcome
+    }
+
+    /// Puts the halves of `inlay` together, with progress and cancel. What is
+    /// wrong with them is a result too: the window shows it.
+    fn fit(&mut self, cx: &JobCx, inlay: &str) -> Outcome {
+        let Some(st) = self.state.as_mut() else {
+            return Outcome::Failed(vec![no_project()]);
+        };
+        cx.progress.set_total(1);
+        let settings = st.sim_settings;
+        let fit = st.session.inlay_fit(inlay, &settings, &JobMonitor(cx));
+        if cx.cancel.is_cancelled() {
+            return Outcome::Cancelled;
+        }
+        let sim = |id: &str| st.session.simulation(id, &settings);
+        let i = st.session.project.inlay(inlay);
+        let Some(of) = i.and_then(|i| fit_of(i, sim)) else {
+            return Outcome::Failed(fit.err().unwrap_or_default());
+        };
+        let name = of.0.title().to_owned();
+        st.fits.insert(inlay.to_owned(), (of, fit.map(Arc::new)));
+        self.snapshot();
+        Outcome::Fitted { name }
     }
 
     /// Builds the player of `setup`'s current simulation at its end, with
@@ -2111,31 +2154,15 @@ impl State {
             };
             sims.insert(s.id.clone(), view);
         }
-        let mut fits = BTreeMap::new();
-        for i in &project.inlays {
-            let sim = |h: Half| {
-                let on = i.half(h).setup.as_ref()?;
-                sims.get(on).map(|v: &Arc<SimView>| v.result.clone())
-            };
-            let (Some(a), Some(b)) = (sim(Half::Pocket), sim(Half::Plug)) else {
-                self.fits.remove(&i.id);
-                continue;
-            };
-            let same = |((of, [x, y]), _): &&(FitOf, FitResult)| {
-                of == i && Arc::ptr_eq(x, &a) && Arc::ptr_eq(y, &b)
-            };
-            let fit = match self.fits.get(&i.id).filter(same) {
-                Some((_, fit)) => fit.clone(),
-                None => {
-                    let fit = self.session.inlay_fit(&i.id, &self.sim_settings);
-                    let fit = fit.map(Arc::new);
-                    let from = (i.clone(), [a, b]);
-                    self.fits.insert(i.id.clone(), (from, fit.clone()));
-                    fit
-                }
-            };
-            fits.insert(i.id.clone(), fit);
-        }
+        let sim_of = |id: &str| sims.get(id).map(|v: &Arc<SimView>| v.result.clone());
+        let current = |id: &str, of: &FitOf| {
+            let now = project.inlay(id).and_then(|i| fit_of(i, sim_of));
+            now.is_some_and(|now| now.same(of))
+        };
+        self.fits.retain(|id, (of, _)| current(id, of));
+        let fits = (self.fits.iter())
+            .map(|(id, (_, fit))| (id.clone(), fit.clone()))
+            .collect();
         let setup_notes = (resolved.iter().flatten())
             .map(|r| (r.id.clone(), self.session.setup_notes(r)))
             .collect();

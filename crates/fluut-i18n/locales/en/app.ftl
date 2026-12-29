@@ -874,6 +874,8 @@ job-edit-refused = Not changed: { $reason }
 job-open-failed = Cannot open the project
 job-post-failed = Cannot post the project
 job-simulating = Simulating { $setup }
+job-fitting = Putting the halves of the inlay together
+job-fitted = Put the halves of { $name } together
 job-simulated = Simulated: { $count } findings
 
 # Messages tab
@@ -1464,6 +1466,10 @@ inlay-fit-wrong = There is no fit to show until this is put right:
 inlay-fit-no-sheet = { $half }: it is on no Sheet.
 inlay-fit-missing = Both halves have to be simulated first.
 inlay-fit-stale = Out of date: something has changed since both halves were simulated.
+inlay-fit-working = Putting the halves together…
+inlay-fit-ready = Both halves are simulated.
+inlay-fit-compare = Put the halves together
+inlay-fit-cancel = Cancel
 inlay-fit-simulate = Simulate both halves
 inlay-fit-fits = The halves fit.
 inlay-fit-overlaps = The halves do not fit: they overlap by { $overlap } across a wall.

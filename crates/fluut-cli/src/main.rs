@@ -571,7 +571,7 @@ fn sim(a: &Args) -> ExitCode {
         if failed || Half::ALL.iter().any(|h| !on_sheet(&i, *h)) {
             continue;
         }
-        match s.inlay_fit(&i.id, &settings) {
+        match s.inlay_fit(&i.id, &settings, &fluut_core::fluut_sim::Quiet) {
             Ok(f) => {
                 outln!("{} \"{}\": {}", i.id, i.title(), f.text());
                 failed |= !f.fits();

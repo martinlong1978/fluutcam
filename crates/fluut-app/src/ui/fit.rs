@@ -5,7 +5,7 @@
 
 use super::UiState;
 use crate::brand::{self, Palette, Rgb, c};
-use crate::jobs::Jobs;
+use crate::jobs::{JobKind, Jobs, Outcome};
 use crate::text::{tr, tr_args};
 use crate::vm::fit::{FitState, FitVm};
 use eframe::egui::{
@@ -23,6 +23,33 @@ const MAP_PIXELS: f64 = 210.0;
 /// How much wood shows above and below the joint, as a part of its depth.
 const WOOD: f64 = 0.25;
 
+/// What a fit is drawn with, worked out once: it can have millions of places.
+#[derive(Clone)]
+struct Drawn {
+    of: Arc<InlayFit>,
+    /// The joint from above.
+    map: TextureHandle,
+    /// The face of the plug's sheet that is highest and the deepest floor,
+    /// mm below the surface.
+    span: [f64; 2],
+}
+
+impl Drawn {
+    fn new(ctx: &egui::Context, f: &Arc<InlayFit>) -> Drawn {
+        let mut span = [0.0_f64, 0.1];
+        for (floor, gap) in f.floors.iter().zip(&f.gaps).filter(|x| !x.1.is_nan()) {
+            span[0] = span[0].min(f64::from(floor - gap));
+            span[1] = span[1].max(f64::from(*floor));
+        }
+        let image = picture(f, span[1] as f32);
+        Drawn {
+            of: f.clone(),
+            map: ctx.load_texture("inlay_fit_map", image, TextureOptions::LINEAR),
+            span,
+        }
+    }
+}
+
 /// The window, while it is open.
 #[derive(Clone)]
 pub struct FitWindow {
@@ -34,9 +61,12 @@ pub struct FitWindow {
     pub across: Option<f64>,
     /// The Sheets that are still to be simulated.
     waiting: Vec<String>,
+    /// The user stopped the job that puts the halves together: only the button
+    /// starts another.
+    stopped: bool,
     /// It has shown a fit: without a current one that is out of date.
     seen: bool,
-    map: Option<(Arc<InlayFit>, TextureHandle)>,
+    drawn: Option<Drawn>,
 }
 
 impl std::fmt::Debug for FitWindow {
@@ -57,8 +87,9 @@ impl FitWindow {
             along: 0,
             across: None,
             waiting: Vec::new(),
+            stopped: false,
             seen: false,
-            map: None,
+            drawn: None,
         }
     }
 }
@@ -100,7 +131,9 @@ pub(super) fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                         ui.label(RichText::new(format!("• {t}")).color(c(brand::RED)));
                     }
                 }
+                FitState::Waiting => waiting(ui, &mut w, jobs),
                 FitState::Missing { text, sheets } => {
+                    w.stopped = false;
                     ui.label(RichText::new(text).color(c(brand::AMBER)));
                     let busy = jobs.is_busy() || !w.waiting.is_empty();
                     let button = egui::Button::new(tr("inlay-fit-simulate"));
@@ -116,8 +149,37 @@ pub(super) fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     }
 }
 
+/// The halves are being put together, with **Cancel**.
+fn waiting(ui: &mut egui::Ui, w: &mut FitWindow, jobs: &mut Jobs) {
+    let mine = |kind: JobKind| kind == JobKind::Fit;
+    if let Some(r) = jobs.running.as_ref().filter(|r| mine(r.kind)) {
+        ui.label(tr("inlay-fit-working"));
+        ui.add(egui::ProgressBar::new(r.cx.progress.fraction()));
+        if ui.button(tr("inlay-fit-cancel")).clicked() {
+            w.stopped = true;
+            jobs.cancel();
+        }
+        return;
+    }
+    // Cancel in the status bar stops it too, and an error is not tried again.
+    w.stopped |= matches!(&jobs.last, Some((k, o))
+        if mine(*k) && matches!(o, Outcome::Cancelled | Outcome::Failed(_)));
+    ui.label(tr("inlay-fit-ready"));
+    let button = egui::Button::new(tr("inlay-fit-compare"));
+    let clicked = ui.add_enabled(!jobs.is_busy(), button).clicked();
+    if (clicked || !w.stopped) && !jobs.is_busy() {
+        w.stopped = false;
+        jobs.fit(&w.inlay);
+        ui.ctx().request_repaint();
+    }
+}
+
 /// The fit that there is.
 fn ready(ui: &mut egui::Ui, w: &mut FitWindow, vm: &FitVm, f: &Arc<InlayFit>, p: &Palette) {
+    let d = match w.drawn.take() {
+        Some(d) if Arc::ptr_eq(&d.of, f) => d,
+        _ => Drawn::new(ui.ctx(), f),
+    };
     let colour = if f.fits() { brand::GREEN } else { brand::RED };
     ui.label(RichText::new(&vm.verdict).strong().color(c(colour)));
     let start = |along: usize| {
@@ -129,11 +191,11 @@ fn ready(ui: &mut egui::Ui, w: &mut FitWindow, vm: &FitVm, f: &Arc<InlayFit>, p:
     let [a, b] = f.range(1 - w.along);
     let mut across = w.across.unwrap_or_else(|| start(w.along)).clamp(a, b);
     let lines = f.section(w.along, across);
-    let under = section(ui, f, &lines, w.along, p);
+    let under = section(ui, f, &lines, w.along, d.span, p);
     ui.label(under.map_or_else(|| tr("inlay-fit-point"), |q| vm.at(f, w.along, &q)));
     ui.add_space(6.0);
     ui.horizontal_top(|ui| {
-        if let Some(to) = map(ui, w, f, across, p) {
+        if let Some(to) = map(ui, &d.map, w.along, f, across, p) {
             across = to[1 - w.along].clamp(a, b);
         }
         ui.add_space(12.0);
@@ -165,6 +227,7 @@ fn ready(ui: &mut egui::Ui, w: &mut FitWindow, vm: &FitVm, f: &Arc<InlayFit>, p:
         });
     });
     w.across = Some(across);
+    w.drawn = Some(d);
 }
 
 /// The smallest and the largest gaps.
@@ -197,6 +260,7 @@ fn section(
     f: &InlayFit,
     lines: &[Vec<SectionPoint>],
     along: usize,
+    span: [f64; 2],
     p: &Palette,
 ) -> Option<SectionPoint> {
     let (rect, r) = ui.allocate_exact_size(SECTION, Sense::hover());
@@ -205,12 +269,8 @@ fn section(
     let paint = ui.painter_at(rect);
     paint.rect_filled(rect, 4.0, c(p.base));
     let [x0, x1] = f.range(along);
-    let (mut top, mut low) = (0.0_f64, 0.0_f64);
-    for (floor, gap) in f.floors.iter().zip(&f.gaps).filter(|x| !x.1.is_nan()) {
-        top = top.min(f64::from(floor - gap));
-        low = low.max(f64::from(*floor));
-    }
-    let wood = WOOD * (low - top).max(0.1);
+    let [top, low] = span;
+    let wood = WOOD * (low - top);
     let (top, low) = (top - wood, low + wood);
     // Room for the words.
     let area = rect.shrink2(Vec2::new(8.0, 18.0));
@@ -321,8 +381,9 @@ fn section(
 /// gives the place, mm.
 fn map(
     ui: &mut egui::Ui,
-    w: &mut FitWindow,
-    f: &Arc<InlayFit>,
+    image: &TextureHandle,
+    along: usize,
+    f: &InlayFit,
     across: f64,
     p: &Palette,
 ) -> Option<[f64; 2]> {
@@ -333,18 +394,10 @@ fn map(
     let (rect, r) = ui.allocate_exact_size(shown, Sense::click_and_drag());
     let name = tr("inlay-fit-map");
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, &name));
-    if w.map.as_ref().is_none_or(|(of, _)| !Arc::ptr_eq(of, f)) {
-        let texture = ui
-            .ctx()
-            .load_texture("inlay_fit_map", picture(f), TextureOptions::LINEAR);
-        w.map = Some((f.clone(), texture));
-    }
     let paint = ui.painter_at(rect);
     paint.rect_filled(rect, 0.0, c(p.base));
-    if let Some((_, t)) = &w.map {
-        let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-        paint.image(t.id(), rect, uv, Color32::WHITE);
-    }
+    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    paint.image(image.id(), rect, uv, Color32::WHITE);
     let px = |q: [f64; 2]| {
         Pos2::new(
             rect.left() + ((q[0] - xs[0]) * scale) as f32,
@@ -352,7 +405,7 @@ fn map(
         )
     };
     let line = Stroke::new(2.0, c(brand::CUTTER_ORANGE));
-    if w.along == 0 {
+    if along == 0 {
         paint.hline(rect.x_range(), px([xs[0], across]).y, line);
     } else {
         paint.vline(px([across, ys[0]]).x, rect.y_range(), line);
@@ -368,12 +421,10 @@ fn map(
 }
 
 /// The pocket from above: darker where it is deeper, red where the halves
-/// overlap.
-fn picture(f: &InlayFit) -> ColorImage {
+/// overlap. The deepest floor is `deepest`.
+fn picture(f: &InlayFit, deepest: f32) -> ColorImage {
     let by = (f.size[0].max(f.size[1]) as f64 / MAP_PIXELS).max(1.0);
     let size = f.size.map(|n| ((n as f64 / by) as usize).max(1));
-    let deepest = f.floors.iter().copied().filter(|v| !v.is_nan());
-    let deepest = deepest.fold(0.1_f32, f32::max);
     let mut pixels = Vec::with_capacity(size[0] * size[1]);
     // The picture begins at the back.
     for j in (0..size[1]).rev() {

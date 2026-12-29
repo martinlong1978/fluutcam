@@ -16,6 +16,8 @@ pub enum FitState {
     Ready(Arc<InlayFit>),
     /// What is wrong with the inlay: it cannot be cut.
     Wrong(Vec<String>),
+    /// Both halves are simulated, and not put together yet.
+    Waiting,
     /// No current simulation of both halves; those of `sheets` give it.
     Missing {
         text: String,
@@ -84,6 +86,9 @@ impl FitVm {
             }
             Some(Err(why)) => {
                 out.state = FitState::Wrong(why.iter().map(diagnostic).collect());
+            }
+            None if sheets.iter().all(|x| s.sims.contains_key(x)) => {
+                out.state = FitState::Waiting;
             }
             None => {
                 let id = if seen {

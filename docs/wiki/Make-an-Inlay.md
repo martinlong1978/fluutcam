@@ -29,7 +29,7 @@ Each half is a row on its own Sheet: **Star: Pocket** and **Star: Plug**, with t
 
 ![Show fit: the joint cut through, with the pocket, the plug, the glue gap and the numbers](images/inlay-fit.png)
 
-**Show fit** is under **Simulate** in the ribbon and in the menu of each half. **Simulate both halves** does what is still to do. Then the window shows the plug in the pocket, as they will be glued:
+**Show fit** is under **Simulate** in the ribbon and in the menu of each half. **Simulate both halves** does what is still to do. For a large drawing it takes a moment to put the halves together: the window shows how far it is, and **Cancel** stops it. Then the window shows the plug in the pocket, as they will be glued:
 
 - **The joint cut through**: the pocket below, the plug above it, and the glue gap between them. The dashed line is the surface of the sheet with the pocket. What overlaps is red. Depths are drawn larger than widths; the picture says by how much. Point at a place to read the gap there.
 - **The joint from above** shows where the cut is. Click or drag there, or use the slider. **Cut along X** and **Cut along Y** turn the cut.

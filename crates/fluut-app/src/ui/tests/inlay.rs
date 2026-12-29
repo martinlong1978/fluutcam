@@ -958,6 +958,7 @@ fn halves_that_do_not_fit_are_shown_in_red_with_the_overlap() {
     }
     select(&mut h, pocket());
     from_more(&mut h, "Show fit");
+    settle(&mut h);
     h.run_steps(3);
     h.get_by_label("The halves fit.");
     assert_eq!(red(&h), 0.0);
@@ -993,4 +994,59 @@ fn halves_that_do_not_fit_are_shown_in_red_with_the_overlap() {
         }
     }
     assert!(said.contains("overlap") && said.contains("gap"), "{said:?}");
+}
+
+/// The halves are put together by a job, only when the window is open. It
+/// shows its progress, the rest of the window works, and it can be stopped.
+#[test]
+fn putting_the_halves_together_is_a_job_that_can_be_cancelled() {
+    let (p, _d) = copy("inlay_fit_job", |s| s);
+    let mut h = opened(p);
+    for sheet in ["s1", "s2"] {
+        app(&mut h).jobs.simulate(sheet);
+        settle(&mut h);
+    }
+    assert!(snapshot(&mut h).fits.is_empty(), "nobody asked");
+    select(&mut h, pocket());
+    let hold = app(&mut h).jobs.hold();
+    from_more(&mut h, "Show fit");
+    h.run_steps(3);
+    h.get_by_label("Putting the halves together…");
+    h.get_by_label("Putting the halves of the inlay together");
+    // Meanwhile the user goes elsewhere.
+    select(&mut h, plug());
+    assert_eq!(app(&mut h).ui.selection, plug());
+    // The button of the window, not that of the status bar.
+    let at = h
+        .get_by_label("Putting the halves together…")
+        .rect()
+        .center();
+    let far = |n: &egui_kittest::Node| n.rect().center().distance(at);
+    h.get_all_by_role_and_label(Role::Button, "Cancel")
+        .min_by(|a, b| far(a).total_cmp(&far(b)))
+        .unwrap()
+        .click();
+    h.run_steps(2);
+    let stopped = |r: &crate::jobs::Running| r.cx.cancel.is_cancelled();
+    assert!(app(&mut h).jobs.running.as_ref().is_some_and(stopped));
+    drop(hold);
+    settle(&mut h);
+    h.run_steps(5);
+    // It does not begin again by itself.
+    assert!(!app(&mut h).jobs.is_busy());
+    assert!(snapshot(&mut h).fits.is_empty());
+    h.get_by_label("Both halves are simulated.");
+    h.get_by_label("Put the halves together").click();
+    h.run_steps(2);
+    settle(&mut h);
+    h.run_steps(2);
+    h.get_by_label("The halves fit.");
+    // An edit of something else keeps it.
+    let e = Edit::set_setup_field("s1", "name", Some("\"Box\""));
+    let kept = snapshot(&mut h).fits["i1"].clone().unwrap();
+    change(&mut h, "the name", |h| {
+        app(h).edit(crate::jobs::Edit::Model(e));
+    });
+    let now = snapshot(&mut h).fits["i1"].clone().unwrap();
+    assert!(Arc::ptr_eq(&kept, &now));
 }

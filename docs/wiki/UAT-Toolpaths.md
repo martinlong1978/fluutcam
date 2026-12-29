@@ -1625,7 +1625,8 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Move the cut with the slider and by a drag on the picture from above. Choose **Cut along Y**. Point at the glue gap.
   3. Change **Glue gap** to 0.8.
   4. Simulate again from the window.
-- **Expected:** Step 1: "The halves fit." The plug is in the pocket, its walls touch, and there is a gap of about 0.5 mm on the floor and 1 mm between the sheets, in the picture and in the numbers. Step 2: the picture follows, and the line below it says the gap at the pointer. Step 3: the window says at once that the fit is out of date, and shows no old picture. Step 4: a glue gap of about 0.8 mm.
+  5. Do step 1 with a drawing of 200 letters. While the halves are put together, turn the view and choose **Cancel**. Then choose **Put the halves together**.
+- **Expected:** Step 1: "The halves fit." The plug is in the pocket, its walls touch, and there is a gap of about 0.5 mm on the floor and 1 mm between the sheets, in the picture and in the numbers. Step 2: the picture follows, and the line below it says the gap at the pointer. Step 3: the window says at once that the fit is out of date, and shows no old picture. Step 4: a glue gap of about 0.8 mm. Step 5: the window does not stop answering. After Cancel there is no fit until you ask for it.
 - [ ] Pass
 
 ### UAT-TP-220 Delete the artwork of an inlay

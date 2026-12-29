@@ -357,6 +357,8 @@ pub enum Request {
     WriteProgram(JobCx, Box<Program>, Vec<PathBuf>, Vec<PathBuf>),
     /// Calculates what is stale in the Setup, then simulates it.
     Simulate(JobCx, String),
+    /// Puts the simulated halves of the inlay together.
+    Fit(JobCx, String),
     /// The stock of a simulated Setup at a program time, s. Only the
     /// latest of several waiting requests is served.
     Scrub {
@@ -394,6 +396,8 @@ pub enum JobKind {
     Calculate,
     Post,
     Simulate,
+    /// The halves of an inlay put together (#147).
+    Fit,
 }
 
 impl JobKind {
@@ -418,13 +422,17 @@ impl JobKind {
             | JobKind::SaveTemplate
             | JobKind::Calculate
             | JobKind::Post
-            | JobKind::Simulate => false,
+            | JobKind::Simulate
+            | JobKind::Fit => false,
         }
     }
 
     /// Work that is given up when the project is closed.
     pub fn stops_on_close(self) -> bool {
-        matches!(self, JobKind::Calculate | JobKind::Simulate | JobKind::Post)
+        matches!(
+            self,
+            JobKind::Calculate | JobKind::Simulate | JobKind::Fit | JobKind::Post
+        )
     }
 }
 
@@ -518,6 +526,10 @@ pub enum Outcome {
     /// How many findings and other diagnostics the simulation has.
     Simulated {
         findings: usize,
+    },
+    /// The halves of an inlay are together, or it is known why they cannot be.
+    Fitted {
+        name: String,
     },
     Cancelled,
     /// Not written: the project or its post changed after the program was
@@ -1143,6 +1155,16 @@ impl Jobs {
         self.start_job(JobKind::Simulate, setup.clone(), |cx| {
             Request::Simulate(cx, setup)
         });
+    }
+
+    /// Puts the simulated halves of an inlay together ([`Snapshot::fits`]).
+    /// Ignored while a job runs or with no project.
+    pub fn fit(&mut self, inlay: &str) {
+        if self.is_busy() || self.snapshot.is_none() {
+            return;
+        }
+        let inlay = inlay.to_owned();
+        self.start_job(JobKind::Fit, inlay.clone(), |cx| Request::Fit(cx, inlay));
     }
 
     /// Asks for the stock of `setup` at time `t`.

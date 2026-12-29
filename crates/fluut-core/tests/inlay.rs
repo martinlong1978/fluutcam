@@ -16,6 +16,7 @@ mod gcode;
 #[allow(unused_imports)]
 mod support;
 
+use fluut_core::fluut_sim::Quiet;
 use fluut_core::inlay::has_shape;
 use fluut_core::ops::PlugSheet;
 use fluut_core::{JobReport, JobState, PostOptions, Session, SimSettings, Targets};
@@ -1019,8 +1020,7 @@ fn a_program_has_both_halves() {
 /// Both halves simulated, on their one or two Sheets.
 fn simulate(s: &mut Session, c: &Case, settings: &SimSettings) {
     for setup in if c.one { &["s1"][..] } else { &["s1", "s2"] } {
-        s.simulate(setup, settings, &fluut_core::fluut_sim::Quiet)
-            .unwrap();
+        s.simulate(setup, settings, &Quiet).unwrap();
     }
 }
 
@@ -1044,14 +1044,14 @@ fn the_simulated_halves_together_are_as_the_programs_cut_them() {
         c.plug = Put::at(if one { 75.0 } else { 20.0 }, 15.0);
         let mut s = c.open(&format!("show-{k}"));
         let stale = |s: &Session| {
-            let e = s.inlay_fit("i1", &settings).unwrap_err();
+            let e = s.inlay_fit("i1", &settings, &Quiet).unwrap_err();
             assert_eq!(e[0].code, "inlay.fit.stale", "{e:?}");
         };
         stale(&s);
         done(&s.calculate(&Targets::All));
         stale(&s);
         simulate(&mut s, &c, &settings);
-        let f = s.inlay_fit("i1", &settings).unwrap();
+        let f = s.inlay_fit("i1", &settings, &Quiet).unwrap();
         println!(
             "{vee}: error {}, overlap {}, wall gap {}, glue {:?}, surface {:?}",
             f.error, f.overlap, f.wall_gap, f.glue_gap, f.surface_gap
@@ -1294,4 +1294,44 @@ fn the_outline_of_a_plug_is_on_its_sheet() {
     let r = resolve_setup(&s.project, "s1").unwrap();
     let pocket = s.artwork_on(&r);
     assert!(has_shape(&pocket[0]));
+}
+
+/// How long Show fit takes with 200 letters (#147). Run it with `--release`:
+/// `cargo test --release -p fluut-core --test inlay many -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement"]
+fn many_letters_are_put_together() {
+    let two = letters(1.5);
+    let [lo, hi] = bounds(two.iter().flatten().copied());
+    let by = [hi[0] - lo[0] + 8.0, hi[1] - lo[1] + 8.0];
+    let mut d = Drawing::new();
+    for k in 0..100_u32 {
+        let (i, j) = (f64::from(k % 10) * by[0], f64::from(k / 10) * by[1]);
+        d.extend(
+            two.iter()
+                .map(|c| c.iter().map(|p| [p[0] + i, p[1] + j]).collect()),
+        );
+    }
+    let mut c = Case::new(d, "v60", 3.0);
+    c.mills = vec!["f3"];
+    c.border = 6.0;
+    let (w, l) = (by[0] * 10.0 + 60.0, by[1] * 10.0 + 60.0);
+    c.sheets = [[w, l, 9.0]; 2];
+    c.pocket = Put::at(20.0, 20.0);
+    c.plug = Put::at(20.0, 20.0);
+    let settings = SimSettings::default();
+    let mut s = c.open("many");
+    let mut last = std::time::Instant::now();
+    let mut say = |what: &str| {
+        println!("{what}: {:.2} s", last.elapsed().as_secs_f64());
+        last = std::time::Instant::now();
+    };
+    done(&s.calculate(&Targets::All));
+    say("calculated");
+    simulate(&mut s, &c, &settings);
+    say("simulated");
+    let f = s.inlay_fit("i1", &settings, &Quiet).unwrap();
+    say("fit");
+    println!("sheet {w} x {l}, {:?} places, step {}", f.size, f.step);
+    assert!(f.fits());
 }
