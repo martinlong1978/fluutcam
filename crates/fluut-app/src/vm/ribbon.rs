@@ -886,6 +886,7 @@ impl Command {
                 | Command::MachineAxes
                 | Command::AddTool
                 | Command::OneTool
+                | Command::AddInlay
                 | Command::OtherHalf
                 | Command::ShowStock
                 | Command::Timeline

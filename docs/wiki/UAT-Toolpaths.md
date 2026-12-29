@@ -1577,7 +1577,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. On **Toolpaths**, with nothing selected but the Sheet, choose **V inlay**.
   2. With the window open, select the shape.
   3. Choose the new Sheet and **Make the inlay**.
-  4. Type 5 for **Depth of the pocket**. Calculate all.
+  4. Type 5 for **Pocket depth**. Calculate all.
   5. Undo until the inlay is gone. Then right-click the shape in the 2D view and look for **V inlay** in the menu.
 - **Expected:** Step 1: a window says that no artwork is selected, and **Make the inlay** is greyed out. Step 2: the window names the shape and can go on. Step 3: a second Sheet with the same size, a row for each half, and the pocket is selected. The depth is empty and marked. Step 4: both halves are calculated. Step 5: one undo step takes away the inlay and the new Sheet together. The menu has the command.
 - [ ] Pass
@@ -1601,10 +1601,10 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Steps:**
   1. Select the pocket, then the plug, and compare the inspector.
   2. Change **Glue gap** to 0.8 while the plug is selected. Look at the pocket.
-  3. Type 8.8 for **Depth of the pocket**. Undo.
+  3. Type 8.8 for **Pocket depth**. Undo.
   4. Add a tool for the floors, change its values, and take it away again.
   5. Switch the project to inches.
-- **Expected:** Step 1: the same values. Those of one half are under **The pocket only** or **The plug only**. There is no value for a fit. Step 2: both show 0.8, and both are out of date. Step 3: the message that a sheet is too thin is on the row at once. Step 5: all lengths are in inches, and nothing is out of date because of it.
+- **Expected:** Step 1: the same values. Those of one half are under **The pocket only** or **The plug only**. There is no value for a fit. Step 2: both show 0.8, and the toolpaths of the plug are out of date. Step 3: the message that a sheet is too thin is on the row at once. Step 5: all lengths are in inches, and nothing is out of date because of it.
 - [ ] Pass
 
 ### UAT-TP-218 The plug in the 2D view
@@ -1614,7 +1614,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Select the Sheet of the plug and open the 2D view.
   2. Click the outline and drag it. Turn it with its handle. Undo both.
   3. Right-click it.
-- **Expected:** Step 1: the outline is there, mirrored. Step 2: it moves and turns, and **Place on the sheet** in the inspector follows. There are no handles for the size. The shape on the other Sheet stays where it is. Step 3: the menu of the half.
+- **Expected:** Step 1: the outline is there, mirrored. Step 2: it moves and turns, and the numbers under **The plug only** in the inspector follow. There are no handles for the size. The shape on the other Sheet stays where it is. Step 3: the menu of the half.
 - [ ] Pass
 
 ### UAT-TP-219 Show fit

@@ -1244,7 +1244,11 @@ enabled = false
         crop: Some((300, 150, 680, 600)),
         run: |r| {
             r.click("SIMULATE");
-            r.click("Show fit");
+            // The button of the ribbon.
+            let buttons = r.h.query_all_by_label("Show fit");
+            let first = buttons.min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()));
+            first.expect("the command").click();
+            r.h.run_steps(3);
             r.click("Simulate both halves");
             for _ in 0..3 {
                 r.settle();

@@ -184,10 +184,11 @@ Left as follow-ups (features, not wiring): add a toolpath from a picked face; se
   remove, choose and the four values of a tool are fields of the list in the inspector, not commands.
 - **Inlays (#147).** `Selection::Half` and `Target::Inlay`: a half of an inlay is a row of its Sheet, with
   the commands of a toolpath that it can have. `Command::AddInlay` (**V inlay**) acts on artwork: beside
-  V-carving in the Toolpaths stage, on the menus of the artwork and in the Add toolpath menu of a Sheet, in
+  Engrave in the Toolpaths stage, on the menus of the artwork and in the Add toolpath menu of a Sheet, in
   the inspector's menu of the artwork and in the palette. `Command::OtherHalf` (**Other half**) and
   `Command::ShowFit` (**Show fit**) act on a half: the **Selected** group of the Toolpaths stage and the
-  Simulate stage, the menu of the row and of the plug's outline, and the inspector's menu. All are greyed
+  Simulate stage, the menu of the row and of the plug's outline, and the inspector's menu. They are also buttons under the
+  name in the inspector (D19 §5.2). All are greyed
   out with a reason when nothing fits. The palette lists each half as an object. What the question before
   a deletion offers (both halves, or only take one off its Sheet) are answers, not commands; the Sheet of
   a half is a field of the inspector.

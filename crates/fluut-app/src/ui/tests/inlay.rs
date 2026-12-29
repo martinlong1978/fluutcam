@@ -247,7 +247,7 @@ fn an_inlay_is_made_of_selected_artwork_in_one_step() {
     // The pocket is selected, and the inspector asks for its depth.
     assert_eq!(app(&mut h).ui.selection, pocket());
     assert!(h.query_all_by_label_contains("give the depth").count() > 0);
-    enter(&mut h, "Depth of the pocket", "4");
+    enter(&mut h, "Pocket depth", "4");
     h.run_steps(2);
     assert_eq!(inlay(&mut h).pocket_depth.map(|d| d.v), Some(4.0));
     assert_eq!(h.query_all_by_label_contains("give the depth").count(), 0);
@@ -468,7 +468,7 @@ fn both_halves_show_the_same_values() {
     redo(&mut h);
     assert_eq!(inlay(&mut h).glue_gap.v, 0.8);
     // What the engine finds wrong is on the row.
-    enter(&mut h, "Depth of the pocket", "8.8");
+    enter(&mut h, "Pocket depth", "8.8");
     let v = vm(&mut h, pocket());
     let wrong = &v.row("pocket_depth").unwrap().diagnostics;
     assert!(

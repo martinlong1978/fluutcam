@@ -657,7 +657,7 @@ Inspector of an inlay:
 - **The plug in the 2D view** is the artwork `i1~plug` of the divided project (`Session::drawn_on`), so it is there before a calculation. It moves and turns by the same drag as artwork. It has no handles for a size, because the size is that of the pocket.
 - **Delete** asks: both halves (`InlayEdit::Remove`), or only take this one off its Sheet. A half on no Sheet is listed under Model.
 - **Show fit** is a window beside the 2D and 3D views. The worker puts the halves together when both have a current simulation, and keeps the result until the inlay or a simulation changes. So a changed value takes the picture away at once and the window says that it is out of date. The section (`InlayFit::section`) is at a line along X or Y that the user moves.
-- **Not built:** the live cross-section in the inspector, and the button to the places that are too narrow. The numbers "Depth round the plug" and "Full depth from a width of" are there, and the messages name the narrow places.
+- **Not built:** the live cross-section in the inspector, and the button to the places that are too narrow. The numbers "Plug depth" and "Full depth from" are there, and the messages name the narrow places.
 
 ### 5.3 Commands
 

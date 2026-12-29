@@ -9,10 +9,10 @@ You give one artwork and one set of numbers. FluutCAM calculates both halves fro
 ![A V inlay in the window: a row for each half in the Browser, the plug on its Sheet, and the values of the pair](images/inlay-plug.png)
 
 1. **Draw or import the shape**: [Draw shapes](Draw-Shapes) or [Place artwork](Place-Artwork). Put it on the Sheet that gets the pocket, where the pocket has to be. Each line must end where it starts.
-2. **Add a second Sheet** for the plug (**Setup › Sheet**), with the size and thickness of the other material. It needs no artwork. You can leave this out: step 3 offers a new Sheet like the one of the pocket.
-3. **Make the inlay.** Select the artwork and choose **V inlay**: it is in the ribbon under **Toolpaths**, beside **V-carving**, in the menu of the artwork, and in the command palette. With one other Sheet in the project the inlay is made at once. Otherwise a window opens. It says what is missing, follows what you select, and asks which Sheet the plug is cut from. Each selected artwork becomes an inlay, and **Undo** takes all of it back in one step, a new Sheet too.
+2. **Add a second Sheet** for the plug (**New Sheet**, under **Setup**), with the size and thickness of the other material. It needs no artwork. You can leave this out: step 3 offers a new Sheet like the one of the pocket.
+3. **Make the inlay.** Select the artwork and choose **V inlay**: it is in the ribbon under **Toolpaths**, beside **Engrave**, in the menu of the artwork, and in the command palette. With one other Sheet in the project the inlay is made at once. Otherwise a window opens. It says what is missing, follows what you select, and asks which Sheet the plug is cut from. Each selected artwork becomes an inlay, and **Undo** takes all of it back in one step, a new Sheet too.
 4. **Type the depth of the pocket** in the inspector. It is the only value that you must give. The others are in [The numbers](#the-numbers).
-5. **Put the plug in its place.** It is drawn on its Sheet, mirrored, before anything is calculated. In the [2D view](2D-View) click it and drag it, or turn it with its handle. **Place on the sheet** in the inspector has the same values as numbers. The plug always has the size of the pocket, so it has no handles for a size.
+5. **Put the plug in its place.** It is drawn on its Sheet, mirrored, before anything is calculated. In the [2D view](2D-View) click it and drag it, or turn it with its handle. The inspector has the same values as numbers, under **The plug only**. The plug always has the size of the pocket, so it has no handles for a size.
 6. **Calculate, then look at the fit**: [Show fit](#show-fit) simulates both halves and puts them together.
 
 ### The two halves
@@ -43,9 +43,9 @@ When you change a value, a tool or the drawing, the window says that the fit is 
 
 | In the inspector | Key | Meaning |
 |---|---|---|
-| **Depth of the pocket** | `pocket_depth` | How deep the pocket is. There is no usual value, so you must give it. It must be less than the thickness of the sheet |
+| **Pocket depth** | `pocket_depth` | How deep the pocket is. There is no usual value, so you must give it. It must be less than the thickness of the sheet |
 | **Glue gap** | `glue_gap` | The space between the floor of the pocket and the face of the plug, for the glue. 0.5 mm if you leave it out |
-| **Gap between sheets** | `surface_gap` | The space that stays between the two sheets when they are glued together, so that you can saw them apart. 1 mm if you leave it out |
+| **Surface gap** | `surface_gap` | The space that stays between the two sheets when they are glued together, so that you can saw them apart. 1 mm if you leave it out |
 | **Cleared border** | `border` | How far the sheet is cleared round the plug. 10 mm if you leave it out |
 | **Tools of both halves** | `tool` | The V tool. One for both halves |
 | **Tools of both halves** | `clear_tools` | End mills that clear the floors, the largest first. Without one the V tool does it, which takes longer |
