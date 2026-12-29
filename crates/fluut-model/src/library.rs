@@ -8,7 +8,7 @@
 //! over built-in) wins. Ids in the `fluut/` namespace come only from the
 //! built-in layer.
 
-use crate::defs::{Def, DefError, DefRef, DefStore, MemStore};
+use crate::defs::{ChangedFile, Def, DefError, DefRef, DefStore, MemStore, Version};
 use crate::diag::Diagnostic;
 use crate::machine::Machine;
 use crate::tools::{ToolLibrary, ToolStore};
@@ -18,7 +18,8 @@ use std::sync::Arc;
 /// Library layers, lowest first.
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum LayerKind {
-    /// Embedded in the binary, read-only.
+    /// What FluutCAM ships: embedded in the binary, or the file in the
+    /// `built-in` folder of the user folder that the user changed.
     BuiltIn,
     /// The user's data directory.
     User,
@@ -90,13 +91,17 @@ pub struct ToolEntry {
     /// File path, or the library id for a built-in library.
     pub source: String,
     pub lib: ToolLibrary,
+    /// Set for a built-in library whose file the user changed.
+    pub changed: Option<Arc<ChangedFile>>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Library {
     entries: Vec<Entry>,
     /// Tool libraries in layer order, then load order.
     tool_libs: Vec<ToolEntry>,
+    /// Built-in tool libraries whose changed file cannot be used.
+    broken_tools: Vec<Arc<ChangedFile>>,
 }
 
 fn load_err(code: &str, source: &str, msg: impl std::fmt::Display) -> Diagnostic {
@@ -142,6 +147,66 @@ impl Library {
         Ok(())
     }
 
+    /// Adds the built-in definition `id` from the file the user changed. With
+    /// an error in `file` the definition is known, but what uses it gets that
+    /// error; `version` is then the original's.
+    pub fn add_changed(
+        &mut self,
+        kind: DefKind,
+        version: Version,
+        file: ChangedFile,
+    ) -> Result<(), DefError> {
+        let id = file.id.clone();
+        let mut def = if file.error.is_some() {
+            Def {
+                id: id.clone(),
+                version,
+                table: toml::Table::new(),
+                changed: None,
+            }
+        } else {
+            Def::from_toml(&file.text)?
+        };
+        def.changed = Some(Arc::new(file));
+        self.entries.push(Entry {
+            kind,
+            layer: LayerKind::BuiltIn,
+            source: id,
+            def: Arc::new(def),
+        });
+        Ok(())
+    }
+
+    /// Adds a built-in tool library from the file the user changed: `None`
+    /// for `lib` when the file has an error.
+    pub fn add_changed_tools(&mut self, lib: Option<ToolLibrary>, file: ChangedFile) {
+        let file = Arc::new(file);
+        match lib {
+            Some(lib) => self.tool_libs.push(ToolEntry {
+                layer: LayerKind::BuiltIn,
+                source: lib.id.clone(),
+                lib,
+                changed: Some(file),
+            }),
+            None => self.broken_tools.push(file),
+        }
+    }
+
+    /// Puts the built-in layer of `other`, of all kinds, in the place of
+    /// this one's.
+    pub fn set_built_in(&mut self, other: Library) {
+        self.remove_defs(LayerKind::BuiltIn);
+        self.remove_tool_libs(LayerKind::BuiltIn);
+        let entries = other.entries.into_iter();
+        let tools = other.tool_libs.into_iter();
+        // In front: later layers replace earlier ones.
+        self.entries
+            .splice(0..0, entries.filter(|e| e.layer == LayerKind::BuiltIn));
+        self.tool_libs
+            .splice(0..0, tools.filter(|e| e.layer == LayerKind::BuiltIn));
+        self.broken_tools = other.broken_tools;
+    }
+
     /// Adds a tool library.
     pub fn add_tools(&mut self, layer: LayerKind, lib: ToolLibrary) -> Result<(), Diagnostic> {
         let source = lib.id.clone();
@@ -160,6 +225,7 @@ impl Library {
             layer,
             source: source.to_owned(),
             lib,
+            changed: None,
         });
         Ok(())
     }
@@ -289,6 +355,9 @@ impl Library {
     /// Drops the tool libraries of `layer` (before they are loaded again).
     pub fn remove_tool_libs(&mut self, layer: LayerKind) {
         self.tool_libs.retain(|x| x.layer != layer);
+        if layer == LayerKind::BuiltIn {
+            self.broken_tools.clear();
+        }
     }
 
     /// Loads one tool library file. Unknown keys are warnings.
@@ -352,6 +421,9 @@ impl Library {
         let mut s = ToolStore::new();
         for e in self.tool_entries() {
             s.insert(e.lib.clone());
+        }
+        for f in &self.broken_tools {
+            s.insert_broken(&f.id, f.error.as_deref().unwrap_or_default());
         }
         s
     }
@@ -523,7 +595,8 @@ impl DefStore for KindStore<'_> {
     fn lookup(&self, r: &DefRef) -> Result<Arc<Def>, DefError> {
         self.lib
             .find(self.kind, r)
-            .map(|e| e.def.clone())
-            .ok_or_else(|| DefError::NotFound(r.to_string()))
+            .ok_or_else(|| DefError::NotFound(r.to_string()))?
+            .def
+            .usable()
     }
 }

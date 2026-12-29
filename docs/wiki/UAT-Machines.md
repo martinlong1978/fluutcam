@@ -1,6 +1,6 @@
 # UAT: Machines
 
-Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
+Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 31), and of the files of what FluutCAM ships (UAT-MCH-32 to 43). Part of the [user acceptance tests](UAT). The tests use copies of the `flipside` reference project (its project machine, `shop/router-4x`, which both Setups use) and the `block` reference project (on the generic 3-axis router, the project's machine). See [Machines and posts](Machines-and-Posts).
 
 ---
 
@@ -12,14 +12,14 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   2. Open `flipside.fluut`. Click **Machines** on the Library tab.
   3. Look at the list on the left.
   4. Click **Generic 3-axis router**. Click in its **Max cutting feed** box and try to type.
-- **Expected:** Step 1: **Machines** is greyed out. Step 2: the **Machines** window opens. Step 3: the list has "Generic 3-axis router" and "Generic router with rotary axis", each marked `· Built-in` and "Not used by the project", then "Router with rotary axis" with `shop/router-4x@1 · Project` and "Used by: The project". Step 4: the form shows "Built-in machines cannot be changed. Make a copy to change it." and a **Make a copy to edit** button; the fields are greyed out and cannot be typed in. **Save** is greyed out.
+- **Expected:** Step 1: **Machines** is greyed out. Step 2: the **Machines** window opens. Step 3: the list has "Generic 3-axis router" and "Generic router with rotary axis", each marked `· Built-in` and "Not used by the project", then "Router with rotary axis" with `shop/router-4x@1 · Project` and "Used by: The project". Step 4: the form shows "File: built-in/machines/generic-3axis-router.machine.toml", a hint that a copy is the better way, **Make a copy** and, below, **Show differences** and **Reset to original** (greyed out) and **Show in folder**; the fields can be typed in (do not save).
 - [ ] Pass
 
 ### UAT-MCH-02 Make a copy of a built-in machine
 
 - **Preconditions:** UAT-MCH-01 done, with "Generic 3-axis router" selected.
 - **Steps:**
-  1. Click **Make a copy to edit**.
+  1. Click **Make a copy**.
   2. Look at the list, the form and the note at the bottom of the window.
   3. Open `machines/generic-3axis-router-copy.machine.toml` in a text editor.
 - **Expected:** Step 2: the list gains "Generic 3-axis router (copy)" (`user/generic-3axis-router-copy@1 · Project`, "Not used by the project"), and it is selected. The form is not greyed out. It says "File: machines/generic-3axis-router-copy.machine.toml" and "Extends fluut/generic-3axis-router@1: an empty field takes its value." The travel, spindle and feed fields show the built-in machine's values (0 to 1000, 0 to 1000, -150 to 0 mm; 6000 to 24000 rpm; 10000 and 15000 mm/min). The note says "Made user/generic-3axis-router-copy in machines/generic-3axis-router-copy.machine.toml." Step 3: the file has a comment, then `format`, `id = "user/generic-3axis-router-copy"`, `version = "1.0"`, `name` and `extends = "fluut/generic-3axis-router@1"`, and nothing else.
@@ -99,7 +99,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
 
 - **Preconditions:** A copy of `block` in a work folder, open.
 - **Steps:**
-  1. Open the Machines window, select "Generic 3-axis router" and click **Make a copy to edit**. Set **Max cutting feed** to `1500` and click **Save**. Close the window.
+  1. Open the Machines window, select "Generic 3-axis router" and click **Make a copy**. Set **Max cutting feed** to `1500` and click **Save**. Close the window.
   2. Choose "Generic 3-axis router (copy)" in **Project machine** on the title bar. Look at the Messages tab.
   3. Right-click "Top" in the Browser and choose **Edit machine…**.
   4. Set **Max cutting feed** to `3000` and click **Save**. Look at the Messages tab.
@@ -123,7 +123,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
 
 - **Preconditions:** UAT-MCH-01 done.
 - **Steps:**
-  1. Select "Generic 3-axis router" and click **Make a copy to edit**. Look at **Tool change**.
+  1. Select "Generic 3-axis router" and click **Make a copy**. Look at **Tool change**.
   2. Choose `fluut/grbl@1` in **Default post**, then open the **Tool change** list.
   3. Set **Default post** back to `fluut/gcode@1`, choose **M6, automatic with a tool table**, then choose `fluut/grbl@1` again.
 - **Expected:** Step 1: the copy keeps the built-in machine's **M6, automatic with a tool table**. Step 2: an amber note says the post `fluut/grbl@1` cannot write "M6, automatic with a tool table" and that posting with it is refused; the list offers **One file per tool** and **One file with pauses** (Grbl has no `M6` and no tool table), and still shows the M6 choice until you change it. Step 3: the note goes with `fluut/gcode@1` and comes back with `fluut/grbl@1`.
@@ -170,7 +170,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
 - **Preconditions:** A copy of `block` in a work folder, open, with the Machines window open.
 - **Steps:**
   1. Select "Generic 3-axis router" and scroll to **Post options**. Hover the (i) beside **Path control**.
-  2. Click **Make a copy to edit**. Choose `fluut/linuxcnc@1` in **Default post** and look at **Post options** again.
+  2. Click **Make a copy**. Choose `fluut/linuxcnc@1` in **Default post** and look at **Post options** again.
   3. Choose **Exact stop** in **Path control** and type `2.5` in **Spindle start delay**. Click **Save** and open `machines/generic-3axis-router-copy.machine.toml` in a text editor.
   4. Close the window, choose "Generic 3-axis router (copy)" in **Project machine** on the title bar, and post.
   5. Open the Machines window at that machine (**Edit machine…**). Click **Use default** beside **Spindle start delay**, and choose **Default (Blend)** in **Path control**. Click **Save** and look at the file.
@@ -309,7 +309,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
 - **Preconditions:** A computer where FluutCAM cannot find a user folder (the environment variables `FLUUT_DATA_DIR`, `LOCALAPPDATA` and `HOME` all unset).
 - **Steps:**
   1. Open a project and the Machines window. Select "Generic 3-axis router".
-- **Expected:** **Make a copy to edit** works; **Make a copy in the user folder** and **New machine in the user folder from…** are greyed out.
+- **Expected:** **Make a copy** works; **Make a copy in the user folder** and **New machine in the user folder from…** are greyed out.
 - [ ] Pass
 
 ### UAT-MCH-25 The highest speed of a rotary axis
@@ -366,7 +366,7 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
 - **Preconditions:** A project open and the Machines window open.
 - **Steps:**
   1. Select "Generic router with rotary axis" and look at **Centre** under **Rotary axes**. Click the (i) beside it.
-  2. Click **Make a copy to edit**. Type `-85` in the **Z** field of **Centre**, leave **Y** empty and click **Save**. Open the file in a text editor.
+  2. Click **Make a copy**. Type `-85` in the **Z** field of **Centre**, leave **Y** empty and click **Save**. Open the file in a text editor.
   3. Empty the **Z** field, click **Save** and look at the file.
   4. Choose **Parallel to Y** in **Turns about**, look at **Centre**, and choose **Parallel to X** again.
 - **Expected:** Step 1: a field for Y and one for Z, both with "not known" in grey. The help says how to measure Y and Z, that only the checks against the travel use them, and that no number in a program depends on them. Step 2: no error; the axis table in the file has `centre = { z = -85 }`. Step 3: the field shows "not known", and the file has no `centre`. Step 4: the fields are X and Z, then Y and Z again.
@@ -392,4 +392,118 @@ Tests of the **Machines** window on the Library tab (UAT-MCH-01 to 24). Part of 
   3. Type `-60` in the **Z** field, click **Save**, select another machine and come back.
   4. Empty both fields of **Centre**, click **Save**, select another machine and come back.
 - **Expected:** Step 1: 500 and -85. Step 2: 500 and "not known". Step 3: 500 and -60. Step 4: both "not known", although the machine it extends gives them.
+- [ ] Pass
+
+### UAT-MCH-32 The shipped definitions are files
+
+- **Preconditions:** FluutCAM closed. No folder `built-in` in the [user folder](Machines-and-Posts#the-user-folder-definitions-shared-by-all-projects) (rename one that is there and put it back after UAT-MCH-36).
+- **Steps:**
+  1. Start FluutCAM and click **Open application data** on the Library tab. Look in the folder `built-in`.
+  2. Open `posts/linuxcnc.post.toml` in a text editor and close it again.
+- **Expected:** Step 1: the folders `posts` (with `mixin` in it), `machines`, `tools` and `fonts` and the file `originals.toml`. Step 2: the post is text that you can read, with comments that explain it.
+- [ ] Pass
+
+### UAT-MCH-33 A changed post counts at once, and the program says so
+
+- **Preconditions:** UAT-MCH-32 done. A copy of `block` open in FluutCAM, calculated, with the post `fluut/linuxcnc`.
+- **Steps:**
+  1. Post, and keep the file.
+  2. In `built-in/posts/linuxcnc.post.toml` change the text after `name` to "My LinuxCNC", save the file and click in the FluutCAM window. Click **Posts** on the Library tab and wait a few seconds.
+  3. Post to another file and compare the two.
+- **Expected:** Step 1: no line of the program has "Changed built-in". Step 2: the post is called "My LinuxCNC" in the list, without **Reload**. Step 3: the header of the second file has the line `(Changed built-in post: fluut/linuxcnc)`.
+- [ ] Pass
+
+### UAT-MCH-34 An error in a changed post
+
+- **Preconditions:** UAT-MCH-33 done, with the project open.
+- **Steps:**
+  1. Type `[` on a line of its own at the end of `linuxcnc.post.toml`, save, and click in the FluutCAM window. Look at the Messages tab and the Posts window.
+  2. Post with `fluut/linuxcnc`, then choose `fluut/gcode` and post again.
+- **Expected:** Step 1: a warning `def.builtin.broken` with the file, the line and the mistake; the post says "This post cannot be used:" with the same text. Step 2: the first is refused with the file and the line, and no file is written; the second works.
+- [ ] Pass
+
+### UAT-MCH-35 A changed tool and machine make toolpaths out of date
+
+- **Preconditions:** A project on the generic 3-axis router with a calculated toolpath that uses the "6 mm flat end mill" of the starter tools.
+- **Steps:**
+  1. In `built-in/tools/starter.tools.toml` change the diameter of the tool to `6.2`, save, and click in the FluutCAM window.
+  2. Calculate, then change `max_cut` in `built-in/machines/generic-3axis-router.machine.toml` and save.
+- **Expected:** After each step the toolpath is out of date within a few seconds.
+- [ ] Pass
+
+### UAT-MCH-36 Back to the originals
+
+- **Preconditions:** UAT-MCH-33 to 35 done.
+- **Steps:**
+  1. Delete `linuxcnc.post.toml`, `starter.tools.toml` and `generic-3axis-router.machine.toml` in `built-in`, and click in the FluutCAM window.
+  2. Post with `fluut/linuxcnc`.
+  3. Put a file `mine.post.toml` in `built-in/posts`. Close FluutCAM, start it and open the project.
+- **Expected:** Step 1: the message of UAT-MCH-34 goes away and the post has its old name. Step 2: the program has no line with "Changed built-in". Step 3: the three files are there again, and Messages has a warning `def.builtin.unknown_file` that says where your own definitions belong.
+- [ ] Pass
+
+---
+
+### UAT-MCH-37 Change a built-in machine in the window
+
+- **Preconditions:** `flipside.fluut` open, the Machines window open, no file of `built-in` changed.
+- **Steps:**
+  1. Select "Generic 3-axis router", set **Max rapid feed** to `1234` and click **Save**.
+  2. Open the file in `built-in/machines` in a text editor.
+- **Expected:** Step 1: the row and the pane say **Changed**; **Show differences** and **Reset to original** are enabled. Step 2: `max_rapid = 1234`, and the comments of the file are still there.
+- [ ] Pass
+
+### UAT-MCH-38 Show differences and Reset to original
+
+- **Preconditions:** UAT-MCH-37 done.
+- **Steps:**
+  1. Click **Show differences**. Select a line of the list and copy it.
+  2. Close it. Right-click the row and click **Reset to original**, then **Keep my file**.
+  3. Click **Reset to original** and **Reset**.
+- **Expected:** Step 1: the old line of `max_rapid` is marked `-`, the new one `+`, with line numbers; the text can be pasted. Step 2: nothing changes. Step 3: the mark is gone, and the field shows 15000.
+- [ ] Pass
+
+### UAT-MCH-39 A built-in post and a mixin
+
+- **Preconditions:** A project open, the Posts window open.
+- **Steps:**
+  1. Select "LinuxCNC" and click **Open in text editor**. Add a comment, save.
+  2. In `built-in/posts/mixin/inch.post.toml` add a comment, save and wait a few seconds.
+  3. Select the mixin and click **Reset to original**, then **Reset**.
+- **Expected:** Step 1: "LinuxCNC" says **Changed** within a few seconds. Step 2: a row "Inch programs" with **Changed** appears. Step 3: the row goes.
+- [ ] Pass
+
+### UAT-MCH-40 Repair a broken file
+
+- **Preconditions:** A project open.
+- **Steps:**
+  1. Type `[` on a line of its own at the end of `built-in/machines/generic-3axis-router.machine.toml` and save. Look at the Messages tab.
+  2. Click **Show differences** beside the warning, then close it. Open the Machines window, select the machine and **Reset to original**.
+- **Expected:** Step 1: the warning names the line and says to use **Reset to original**. Step 2: the machine works again and the warning is gone.
+- [ ] Pass
+
+### UAT-MCH-41 A newer original after an update
+
+- **Preconditions:** UAT-MCH-37 done. FluutCAM closed. In `built-in/originals.toml`, change one character of the `original` value of `machines/generic-3axis-router.machine.toml`.
+- **Steps:**
+  1. Start FluutCAM, open a project and look at Messages.
+  2. Open the Machines window and click **Keep mine** on the machine. Restart.
+  3. Repeat the change of `originals.toml` and click **Take the new original**, then **Reset**.
+- **Expected:** Step 1: one warning `def.builtin.newer` with **Show differences**; the machine is marked **Newer original**. Step 2: the file is as before, the warning is gone and does not come back. Step 3: the file is the original.
+- [ ] Pass
+
+### UAT-MCH-42 Show in folder
+
+- **Preconditions:** `flipside.fluut` open, the Machines window open.
+- **Steps:**
+  1. Select "Generic 3-axis router" and click **Show in folder**. Do the same with "Router with rotary axis", and in the Posts and Tools windows.
+- **Expected:** Each time the file manager opens the folder that has the file.
+- [ ] Pass
+
+### UAT-MCH-43 No folder that can be written to
+
+- **Preconditions:** FluutCAM closed. Replace the folder `built-in` with an ordinary file of that name (rename the folder first).
+- **Steps:**
+  1. Start FluutCAM, open a project and the Machines window. Select "Generic 3-axis router".
+  2. Remove the file and put the folder back.
+- **Expected:** Step 1: an amber line says that editing is off and why; the fields cannot be typed in; **Reset to original** is not offered.
 - [ ] Pass

@@ -523,7 +523,13 @@ fn the_window_asks_before_it_drops_changes() {
     let rows = rows(&d, &p);
     let mut w = MachinesWindow::default();
     w.show_for(Some("shop/router-4x@1"));
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+        &Default::default(),
+    );
     assert!(w.open);
     let shop = row(&rows, "shop/router-4x").key.clone();
     assert_eq!(w.selected.as_deref(), Some(shop.as_str()));
@@ -542,9 +548,21 @@ fn the_window_asks_before_it_drops_changes() {
     assert!(!w.open && w.editor.is_none());
     // Without changes nothing is asked.
     w.show_for(None);
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+        &Default::default(),
+    );
     w.select(&generic);
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+        &Default::default(),
+    );
     assert_eq!(w.confirm, None);
     assert_eq!(
         w.editor.as_ref().unwrap().form.name,
@@ -552,7 +570,13 @@ fn the_window_asks_before_it_drops_changes() {
     );
     // A new file is selected once the library has it.
     w.select_file = Some(dir.join("machines/router-4x.machine.toml"));
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+        &Default::default(),
+    );
     assert_eq!(w.selected.as_deref(), Some(shop.as_str()));
     assert!(w.select_file.is_none());
 }
@@ -581,15 +605,39 @@ fn the_form_keeps_the_unit_it_was_typed_in() {
     let rows = rows(&d, &p);
     let mut w = MachinesWindow::default();
     w.show_for(Some("shop/router-4x@1"));
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+        &Default::default(),
+    );
     // Unchanged: shown again in inches.
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Inch);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Inch,
+        &Default::default(),
+    );
     assert_eq!(w.editor.as_ref().unwrap().form.max_cut, "393.7008");
     // Changed: the typed text keeps its unit, and is saved in it.
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Mm);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Mm,
+        &Default::default(),
+    );
     let e = w.editor.as_mut().unwrap();
     e.edit(Field::MaxCut, |f| f.max_cut = "8000".into());
-    w.sync(&rows, &d, crate::posts::choices(), DisplayUnit::Inch);
+    w.sync(
+        &rows,
+        &d,
+        crate::posts::choices(),
+        DisplayUnit::Inch,
+        &Default::default(),
+    );
     let e = w.editor.as_mut().unwrap();
     assert_eq!(e.unit, DisplayUnit::Mm);
     e.save(&d, crate::posts::choices(), &[]).unwrap();

@@ -87,19 +87,16 @@ fn tools_lists_every_library_with_its_layer_and_marks_a_replaced_one() {
 }
 
 #[test]
-fn a_built_in_library_is_read_only_and_copied_to_the_project() {
+fn a_built_in_library_without_a_user_folder_is_copied_to_the_project() {
     let (mut h, dir, _) = opened_with("t_copy", false, &[]);
     open_window(&mut h);
     // The first library is the built-in one.
-    see(
-        &h,
-        "Built-in tool libraries cannot be changed. Make a copy to change it.",
-    );
+    see_contains(&h, "Editing is off: there is no user folder");
     assert!(
         h.query_by_label("Add tool").is_none(),
         "no adding to a built-in library"
     );
-    click(&mut h, "Make a copy to edit");
+    click(&mut h, "Make a copy");
     until(&mut h, |s| {
         s.tool_entries
             .iter()
@@ -119,7 +116,7 @@ fn without_a_user_folder_the_user_copy_buttons_are_disabled() {
     let (mut h, _, _) = opened_with("t_no-user", false, &[]);
     open_window(&mut h);
     assert!(!enabled(&h, "Make a copy in the user folder"));
-    assert!(enabled(&h, "Make a copy to edit"));
+    assert!(enabled(&h, "Make a copy"));
 }
 
 #[test]
@@ -184,7 +181,7 @@ fn a_wrong_entry_shows_its_error_and_is_not_saved() {
 }
 
 #[test]
-fn a_built_in_tool_shows_its_fields_but_cannot_be_changed() {
+fn a_built_in_tool_without_a_user_folder_cannot_be_changed() {
     let (mut h, _, _) = opened_with("t_builtin-tool", false, &[]);
     open_window(&mut h);
     open_tool(&mut h, "Starter tools", "6 mm ball end mill");

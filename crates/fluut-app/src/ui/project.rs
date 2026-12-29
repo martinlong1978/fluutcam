@@ -11,7 +11,7 @@ use crate::text::{tr, tr_args};
 use crate::vm::unsaved::{Choice, Guard, Next, Saved, Seen, Step};
 use eframe::egui;
 use fluut_model::project::DisplayUnit;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The folder of the open project's file.
 pub(super) fn dir_of(jobs: &Jobs) -> Option<PathBuf> {
@@ -65,15 +65,16 @@ pub struct NewProject {
     pub path: PathBuf,
     /// The unit offered first.
     pub first: DisplayUnit,
-    /// The machines it can be on: built-in, and those beside the file.
+    /// The machines it can be on: built-in, of the user folder, and those
+    /// beside the file.
     pub machines: Vec<fluut_core::ops::MachineChoice>,
     /// The machine chosen, `id@major`: the generic 3-axis router at first.
     pub machine: String,
 }
 
 impl NewProject {
-    pub fn new(path: PathBuf, first: DisplayUnit) -> NewProject {
-        let machines = fluut_core::Session::new_project_machines(&path);
+    pub fn new(path: PathBuf, first: DisplayUnit, user_dir: Option<&Path>) -> NewProject {
+        let machines = fluut_core::Session::new_project_machines_in(&path, user_dir);
         let default = fluut_core::ops::MACHINE_THREE_AXIS;
         let machine = if machines.iter().any(|m| m.reference == default) {
             default.to_owned()
@@ -520,7 +521,9 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
         _ => None,
     };
     match (p.kind, replace) {
-        (K::New(u), _) => state.new_project = Some(NewProject::new(p.path, u)),
+        (K::New(u), _) => {
+            state.new_project = Some(NewProject::new(p.path, u, jobs.user_dir.as_deref()))
+        }
         (_, Some(r)) => request(ctx, jobs, state, r),
         // The Save as of a Save that the question asked for.
         (K::SaveAs, None) if state.pending.as_ref().is_some_and(Guard::awaits_path) => {

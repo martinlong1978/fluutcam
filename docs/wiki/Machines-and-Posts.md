@@ -14,7 +14,7 @@ FluutCAM ships a few of each. You can add your own machines in the **Machines** 
 | `fluut/generic-3axis-router` | A router with 1000 x 1000 mm of X and Y travel and 150 mm of Z, a 6000 to 24000 rev/min spindle, a manual tool changer. A starting point for your own. Its post is `fluut/gcode`. |
 | `fluut/generic-4axis-router` | The same, with a rotary axis A along X that can turn without limit. Its post is `fluut/linuxcnc-4x`. |
 
-Built-in machines cannot be changed: make a copy in the Machines window (below) and change the copy.
+To change a built-in machine, make a copy in the Machines window (below) and change the copy, or change [its file](#the-built-in-definitions-as-files).
 
 ## The project's machine
 
@@ -84,7 +84,7 @@ The list on the left has the built-in machines, then those of the user folder, t
 **Make your own machine.**
 
 1. Select the machine that is closest to yours.
-2. For a built-in machine click **Make a copy to edit**. For any machine, you can also click **New machine from…** under the list and choose the machine to start from.
+2. For a built-in machine click **Make a copy**, or change the built-in machine itself (see [the files](#the-built-in-definitions-as-files)). For any machine, you can also click **New machine from…** under the list and choose the machine to start from.
 3. FluutCAM writes a new file in the project's `machines/` folder, for example `machines/generic-3axis-router-copy.machine.toml`, with the id `user/generic-3axis-router-copy` and the name "Generic 3-axis router (copy)". The note at the bottom of the window says which file it wrote, and the window shows the new machine.
 4. Change the fields, then click **Save**.
 
@@ -152,7 +152,7 @@ lines = ["[UNCLAMP_CODE]", "G4 P0.5"]
 | **M6, semi-automatic with touch off** | The post's tool change (`T2 M6`): the controller stops for the change and you touch the tool off. | The touch off. FluutCAM writes `G43 H2` only where the controller needs it to use the touch off (LinuxCNC keeps it in its tool table). |
 | **M6, automatic with a tool table** | The post's tool change (`T2 M6`): the controller changes the tool. | The tool table: `G43 H2` after the change where the controller needs it. |
 
-A machine file without the setting makes **One file per tool**, the choice every controller can run. The built-in machines choose **M6, automatic with a tool table**, and a machine made from one with **New machine from…** or **Make a copy to edit** starts with its choice. Every project has a machine, so a program always changes tools as its machine says. Grbl cannot write `M6`: to post for Grbl, use a machine whose tool change is **One file per tool** or **One file with pauses** (make a copy of the generic router and change it).
+A machine file without the setting makes **One file per tool**, the choice every controller can run. The built-in machines choose **M6, automatic with a tool table**, and a machine made from one with **New machine from…** or **Make a copy** starts with its choice. Every project has a machine, so a program always changes tools as its machine says. Grbl cannot write `M6`: to post for Grbl, use a machine whose tool change is **One file per tool** or **One file with pauses** (make a copy of the generic router and change it).
 
 ### Homed or not
 
@@ -246,11 +246,11 @@ The Post stage's list offers the built-in posts above and the posts in the `post
 
 ![The Posts window](images/posts-window.png)
 
-Click **Posts** on the Library tab to see every post the project can use. A project must be open. The list has the built-in posts, then those of the user folder, then the project's own. Under each name are its id (with the major version), where it comes from (**Built-in**, **User folder** or **Project**), its version, the machine axes it writes (X Y Z, and the rotary axes of its mixins: A, B or C), and the word **untested** in amber for a post no one has run on a controller ([Untested posts](#untested-posts)). A post that a post of a folder earlier in the order replaces (the same id and version) says "Replaced" under its name. Mixins are not listed: they are not posts to choose.
+Click **Posts** on the Library tab to see every post the project can use. A project must be open. The list has the built-in posts, then those of the user folder, then the project's own. Under each name are its id (with the major version), where it comes from (**Built-in**, **User folder** or **Project**), its version, the machine axes it writes (X Y Z, and the rotary axes of its mixins: A, B or C), and the word **untested** in amber for a post no one has run on a controller ([Untested posts](#untested-posts)). A post that a post of a folder earlier in the order replaces (the same id and version) says "Replaced" under its name. Mixins are not listed, as they are not posts to choose, unless you changed one.
 
-Click a post to see it on the right. Right-click one for the pane's buttons: copy, **Open in text editor** and **Delete post**.
+Click a post to see it on the right. Right-click one for the pane's buttons: copy, **Open in text editor**, **Delete post** and the [commands for the built-in definitions](#reset-compare-and-newer-originals).
 
-- **Built-in posts are read-only.** **Make a copy to edit** puts a copy in the project's `posts` folder, **Make a copy in the user folder** puts it in the user folder. A post of the project or the user folder has **Copy to the user folder** or **Copy to the project**; under the list, **Copy a post to the project…** and **Copy a post to the user folder…** do the same from a menu. A copy has the id `user/<name>-copy` and the name "Copy of …", version 1.0, and says it is untested: whoever copied it has not run it.
+- **A built-in post** can be changed where it is: **Open in text editor** opens its file, **Rename** changes its name, and the [commands for the built-in definitions](#reset-compare-and-newer-originals) reset or compare it. A copy is the better way for a post of your own. **Make a copy** puts a copy in the project's `posts` folder, **Make a copy in the user folder** puts it in the user folder. A post of the project or the user folder has **Copy to the user folder** or **Copy to the project**; under the list, **Copy a post to the project…** and **Copy a post to the user folder…** do the same from a menu. A copy has the id `user/<name>-copy` and the name "Copy of …", version 1.0, and says it is untested: whoever copied it has not run it.
 - **Post name** and **Rename** change the post's display name. The id stays, so machines and projects that use the post still find it.
 - **Open in text editor** opens the file in the program your computer uses for text files. FluutCAM has no editor of its own for posts. After you save the file, click **Reload**; the lists of posts, the machines and the checks then use the new text. **Reload** also finds a file you added or removed outside FluutCAM.
 - **Delete post** asks first, then deletes the file. It cannot be undone in the window.
@@ -264,7 +264,7 @@ FluutCAM looks for machines, posts, tools and templates in three places, and a d
 
 1. **The project**: the `machines`, `posts`, `tools` and `templates` folders beside the project file.
 2. **The user folder**: the same four folders in FluutCAM's data folder, which every project you open reads.
-3. **Built-in**: what FluutCAM ships.
+3. **Built-in**: what FluutCAM ships, with the changes you made to [its files](#the-built-in-definitions-as-files).
 
 A machine you want in every project goes in the user folder once. A project that needs its own version of it keeps a file with the same id in its own `machines` folder, and that one is used for that project only.
 
@@ -292,6 +292,58 @@ Both the window and the command line read the user folder. The command line take
 In the Machines window, a machine from the user folder is marked **User folder** in the list, and its form says "In the user folder:" with the file's whole path. You edit and save it like a project machine. A machine that a machine of a folder earlier in the order replaces (the same id and version in the project, say) says "Replaced" under its name, and is not used. To put a machine in the user folder, use **Make a copy in the user folder** (for a built-in machine), **Copy to the user folder** (for a project machine) or **New machine in the user folder from…** under the list. **Copy to the project** puts a copy of a user machine into the project's `machines` folder. A copy always gets a new id, `user/<name>-copy`; give it your own name and id in the form. When a project is open, a machine you add to the user folder is in its machine lists at once; a file you write by hand in the user folder is read when you open the project again, or when the Machines window makes or saves a machine.
 
 Posts and tools in the user folder are used by every project. Choosing a post for a project ([Which post is used](Post-G-code#which-post-is-used)) and the tool lists find them. The [Posts window](#the-posts-window) and the [Tools window](Tools#the-tools-window) list them with the project's and the built-in ones, copy between the folders, and change the user folder's files. A tool library you change in the user folder is read again at once in the open project.
+
+## The built-in definitions as files
+
+The posts, mixins, machines and starter tools that FluutCAM ships are also text files in the folder `built-in` of the user folder. So you can read how a post is made, and change one without a copy: every machine and project that names it then uses your change. FluutCAM writes the files the first time it starts. You can change them in the [Machines](#the-machines-window), [Posts](#the-posts-window) and [Tools](Tools#the-tools-window) windows, or in a text editor. For a machine or a post of your own, a copy is the better way: an update can then not touch it.
+
+```
+<user folder>/built-in/posts/grbl.post.toml                       fluut/grbl
+<user folder>/built-in/posts/mixin/rotary-a.post.toml             fluut/mixin/rotary-a
+<user folder>/built-in/machines/generic-3axis-router.machine.toml fluut/generic-3axis-router
+<user folder>/built-in/tools/starter.tools.toml                   fluut/starter
+<user folder>/built-in/fonts/fluutcam-line.linefont               the single-line font (no toolpath uses it yet)
+<user folder>/built-in/originals.toml                             which original each file came from: FluutCAM's own
+```
+
+**To change one**, change it in its window, or open the file in a text editor and save it. The open project uses it within a few seconds, when the FluutCAM window has the focus. Toolpaths that were calculated with a tool or machine you changed are out of date, and a program that was made but not written yet is not written with the old post. The major version (`version = "1.…"`), the `id` and the `format` must stay as they are.
+
+**A change of a base counts for all that build on it.** `fluut/gcode` is the base of every built-in post, and a mixin is part of each post that includes it. To change one post for one machine, [a post of your own](#make-your-own) that extends the built-in one is safer.
+
+**A file with an error is not replaced by the original** until you choose **Reset to original**. Messages shows `def.builtin.broken` with the file and the line, and what uses the file is refused: a post is not in the lists and does not post, a project on the machine does not open, and a toolpath with a tool of the library does not calculate. All else works. You would otherwise run a program from another post than the one you see in the file.
+
+**The program says so.** The header of a program that is made with a changed built-in post, mixin or machine has a line for each, in the post's comment style:
+
+```
+(Changed built-in post: fluut/grbl)
+```
+
+A program without such a line is made with the originals, or with definitions of your own, which `Layers:` names.
+
+**To get an original back**, use [Reset to original](#reset-compare-and-newer-originals). Deleting the file does the same, and `fluut` has only that way.
+
+### Reset, compare and newer originals
+
+A built-in definition that you changed is marked **Changed** in the list of its window, **Newer original** when this FluutCAM has another original than the one you changed, and **Error** when the file cannot be used. A broken tool library and a changed or broken mixin have a row too, so that you can repair them. The buttons below the name, and the menu of the row (right-click it), are:
+
+| Command | What it does |
+|---|---|
+| **Show differences** | Opens one list of the lines of the original and of your file, with their numbers. Lines marked `-` are in the original only, lines marked `+` in your file only. You can select and copy the text. |
+| **Take the new original** | Only with a newer original. Puts the new original in the place of your file, after a question. |
+| **Keep mine** | Only with a newer original. Keeps your file and ends the notice until there is a newer original again. |
+| **Reset to original** | Puts the original in the place of your file, after a question that says that your changes are lost. It also repairs a file with an error. |
+| **Show in folder** | Opens the folder of the file in your file manager. Every definition that is a file has it. |
+
+![The differences of a changed machine](images/built-in-differences.png)
+
+The difference view also has these commands. Messages links to it from a `def.builtin.broken` or `def.builtin.newer` warning. Without a user folder, or when `built-in` cannot be written to, editing is off and the window says why.
+
+**What an update of FluutCAM does.** It replaces the files that you did not change, and never one that you changed. FluutCAM compares what the files say: a file you only opened or saved with other line ends is not changed. When a new version has another original of a file you changed, your file stays in use, Messages says `def.builtin.newer`, and each program made with it has the warning "changed built-in definitions with a newer original, which may correct an error". Look at the new original before you go on: it may correct an error that matters for safety. Messages says so once when a project is open, and **Show differences** beside the warning shows both.
+
+- **Two versions of FluutCAM** can use the same folder. The older one leaves the newer one's files alone and works with its own originals; both use the files you changed.
+- **Only the files that FluutCAM ships belong in `built-in`.** Another file there is not used, and `def.builtin.unknown_file` says so. Your own definitions go in the folders `posts`, `machines`, `tools` and `templates` beside `built-in`, with an id of your own: `fluut/` ids are kept for the built-in ones.
+- **A folder that cannot be written to** does no harm: FluutCAM uses its originals, and the log has one line about it.
+- The command line writes and reads the same files. `--user-dir none` uses the originals ([Command line](Command-Line#--user-dir-folder)).
 
 ## Make your own
 
@@ -365,7 +417,7 @@ mixins  = ["fluut/mixin/rotary-a"]
 
 You then change only what differs: a word's format, a block of lines at the start of the program, the tool-change sequence. Posts are plain declarative text, with `[PLACEHOLDER]` variables in the lines: no loops and no scripting. The full format, with every block and every placeholder, is in the [post processor specification](https://github.com/martinlong1978/fluutcam/blob/main/docs/spec/05-postprocessor-engine.md). Use `fluut post ... --post shop/linuxcnc-4x` to try it.
 
-The built-in posts never change under you: a project names a post by major version (`@1`), and the program records the exact versions it used in its header.
+A project names a post by major version (`@1`), and the program records the exact versions it used in its header, with a line for each built-in definition that you [changed](#the-built-in-definitions-as-files).
 
 **Blocks that moved in version 1.1.** The G-code of the built-in posts is the same, but two lines moved to blocks of their own. A post of yours that patches them by line id must patch the new block:
 

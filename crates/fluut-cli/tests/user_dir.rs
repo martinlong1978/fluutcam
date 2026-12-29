@@ -75,3 +75,56 @@ fn the_data_folder_is_the_user_folder_by_default() {
     let (p, user, _) = workspace("cli-user-default");
     assert!(ok(&fluut(&user, &["calc", p.to_str().unwrap()])));
 }
+
+/// The command line writes the shipped definitions into the user folder and
+/// uses the ones that the user changed; `--user-dir none` has the originals.
+#[test]
+fn a_changed_built_in_definition_counts_here_too() {
+    let (p, user, _) = workspace("cli-user-built-in");
+    let out = user.with_file_name("out.ngc");
+    let run = |dir: &str| {
+        let args = [
+            "post",
+            p.to_str().unwrap(),
+            "--post",
+            "fluut/linuxcnc",
+            "-o",
+        ];
+        let mut args = args.to_vec();
+        args.extend([out.to_str().unwrap(), "--user-dir", dir]);
+        let o = fluut(&user, &args);
+        let text = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_file(&out);
+        (
+            ok(&o),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+            text,
+        )
+    };
+    // Beside the project, for the run without a user folder.
+    let tools = p.with_file_name("tools");
+    std::fs::create_dir_all(&tools).unwrap();
+    std::fs::copy(user.join("tools/shop.toml"), tools.join("shop.toml")).unwrap();
+    std::fs::remove_file(user.join("tools/shop.toml")).unwrap();
+
+    let dir = user.to_str().unwrap();
+    let (done, e, plain) = run(dir);
+    assert!(done, "{e}");
+    let post = user.join("built-in/posts/linuxcnc.post.toml");
+    let original = std::fs::read_to_string(&post).unwrap();
+    std::fs::write(&post, format!("{original}# mine\n")).unwrap();
+    let (done, e, text) = run(dir);
+    assert!(done, "{e}");
+    assert!(
+        text.contains("(Changed built-in post: fluut/linuxcnc)"),
+        "{text}"
+    );
+    assert!(!run("none").2.contains("Changed built-in"));
+    assert!(!plain.contains("Changed built-in"));
+    // An error in it: no program, and the line.
+    std::fs::write(&post, "id = [\n").unwrap();
+    let (done, e, text) = run(dir);
+    assert!(!done && text.is_empty());
+    assert!(e.contains("linuxcnc.post.toml:"), "{e}");
+    assert!(run("none").0);
+}

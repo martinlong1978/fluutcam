@@ -32,7 +32,7 @@ Scripts from other people are untrusted (01 §1.7). The engine runs with:
   picks in a dialog (in the app) or passes as arguments (headless);
 - limits on operations, call depth, string and array size, and run time (configurable; defaults
   set so normal jobs never hit them);
-- no access to settings outside the project, and no ability to change built-in definitions.
+- no access to settings outside the project, and no ability to change the files of built-in definitions.
 
 The first time a script that did not come from the user's own library runs, the app shows its
 source and the file locations it may write, and asks for confirmation.

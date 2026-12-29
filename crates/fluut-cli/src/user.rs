@@ -6,8 +6,9 @@
 //! ([`fluut_core::user_dir::user_dir`]; `FLUUT_DATA_DIR` names another).
 
 use fluut_core::OpenOptions;
+use fluut_core::builtins::Builtins;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Once, OnceLock};
 
 /// What `--user-dir` chose: a folder, or `None` for no user folder.
 static CHOSEN: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -43,10 +44,24 @@ pub fn current() -> Option<PathBuf> {
         .unwrap_or_else(fluut_core::user_dir::user_dir)
 }
 
-/// Options that open a project with this run's user folder.
+/// Options that open a project with this run's user folder. The first call
+/// writes the definitions that FluutCAM ships into it (D06 §4.1a).
 pub fn open_options() -> OpenOptions {
+    static STARTED: Once = Once::new();
+    let user_dir = current();
+    if let Some(u) = &user_dir {
+        STARTED.call_once(|| {
+            let b = Builtins::in_user_dir(u);
+            if let Some(e) = b.start().error {
+                eprintln!(
+                    "note: the built-in definitions cannot be written to {}: {e}",
+                    b.folder().display()
+                );
+            }
+        });
+    }
     OpenOptions {
-        user_dir: current(),
+        user_dir,
         ..OpenOptions::default()
     }
 }

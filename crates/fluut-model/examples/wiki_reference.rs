@@ -689,7 +689,8 @@ fn is_code(s: &str) -> bool {
     let of = [
         "param", "cam", "setup", "project", "model", "sim", "post", "inlay",
     ];
-    if !of.contains(&first) && !s.starts_with("import.craftx.") {
+    let also = ["import.craftx.", "def.builtin."];
+    if !of.contains(&first) && !also.iter().any(|a| s.starts_with(a)) {
         return false;
     }
     s.contains('.')
@@ -937,6 +938,7 @@ fn diagnostics_page(cat: &BTreeMap<String, String>, tx: &Texts) -> String {
             "project",
             "The project: its machine and tool libraries (`project`)",
         ),
+        ("def", "Changed built-in definitions (`def`)"),
         ("model", "Project and model files (`model`)"),
         ("inlay", "Inlays (`inlay`)"),
         ("sim", "Simulation (`sim`)"),

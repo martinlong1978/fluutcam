@@ -52,8 +52,10 @@ mixins (feature fragments, combinable):
   fluut/mixin/laser
 ```
 
-Users never edit built-in layers. They extend them. A built-in layer change ships as a new
-version.
+Users normally extend the built-in layers. They can also change them: each is a file in the folder
+`built-in` of the user folder (D06 §4.1a, #226). An update never replaces a changed file, a program
+made with one says so (§5.9), and a file with an error stops what uses it. A built-in layer change
+ships as a new version.
 
 ### 5.2.2 Merge rules
 
@@ -119,7 +121,7 @@ feature invites, and the rules that address them:
 
 | Failure mode | Rule |
 |---|---|
-| Editing a base silently changes every child's output | `extends` names a major version (`@1`; versions are `major.minor`, only a major bump may change output). Built-in layers are immutable. Each posted program records the exact resolved layer versions (§5.9). When a base changes, dependent posts are flagged "changed since last verified". |
+| Editing a base silently changes every child's output | `extends` names a major version (`@1`; versions are `major.minor`, only a major bump may change output). A built-in layer changes only with a new FluutCAM or by the user's own hand, which the program's header then says. Each posted program records the exact resolved layer versions (§5.9). When a base changes, dependent posts are flagged "changed since last verified". |
 | Base file missing or renamed on another PC | Missing parent is an error (§5.2.2). Projects store the resolved post snapshot, so a project still posts identically on a machine without the library. |
 | Nobody can tell where a line came from | `explain` view: for every block line and word setting, show the layer that supplied it. |
 | Need to share one file | `flatten` export: writes a standalone post with no `extends`. |
@@ -820,12 +822,15 @@ The post engine is the only place toolpath coordinates are rounded (01 §1.2a).
 
 Every output file starts with a comment block (in the post's comment syntax) recording:
 FluutCAM version, project name, resolved post id, each layer id and version, and a hash of
-the resolved post.
+the resolved post. For each built-in post, mixin or machine that the user changed and the program is
+made with, one more line: `Changed built-in post: fluut/grbl`. When this FluutCAM has a newer
+original of one, posting also warns (`newer_originals`), because the original may correct an error.
 
 Risk: verbatim command lines in user-editable posts
 can inject arbitrary machine commands. Rules:
 
-- Built-in layers are read-only and integrity-checked (hash) at load.
+- Built-in layers are embedded in the program. A file of one that the user changed is found by its
+  hash and named in the program's header.
 - When a user or imported layer has changed since the project was last posted, the user sees
   a diff of the resolved post before posting.
 - Imported posts are marked `origin = "imported"` until the user has reviewed them.

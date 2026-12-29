@@ -35,18 +35,15 @@ fn posts_lists_every_post_with_layer_version_axes_and_the_untested_badge() {
 }
 
 #[test]
-fn a_built_in_post_is_read_only_and_copied_to_the_project() {
+fn a_built_in_post_without_a_user_folder_is_copied_to_the_project() {
     let (mut h, dir, _) = opened_with("p_copy", false, &[]);
     open_window(&mut h);
     click(&mut h, "RS-274/NGC G-code");
     h.run_steps(3);
-    see(
-        &h,
-        "Built-in posts cannot be changed. Make a copy to change it.",
-    );
+    see_contains(&h, "Editing is off: there is no user folder");
     assert!(h.query_by_label("Delete post").is_none());
     assert!(h.query_by_label("Open in text editor").is_none());
-    click(&mut h, "Make a copy to edit");
+    click(&mut h, "Make a copy");
     until(&mut h, |s| {
         s.post_defs.iter().any(|e| e.def.id == "user/gcode-copy")
     });

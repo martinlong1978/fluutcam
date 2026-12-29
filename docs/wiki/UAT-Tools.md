@@ -192,14 +192,14 @@ Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `fli
 - **Expected:** The window "Tools" lists "Starter tools" (`fluut/starter@1 · Built-in`), "The user's shop" (`shop@1 · User folder`) and "Test shop" (`shop@1 · Project`), each with its tools below and a line such as "Flat, 6 mm, T1". Only "The user's shop", whose id and version the project's library has too, says "Replaced: a tool library with the same id…", and its tools are marked replaced.
 - [ ] Pass
 
-### UAT-TLS-19 A built-in library is read-only and copied
+### UAT-TLS-19 A built-in library is changed and copied
 
 - **Preconditions:** UAT-TLS-18 done.
 - **Steps:**
   1. Click "Starter tools", then its tool "6 mm ball end mill".
-  2. Try to type in **Diameter**. Look at **Save** and **Delete tool**.
-  3. Click "Starter tools" again and click **Make a copy to edit**.
-- **Expected:** Step 1: the details say "Built-in tool libraries cannot be changed. Make a copy to change it." Step 2: the fields are greyed out, with its cutting data for MDF shown; **Save** and **Delete tool** are greyed out. Step 3: the note says "Made user/starter-copy in tools/starter-copy.toml."; the project's `tools` folder has `starter-copy.toml`; "Copy of Starter tools" (`user/starter-copy@1 · Project`) is in the list and selected, with **Add tool**. **Make a copy in the user folder** puts the copy in `userdata/tools` instead.
+  2. Look at **Diameter**, **Save** and **Delete tool**.
+  3. Click "Starter tools" again and click **Make a copy**.
+- **Expected:** Step 1: the details say "File: built-in/tools/starter.tools.toml" and that a copy is the better way. Step 2: the fields can be typed in; **Delete tool** is enabled. Step 3: the note says "Made user/starter-copy in tools/starter-copy.toml."; the project's `tools` folder has `starter-copy.toml`; "Copy of Starter tools" (`user/starter-copy@1 · Project`) is in the list and selected, with **Add tool**. **Make a copy in the user folder** puts the copy in `userdata/tools` instead.
 - [ ] Pass
 
 ### UAT-TLS-20 Edit and save a tool
@@ -251,7 +251,7 @@ Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `fli
 - **Preconditions:** A computer where FluutCAM cannot find a user folder (the environment variables `FLUUT_DATA_DIR`, `LOCALAPPDATA` and `HOME` all unset).
 - **Steps:**
   1. Open a project and the Tools window. Click "Starter tools".
-- **Expected:** **Make a copy to edit** works; **Make a copy in the user folder** and **Copy a library to the user folder…** are greyed out.
+- **Expected:** **Make a copy** works; **Make a copy in the user folder** and **Copy a library to the user folder…** are greyed out.
 - [ ] Pass
 
 ### UAT-TLS-25 The window with the keyboard
@@ -281,4 +281,14 @@ Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `fli
   3. In the window change the tool's name and click **Save**. Look at the file.
   4. Click **Load the new values**. Change the name again and click **Save**.
 - **Expected:** Step 3 says "Not saved: this tool has changed in its file", and the file is as you left it in step 2. After step 4 the form has the diameter of step 2, and the file has that diameter and the new name.
+- [ ] Pass
+
+### UAT-TLS-28 Tools of a built-in library: change, reset, repair
+
+- **Preconditions:** A project open, the Tools window open.
+- **Steps:**
+  1. Change the name of "6 mm flat end mill" in "Starter tools" and **Save**. Click the library, **Add tool**, then delete the new tool.
+  2. Right-click the library and click **Reset to original**, then **Reset**.
+  3. Type `[` on a line of its own at the end of `built-in/tools/starter.tools.toml`, save and wait a few seconds. Select the row `fluut/starter` and click **Reset to original**, then **Reset**.
+- **Expected:** Step 1: the library says **Changed**, and the file keeps its comments. Step 2: the old name is back and the mark is gone. Step 3: the row says **Error** with the line; after the reset the tools are back.
 - [ ] Pass

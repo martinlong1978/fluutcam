@@ -420,6 +420,7 @@ pub fn prepare(input: &StrategyInput, selection: Option<(f64, f64)>) -> Result<P
     let heights = params.heights.resolve(&env).ok();
     let cx = ValidateCx {
         tool: Some(input.tool),
+        tool_problem: None,
         material: input.material,
         setup_kind: input.setup_kind,
         heights: heights.as_ref(),

@@ -27,6 +27,7 @@ use crate::vm::templates;
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::artwork::{Lying, Summary, summary};
+use fluut_core::builtins::{BuiltinFile, Builtins};
 use fluut_core::fluut_sim::{Check, Monitor, Player, Step, StockMesh};
 use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
@@ -194,6 +195,11 @@ pub struct Snapshot {
     /// The linked models' files and the hashes the project holds, for
     /// change detection.
     pub linked_files: Vec<fluut_core::watch::LinkedFile>,
+    /// The definitions that FluutCAM ships, with the state of their files in
+    /// the user folder (#226); empty without a user folder.
+    pub built_in_files: Arc<Vec<BuiltinFile>>,
+    /// Those files with their hashes as read, for the window's watch.
+    pub built_in_watched: Vec<fluut_core::watch::LinkedFile>,
     /// Per toolpath: its named picks that are no longer in the model.
     pub broken: BTreeMap<String, Vec<fluut_core::BrokenPick>>,
     /// Per toolpath and Setup: its own picks that may mean something else
@@ -471,6 +477,10 @@ pub(crate) fn spawn(
     std::thread::Builder::new()
         .name("fluut-session".into())
         .spawn(move || {
+            // Before the first project reads them (D06 §4.1a).
+            if let Some(u) = &user_dir {
+                Builtins::in_user_dir(u).start();
+            }
             let mut w = Worker {
                 tx: ev_tx,
                 wake,
@@ -741,6 +751,7 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::WriteProgram(cx, p, files, old) => {
+                self.refresh_built_in();
                 let outcome = if self.out_of_date(&p) {
                     Outcome::Stale
                 } else {
@@ -1049,7 +1060,7 @@ impl Worker {
         } else {
             None
         };
-        match Session::new_project(path, units, machine) {
+        match Session::new_project_in(path, units, machine, self.user_dir.as_deref()) {
             Ok(mut session) => {
                 if let Some(l) = lock {
                     session.attach_lock(l);
@@ -1405,12 +1416,22 @@ impl Worker {
         }
     }
 
-    /// Whether the project, or the post it uses, is no longer what `p` was
-    /// made from.
+    /// A shipped definition may have changed in its file since the window
+    /// last looked (#226).
+    fn refresh_built_in(&mut self) {
+        let st = self.state.as_mut();
+        if st.is_some_and(|st| st.session.refresh_built_in()) {
+            self.snapshot();
+        }
+    }
+
+    /// Whether the project, or a definition it uses, is no longer what `p`
+    /// was made from.
     fn out_of_date(&self, p: &Program) -> bool {
         self.state.as_ref().is_none_or(|st| {
             // The machine's definition may name another post by now.
             st.session.project != p.project
+                || st.session.definitions_key(&p.post) != p.made_with
                 || !p.named
                     && st
                         .session
@@ -1421,6 +1442,7 @@ impl Worker {
 
     /// Calculates what is stale (with progress and cancel), then posts.
     fn post(&mut self, cx: &JobCx, req: &PostRequest) -> Outcome {
+        self.refresh_built_in();
         // Decided here, from the project this program is made of (#127).
         let Some(st) = self.state.as_ref() else {
             return Outcome::Failed(vec![no_project()]);
@@ -1462,6 +1484,7 @@ impl Worker {
             return Outcome::Programmed(Box::new(Program {
                 extension: crate::posts::extension_in(posts, id),
                 named: req.post.is_some(),
+                made_with: st.session.definitions_key(&post),
                 post: post.clone(),
                 files: output.files,
                 warnings: output.warnings,
@@ -1897,12 +1920,11 @@ impl State {
                 (whole.unwrap_or(t), t)
             });
             for (whole, t) in all {
-                let tool = self.session.tools.get(&t.tool);
                 let cx = ValidateCx {
                     material: materials.get(&s.id).map(String::as_str),
                     setup_kind: kinds.get(&s.id).copied().unwrap_or(SetupKind::ThreeAxis),
                     machine: limits.get(&s.id),
-                    ..ValidateCx::new(tool)
+                    ..ValidateCx::of(&self.session.tools, &t.tool)
                 };
                 let mut diags = validate(t, &cx);
                 // Known before the calculation says it too.
@@ -2139,6 +2161,8 @@ impl State {
             redo_ids: self.session.history_ids().1,
             links: self.links(),
             linked_files: self.session.linked_files(),
+            built_in_files: self.session.built_in_files().clone(),
+            built_in_watched: self.session.built_in_watched().to_vec(),
             broken,
             unproven,
             rotary_clamp: self

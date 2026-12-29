@@ -231,7 +231,7 @@ Rules:
 - App settings: TOML in the OS config dir (`directories` crate), e.g. units default, theme,
   update-check opt-out, crash-report consent.
 - Definition library: user library dir (OS data dir) layered over built-ins embedded in the
-  binary (`include_dir`), read-only.
+  binary, which are also files in its folder `built-in` that the user may change (D06 §4.1a).
 - Logs and crash dumps: OS data dir.
 
 ## 8. Tests

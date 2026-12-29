@@ -269,7 +269,7 @@ impl Font {
 
     /// The single-line font that FluutCAM brings.
     pub fn builtin_line() -> Font {
-        let text = crate::linefont::BUILTIN.replace('\r', "");
+        let text = crate::linefont::BUILTIN_FONT.1.replace('\r', "");
         let line = crate::linefont::parse(text.as_bytes()).expect("the built-in font reads");
         Font::from_line(line, file_hash(text.as_bytes()))
     }

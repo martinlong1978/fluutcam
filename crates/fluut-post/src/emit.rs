@@ -1144,6 +1144,17 @@ impl<'a> Emitter<'a> {
             }
             files.push(text);
         }
+        for c in &self.job.provenance.changed {
+            if c.newer_original {
+                let args = vec![("kind", c.kind.to_owned()), ("id", c.id.clone())];
+                let id = "post-reason-newer-original";
+                self.fallbacks.record(
+                    WarningKind::NewerOriginals,
+                    None,
+                    Reason::Message { id, args },
+                );
+            }
+        }
         PostOutput {
             warnings: self.fallbacks.group(self.job, &self.cp.warnings),
             files,
@@ -1848,6 +1859,9 @@ impl<'a> Emitter<'a> {
         }
         if !p.hash.is_empty() {
             body.push(format!("Post hash: {}", p.hash));
+        }
+        for c in &p.changed {
+            body.push(format!("Changed built-in {}: {}", c.kind, c.id));
         }
         for b in body {
             for line in self.comment_lines(&b, false) {

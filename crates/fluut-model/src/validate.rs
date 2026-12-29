@@ -14,7 +14,7 @@ use crate::resolve::{
     TabMode, WallPass, control_lead_min, resolve,
 };
 use crate::sheet;
-use crate::tools::{Tool, ToolShape};
+use crate::tools::{Tool, ToolShape, ToolStore};
 
 /// Machine limits used by the machine rules (spec 02 §2.3).
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -66,6 +66,8 @@ impl CycleSet {
 #[derive(Copy, Clone, Debug)]
 pub struct ValidateCx<'a> {
     pub tool: Option<&'a Tool>,
+    /// Why there is no tool, where its library has an error.
+    pub tool_problem: Option<&'a str>,
     pub material: Option<&'a str>,
     pub setup_kind: SetupKind,
     pub heights: Option<&'a ResolvedHeights>,
@@ -78,12 +80,21 @@ impl<'a> ValidateCx<'a> {
     pub fn new(tool: Option<&'a Tool>) -> ValidateCx<'a> {
         ValidateCx {
             tool,
+            tool_problem: None,
             material: None,
             setup_kind: SetupKind::ThreeAxis,
             heights: None,
             stock_bottom: None,
             machine: None,
             post: None,
+        }
+    }
+
+    /// The tool `r` of `tools`, or why its library cannot be used.
+    pub fn of(tools: &'a ToolStore, r: &str) -> ValidateCx<'a> {
+        ValidateCx {
+            tool_problem: tools.problem(r),
+            ..ValidateCx::new(tools.get(r))
         }
     }
 }
@@ -160,6 +171,11 @@ pub fn validate(tp: &Toolpath, cx: &ValidateCx) -> Vec<Diagnostic> {
                 "param.tool.missing",
                 if tp.tool.is_empty() {
                     "the toolpath has no tool".to_owned()
+                } else if let Some(why) = cx.tool_problem {
+                    format!(
+                        "the library of the tool `{}` cannot be used: {why}",
+                        tp.tool
+                    )
                 } else {
                     format!("tool `{}` is not in any loaded tool library", tp.tool)
                 },

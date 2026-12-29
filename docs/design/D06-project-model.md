@@ -182,13 +182,52 @@ attributes on the struct fields.
 ### 4.1 Library layers
 
 ```
-built-in   (embedded in the binary, read-only, hash-checked)  ── fluut/…
+built-in   (embedded in the binary; a file the user changed in
+            <user dir>/built-in takes its place, §4.1a)        ── fluut/…
 user       (OS data dir: posts/, machines/, tools/, templates/, scripts/) ── user/…
 imported   (user dir, origin = imported)                       ── user/… with origin
 project    (optional: definitions stored beside the project)   ── project/…
 ```
 
 As built (#63): the user layer is FluutCAM's data folder (`fluut_core::user_dir`; `FLUUT_DATA_DIR` overrides it), which the window and `fluut` pass in `OpenOptions::user_dir`; `fluut --user-dir <folder>|none` replaces it. The order is project, then user, then built-in. The Machines window lists a machine's layer and saves machines to the user folder as well as the project; browsing user tools and posts in the Library tab is later work.
+
+### 4.1a The built-in definitions as files
+
+As built (#226, `fluut_core::builtins`). All that FluutCAM ships (posts and their mixins, machines, the starter tools, the line font) is also a set of files in `<user dir>/built-in`, with their comments, for the user to read and change:
+
+```
+built-in/originals.toml                                  the record
+built-in/posts/<rest>.post.toml          fluut/<rest>    mixins: posts/mixin/…
+built-in/machines/<rest>.machine.toml    fluut/<rest>
+built-in/tools/<rest>.tools.toml         fluut/<rest>
+built-in/fonts/<rest>.linefont           fluut/<rest>
+```
+
+The binary keeps the originals. The record holds for each file `original`, the hash of the original it came from, and `version`, the FluutCAM that wrote it. Files are compared by content, without a byte order mark and with `\n` line ends; dates count for nothing. With F the file, C this version's original, O the recorded one, W the recorded version and V this version:
+
+| Case | State | Used | At a start |
+|---|---|---|---|
+| no file | missing | the original | written |
+| F = C | original | the original | the record is brought up to date, unless W > V |
+| F = O, not C, W ≤ V | original | the original | replaced by C |
+| F = O, not C, W > V | from a newer version | the original (of V) | left alone |
+| anything else, O = C or W > V | changed | the file | left alone |
+| anything else, O ≠ C or unknown | changed, newer original | the file | left alone |
+
+So the program never depends on the write: a folder that cannot be written to costs one line in the log. Only a start of a program writes (the window's session thread, the first command of `fluut` that opens a project), and **Reset**, **Keep mine** and a save in the window. They hold a file lock in the folder (`.lock`) and replace each file whole; the record goes last. A file that is no longer shipped is removed if no one changed it.
+
+A changed file is checked when it is read: valid TOML, the same `format`, `id` and major version. One that fails is in the library with its error, and every lookup of it gives that error with the file and line; the original never takes its place silently, for a program must not come from another post than the user sees. The definitions that do not use it work. Errors that only the merged definition shows (`Post::load`, `CompiledPost::compile`, a machine's fields) name the line of the key in the changed layer that gives it.
+
+`Resolved::changed` carries the changed layers to the output (spec 05 §5.9). Changed tools and machines are part of the result hashes as any others are; a program that is made and not written yet is compared by `Session::definitions_key`.
+
+| Code | Sev | Rule |
+|---|---|---|
+| `def.builtin.broken` | W | the changed file of a built-in definition cannot be used; what uses it is refused |
+| `def.builtin.newer` | W | the original of a changed file has changed since |
+| `def.builtin.unknown_file` | W | a definition file in `built-in` that FluutCAM does not ship |
+| `def.builtin.unknown_key` | W | a changed tool library has a key FluutCAM does not know |
+
+The window looks at the files on focus and every two seconds with focus, as it does for linked models, and reads the definitions again after a change. The files of the user's own folders are still read again only with **Reload**.
 
 ### 4.2 Versions
 

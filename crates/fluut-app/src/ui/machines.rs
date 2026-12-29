@@ -8,11 +8,12 @@
 //! There is no path field: a new machine goes into the project's
 //! `machines/` folder under a name made from its id.
 
-use super::{UiState, help};
+use super::{UiState, built_in, help};
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
 use crate::posts::{PostChoice, badge, untested_note, untested_short};
 use crate::text::{data, tr, tr_args};
+use crate::vm::built_in::{BuiltInCommand, BuiltIns};
 use crate::vm::machines::options::{OptionEntry, OptionRow};
 use crate::vm::machines::{
     AxisField, Destination, Errors, Field, MachineEditor, MachineForm, MachineRow, SaveError,
@@ -225,32 +226,24 @@ fn heading(ui: &mut egui::Ui, id: &str) {
     ui.label(RichText::new(tr(id)).strong());
 }
 
-/// The form of the selected machine. Returns the folder a copy was asked
-/// for (**Make a copy…**, **Copy to…**), if any; `user` is whether there is
-/// a user folder to copy to.
-fn form(
-    ui: &mut egui::Ui,
-    e: &mut MachineEditor,
-    row: &MachineRow,
-    posts: &[PostChoice],
-    errors: &Errors,
-    user: bool,
-) -> Option<Destination> {
-    let unit = e.unit;
+/// What the pane of a machine asked for.
+#[derive(Default)]
+struct Head {
+    /// The folder a copy was asked for (**Make a copy**, **Copy to…**).
+    copy: Option<Destination>,
+    command: Option<BuiltInCommand>,
+}
+
+/// The copy buttons of a machine, in its pane and on its menu; `user` is
+/// whether there is a user folder to copy to.
+fn copy_buttons(ui: &mut egui::Ui, row: &MachineRow, user: bool) -> Option<Destination> {
     let mut copy = None;
-    ui.label(RichText::new(&row.name).heading());
-    match &row.file {
-        Some(f) => {
-            ui.label(RichText::new(where_stored(row, f)).weak());
-        }
-        None => {
-            ui.label(RichText::new(tr("machines-read-only")).color(c(brand::AMBER)));
-        }
-    }
     ui.horizontal_wrapped(|ui| {
         for to in destinations(row) {
             let (label, help) = match (to, row.builtin) {
-                (Destination::Project, true) => ("machines-make-copy", "machines-read-only"),
+                (Destination::Project, true) => {
+                    ("machines-make-copy", "built-in-copy-hint-machine")
+                }
                 (Destination::User, true) => {
                     ("machines-make-user-copy", "machines-copy-to-user-help")
                 }
@@ -262,6 +255,8 @@ fn form(
                 }
             };
             let enabled = to == Destination::Project || user;
+            // A machine that does not resolve makes no copy that would.
+            let enabled = enabled && !(row.builtin && row.problem.is_some());
             if ui
                 .add_enabled(enabled, egui::Button::new(tr(label)))
                 .on_hover_text(tr(help))
@@ -271,6 +266,37 @@ fn form(
             }
         }
     });
+    copy
+}
+
+/// The file of a machine that is one: the user's, the project's or the
+/// built-in one.
+fn path_of<'a>(row: &'a MachineRow, built_ins: &'a BuiltIns) -> Option<&'a Path> {
+    match &row.file {
+        Some(f) => Some(f),
+        None => built_ins.file(&row.id).map(|f| f.path.as_path()),
+    }
+}
+
+/// The name, the file, the marks and the buttons of the selected machine.
+fn head(ui: &mut egui::Ui, row: &MachineRow, built_ins: &BuiltIns, user: bool) -> Head {
+    let file = row.builtin.then(|| built_ins.file(&row.id)).flatten();
+    ui.label(RichText::new(&row.name).heading());
+    match &row.file {
+        Some(f) => {
+            ui.label(RichText::new(where_stored(row, f)).weak());
+        }
+        None => built_in::notes(ui, built_ins, file, "built-in-copy-hint-machine"),
+    }
+    Head {
+        copy: copy_buttons(ui, row, user),
+        command: built_in::command_buttons(ui, built_ins, file, path_of(row, built_ins)),
+    }
+}
+
+/// The form of the selected machine.
+fn form(ui: &mut egui::Ui, e: &mut MachineEditor, posts: &[PostChoice], errors: &Errors) {
+    let unit = e.unit;
     if let Some(p) = &e.extends {
         ui.label(RichText::new(tr_args("machines-extends", &[("parent", p)])).weak());
     }
@@ -297,7 +323,12 @@ fn form(
         );
     });
     if e.id_locked && !e.read_only() {
-        ui.label(RichText::new(tr("machines-id-locked")).weak());
+        let why = if e.built_in.is_some() {
+            "machines-id-built-in"
+        } else {
+            "machines-id-locked"
+        };
+        ui.label(RichText::new(tr(why)).weak());
     }
     dropped_note(ui, e, posts);
     if let Some(note) = untested_note(posts, &e.form.post)
@@ -361,7 +392,6 @@ fn form(
 
     heading(ui, "machines-group-axes");
     axes(ui, e, errors);
-    copy
 }
 
 /// A check box row for `field`, named by its label.
@@ -794,29 +824,50 @@ fn where_stored(row: &MachineRow, file: &Path) -> String {
     }
 }
 
+/// What the list of machines asked for.
+#[derive(Default)]
+struct Listed {
+    pick: Option<String>,
+    copy: Option<(usize, Destination)>,
+    /// A command of the row's menu, and the row.
+    command: Option<(usize, BuiltInCommand)>,
+}
+
 /// The list of machines, and New machine from….
 fn list(
     ui: &mut egui::Ui,
     rows: &[MachineRow],
     selected: Option<&str>,
     user: bool,
-) -> (Option<String>, Option<(usize, Destination)>) {
-    let mut pick = None;
-    let mut copy = None;
+    built_ins: &BuiltIns,
+) -> Listed {
+    let mut asked = Listed::default();
     egui::ScrollArea::vertical()
         .id_salt("machines_list")
         .max_height(BODY - FOOT)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            for r in rows {
+            for (i, r) in rows.iter().enumerate() {
                 let on = selected == Some(r.key.as_str());
-                if ui
+                let file = r.builtin.then(|| built_ins.file(&r.id)).flatten();
+                let item = ui
                     .selectable_label(on, RichText::new(&r.name).strong())
-                    .on_hover_text(data(&r.reference))
-                    .clicked()
-                {
-                    pick = Some(r.key.clone());
+                    .on_hover_text(data(&r.reference));
+                if item.clicked() || item.secondary_clicked() {
+                    asked.pick = Some(r.key.clone());
                 }
+                // The buttons of its pane.
+                item.context_menu(|ui| {
+                    if let Some(to) = copy_buttons(ui, r, user) {
+                        asked.copy = Some((i, to));
+                        ui.close();
+                    }
+                    let path = path_of(r, built_ins);
+                    if let Some(c) = built_in::command_buttons(ui, built_ins, file, path) {
+                        asked.command = Some((i, c));
+                        ui.close();
+                    }
+                });
                 let layer = match r.layer {
                     LayerKind::BuiltIn => tr("machines-builtin"),
                     LayerKind::User => tr("machines-user"),
@@ -827,6 +878,7 @@ fn list(
                         .small()
                         .weak(),
                 );
+                built_in::marks(ui, file);
                 if r.overridden {
                     ui.label(RichText::new(tr("machines-overridden")).small().weak());
                 }
@@ -851,14 +903,14 @@ fn list(
             ui.menu_button(tr(label), |ui| {
                 for (i, r) in rows.iter().enumerate() {
                     if r.problem.is_none() && ui.button(&r.name).clicked() {
-                        copy = Some((i, to));
+                        asked.copy = Some((i, to));
                         ui.close();
                     }
                 }
             });
         });
     }
-    (pick, copy)
+    asked
 }
 
 /// Makes a machine from `from` in the folder `to` names and selects it once
@@ -910,13 +962,17 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         .map(Path::to_path_buf)
         .unwrap_or_default();
     let user = jobs.user_dir.is_some();
-    state.machines.sync(&rows, defs, &snap.posts, unit);
+    let built_ins = built_in::view(jobs, state);
+    state
+        .machines
+        .sync(&rows, defs, &snap.posts, unit, &built_ins);
     let mut keep_open = true;
     let mut picked = None;
     let mut copy_row: Option<(usize, Destination)> = None;
     let mut save = false;
     let mut reload = false;
     let mut close = false;
+    let mut command: Option<(usize, BuiltInCommand)> = None;
     egui::Window::new(tr("machines-title"))
         .id(egui::Id::new("machines_window"))
         .open(&mut keep_open)
@@ -944,9 +1000,10 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 ui.set_height(BODY);
                 ui.vertical(|ui| {
                     ui.set_width(250.0);
-                    let (pick, copy) = list(ui, &rows, w.selected.as_deref(), user);
-                    picked = pick;
-                    copy_row = copy;
+                    let asked = list(ui, &rows, w.selected.as_deref(), user, &built_ins);
+                    picked = asked.pick;
+                    copy_row = asked.copy;
+                    command = asked.command;
                 });
                 ui.separator();
                 ui.vertical(|ui| {
@@ -954,9 +1011,21 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                         .selected
                         .as_ref()
                         .and_then(|k| rows.iter().find(|r| &r.key == k));
-                    let (Some(row), Some(e)) = (row, w.editor.as_mut()) else {
-                        if let Some(p) = row.and_then(|r| r.problem.as_ref()) {
-                            ui.label(RichText::new(p).color(c(brand::RED)));
+                    let Some(row) = row else {
+                        return;
+                    };
+                    let index = rows.iter().position(|r| r.key == row.key);
+                    let mut head_of = |ui: &mut egui::Ui| {
+                        let asked = head(ui, row, &built_ins, user);
+                        if let Some(i) = index {
+                            copy_row = asked.copy.map(|to| (i, to)).or(copy_row.take());
+                            command = asked.command.map(|c| (i, c)).or(command.take());
+                        }
+                    };
+                    let Some(e) = w.editor.as_mut() else {
+                        head_of(ui);
+                        if let Some(p) = &row.problem {
+                            ui.add(egui::Label::new(RichText::new(p).color(c(brand::RED))).wrap());
                         }
                         return;
                     };
@@ -971,11 +1040,8 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                         .max_height(BODY - FOOT)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            if let Some(to) = form(ui, e, row, &snap.posts, &errors, user)
-                                && let Some(i) = rows.iter().position(|r| r.key == row.key)
-                            {
-                                copy_row = Some((i, to));
-                            }
+                            head_of(ui);
+                            form(ui, e, &snap.posts, &errors);
                         });
                     ui.separator();
                     ui.horizontal(|ui| {
@@ -1051,8 +1117,16 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
     {
         make(jobs, state, from, &rows, to, &dir);
     }
+    if let Some((i, command)) = command
+        && let Some(row) = rows.get(i)
+    {
+        let id = row.builtin.then_some(row.id.as_str());
+        let path = path_of(row, &built_ins);
+        built_in::run(command, jobs, state, &built_ins, id, &row.name, path);
+    }
     if close || !keep_open {
         state.machines.close();
+        built_in::look_again(state);
     }
 }
 

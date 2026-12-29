@@ -205,6 +205,9 @@ pub struct PostRequest {
 pub struct Program {
     /// The post it was made with: its reference.
     pub post: String,
+    /// The post, the machine and the tools it was made with
+    /// ([`fluut_core::Session::definitions_key`]).
+    pub made_with: String,
     /// The request named the post; it is not the project's to change.
     pub named: bool,
     /// The extension of the post's files, without the dot.

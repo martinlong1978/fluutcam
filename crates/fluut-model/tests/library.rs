@@ -3,9 +3,10 @@
 //! The definition library (D06 §4, §8): layers, versions, machines and
 //! tool libraries.
 
-use fluut_model::defs::{DefError, DefRef, DefWarning, LayerId};
+use fluut_model::defs::{ChangedFile, DefError, DefRef, DefWarning, LayerId};
 use fluut_model::library::{DefKind, LayerKind, Library};
 use fluut_model::machine::{BUILTIN_MACHINES, ChangerKind, Direction};
+use fluut_model::tools::ToolLibrary;
 
 fn r(s: &str) -> DefRef {
     DefRef::parse(s).unwrap()
@@ -409,4 +410,74 @@ fn a_rotary_axis_may_ask_to_unwind() {
         .machine(&r("fluut/generic-4axis-router@1"))
         .unwrap();
     assert!(m.fields.axis.rotary[0].continuous && !m.fields.axis.rotary[0].unwind);
+}
+
+/// The built-in library with the changed file `text` of `id`.
+fn with_changed(kind: DefKind, id: &str, text: &str, error: Option<&str>) -> Library {
+    let mut l = Library::new();
+    for (i, t) in BUILTIN_MACHINES {
+        if i != id {
+            l.add(DefKind::Machine, LayerKind::BuiltIn, i, t).unwrap();
+        }
+    }
+    let file = ChangedFile {
+        id: id.to_owned(),
+        file: "built-in/m.toml".to_owned(),
+        text: text.to_owned(),
+        newer_original: false,
+        error: error.map(str::to_owned),
+    };
+    let v = fluut_model::Version::parse("1.0").unwrap();
+    l.add_changed(kind, v, file).unwrap();
+    l
+}
+
+#[test]
+fn a_changed_built_in_machine_is_used_and_its_errors_have_a_line() {
+    let id = "fluut/generic-3axis-router";
+    let r = DefRef::parse(id).unwrap();
+    let text = BUILTIN_MACHINES[0].1;
+    let mine = text.replacen("homed   = false", "homed = true", 1);
+    let m = with_changed(DefKind::Machine, id, &mine, None)
+        .machine(&r)
+        .unwrap();
+    assert!(m.fields.homed);
+    assert_eq!(m.resolved.changed.len(), 1);
+    // A value of the wrong type: the file, its line and the key.
+    let wrong = format!("{text}\n[park]\nat_end = 3\n");
+    let line = wrong.lines().position(|l| l == "at_end = 3").unwrap() + 1;
+    let e = with_changed(DefKind::Machine, id, &wrong, None)
+        .machine(&r)
+        .unwrap_err();
+    let e = e.to_string();
+    assert!(e.starts_with(&format!("built-in/m.toml:{line}: ")), "{e}");
+    // A file that cannot be used at all: its error, never the original.
+    let l = with_changed(DefKind::Machine, id, "nonsense", Some("m.toml:1: what"));
+    assert_eq!(l.machine(&r).unwrap_err().to_string(), "m.toml:1: what");
+}
+
+/// The tools of a built-in library whose file has an error are missing with
+/// that error, those of a library that extends it too.
+#[test]
+fn a_built_in_tool_library_with_an_error_says_why_its_tools_are_missing() {
+    let mut l = Library::new();
+    let file = ChangedFile {
+        id: "fluut/starter".to_owned(),
+        file: "s.toml".to_owned(),
+        text: String::new(),
+        newer_original: false,
+        error: Some("s.toml:4: what".to_owned()),
+    };
+    l.add_changed_tools(None, file);
+    let mine = "format = \"fluut.tools/1\"\nid = \"user/a\"\nextends = \"fluut/starter@1\"\n\
+                [[tool]]\nid = \"own\"\nshape = \"flat\"\ndiameter = 3\n";
+    l.add_tools(LayerKind::User, ToolLibrary::parse(mine).unwrap().0)
+        .unwrap();
+    let s = l.tools();
+    for r in ["fluut/starter@1#flat-6", "user/a@1#flat-6"] {
+        assert!(s.get(r).is_none());
+        assert_eq!(s.problem(r), Some("s.toml:4: what"), "{r}");
+    }
+    assert_eq!(s.problem("user/a@1#own"), None);
+    assert_eq!(s.problem("user/none@1#x"), None);
 }

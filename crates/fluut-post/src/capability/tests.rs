@@ -22,8 +22,12 @@ fn every_fallback_kind_belongs_to_one_capability() {
             .into_iter()
             .filter(|c| c.warnings().contains(&k))
             .count();
-        // These two are no fault of what the post can write.
-        let of_none = [WarningKind::PostDefinition, WarningKind::ZeroInEachOffset];
+        // These are no fault of what the post can write.
+        let of_none = [
+            WarningKind::PostDefinition,
+            WarningKind::ZeroInEachOffset,
+            WarningKind::NewerOriginals,
+        ];
         let want = usize::from(!of_none.contains(&k));
         assert_eq!(owners, want, "{k:?}");
     }

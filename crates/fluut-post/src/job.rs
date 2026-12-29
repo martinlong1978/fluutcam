@@ -29,6 +29,32 @@ pub struct Provenance {
     pub layers: Vec<String>,
     /// `sha256:<hex>` of the resolved post.
     pub hash: String,
+    /// The definitions of FluutCAM that the user changed and this program is
+    /// made with (D06 §4.1a).
+    pub changed: Vec<ChangedDef>,
+}
+
+/// A changed built-in definition, for the header of the program.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ChangedDef {
+    /// `post`, `mixin` or `machine`.
+    pub kind: &'static str,
+    pub id: String,
+    /// FluutCAM has another original than the one it was made from.
+    pub newer_original: bool,
+}
+
+impl ChangedDef {
+    fn all<'a>(
+        resolved: &'a Resolved,
+        kind: impl Fn(&str) -> &'static str + 'a,
+    ) -> impl Iterator<Item = ChangedDef> + 'a {
+        resolved.changed.iter().map(move |(_, c)| ChangedDef {
+            kind: kind(&c.id),
+            id: c.id.clone(),
+            newer_original: c.newer_original,
+        })
+    }
 }
 
 impl Provenance {
@@ -42,7 +68,21 @@ impl Provenance {
             post_id: post_id.to_owned(),
             layers: resolved.layers.iter().map(|l| l.0.clone()).collect(),
             hash: format!("sha256:{hash}"),
+            changed: ChangedDef::all(resolved, |id| {
+                if id.contains("/mixin/") {
+                    "mixin"
+                } else {
+                    "post"
+                }
+            })
+            .collect(),
         }
+    }
+
+    /// Adds what is changed in the machine of the program.
+    pub fn on_machine(mut self, machine: &Resolved) -> Provenance {
+        self.changed.extend(ChangedDef::all(machine, |_| "machine"));
+        self
     }
 }
 

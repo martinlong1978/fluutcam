@@ -11,6 +11,7 @@ mod about;
 mod arrange;
 mod artwork;
 mod browser;
+mod built_in;
 mod crash;
 pub mod data_folder;
 mod draw;
@@ -102,6 +103,8 @@ pub struct UiState {
     pub show_settings: bool,
     /// **Open application data** (#228).
     pub data_folder: data_folder::DataFolder,
+    /// The differences and the reset question of a shipped definition (#226).
+    pub built_in_ui: built_in::BuiltInUi,
     /// Inspector tab per toolpath type (by group index).
     pub inspector_tab: usize,
     /// Text being typed into number fields, by field path, until it is
@@ -165,6 +168,8 @@ pub struct UiState {
     pub guide: GuideState,
     /// Change detection for the linked models (spec 02 §2.6.3).
     pub links: crate::session::watch::LinkWatch,
+    /// Change detection for the shipped definitions in the user folder.
+    pub built_in: crate::session::watch::BuiltInWatch,
     /// The report of the last update, while it shows.
     pub update_report: Option<crate::vm::link::ReportVm>,
     /// "Update instead?" for a `.craftx` file the project links already.
@@ -233,6 +238,7 @@ impl Default for UiState {
             show_about: false,
             show_settings: false,
             data_folder: data_folder::DataFolder::default(),
+            built_in_ui: Default::default(),
             inspector_tab: 3,
             entries: BTreeMap::new(),
             entry_error: None,
@@ -263,6 +269,7 @@ impl Default for UiState {
             tool_lib_note: None,
             guide: GuideState::default(),
             links: Default::default(),
+            built_in: Default::default(),
             update_report: None,
             link_offer: None,
             launching: None,
@@ -666,6 +673,7 @@ impl FluutApp {
         machines::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         library_tools::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         library_posts::show(ui.ctx(), &mut self.jobs, &mut self.ui);
+        built_in::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         templates::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         posting::prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         self.ui.post_warnings.observe(&self.jobs);
@@ -702,6 +710,7 @@ impl FluutApp {
             || ui.new_project.is_some()
             || ui.link_offer.is_some()
             || ui.delete_artwork.is_some()
+            || ui.built_in_ui.asks()
             || ui.placing.is_some()
             || self.jobs.recovery.is_some()
             || self.jobs.locked.is_some()
@@ -1020,9 +1029,26 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState) {
                     places::link(ui, state, id, diagnostic(d).into(), &d.places)
                 };
                 r.on_hover_text(&d.code);
+                if let Some(f) = changed_file_of(s, d)
+                    && ui.small_button(tr("built-in-differences")).clicked()
+                {
+                    state.built_in_ui.differences = Some(f.id.clone());
+                }
             });
         }
     });
+}
+
+/// The changed shipped definition that a message about one names.
+fn changed_file_of<'a>(
+    s: &'a crate::session::Snapshot,
+    d: &fluut_model::Diagnostic,
+) -> Option<&'a fluut_core::builtins::BuiltinFile> {
+    if !d.code.starts_with("def.builtin.") {
+        return None;
+    }
+    let mut changed = s.built_in_files.iter().filter(|f| f.state.is_changed());
+    changed.find(|f| d.message.contains(&f.path.display().to_string()))
 }
 
 /// A small rounded frame for ribbon groups.

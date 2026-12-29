@@ -471,11 +471,11 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "machines-copy",
-        shows: "A copy of a built-in machine made with Make a copy to edit: a new file in the project's machines folder that extends the built-in machine",
+        shows: "A copy of a built-in machine made with Make a copy: a new file in the project's machines folder that extends the built-in machine",
         crop: None,
         run: |r| {
             r.click("Generic 3-axis router");
-            r.click("Make a copy to edit");
+            r.click("Make a copy");
             for _ in 0..4000 {
                 r.h.step();
                 let made = r.app().jobs.snapshot.as_ref().is_some_and(|s| {
@@ -570,7 +570,7 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "tools-window",
-        shows: "The Tools window: the tool libraries by layer with their tools, and the fields of a built-in tool, which is read-only until you make a copy",
+        shows: "The Tools window: the tool libraries by layer with their tools, and the fields of a built-in tool, which can be changed where it is or copied",
         crop: None,
         run: |r| {
             // Drop the Machines window of the shots before.
@@ -645,6 +645,9 @@ const SHOTS: &[Shot] = &[
             r.app().ui.templates.close();
             // Back to the stage the shots before the Machines window had.
             r.click("SETUP");
+            // A made-up data folder, the same on every computer; no shot
+            // reads or opens it.
+            r.app().jobs.user_dir = Some("/home/you/.local/share/fluutcam".into());
             r.app().ui.show_settings = true;
             r.h.run_steps(3);
         },
@@ -1230,6 +1233,33 @@ enabled = false
             r.click("More commands");
         },
     },
+    Shot {
+        name: "built-in-differences",
+        shows: "Show differences for a built-in machine that was changed: the lines of the original and of the file, with their numbers, and Reset to original",
+        crop: None,
+        run: |r| {
+            if r.h.query_by_label("Dark theme").is_some() {
+                r.click("Dark theme");
+            }
+            r.app().jobs.user_dir = Some("user".into());
+            let file = "user/built-in/machines/generic-3axis-router.machine.toml";
+            let text = std::fs::read_to_string(file).expect("the built-in machine");
+            let text = text.replace("max_rapid = 15000", "max_rapid = 12000");
+            std::fs::write(file, text).expect("change the built-in machine");
+            r.app().jobs.edit(fluut_app::jobs::Edit::ReloadDefinitions);
+            r.settle();
+            r.click("LIBRARY");
+            r.click("Machines");
+            let row = r.h.get_all_by_label("Generic 3-axis router").last();
+            row.expect("the machine in the list").click();
+            r.h.run_steps(4);
+            // The form keeps its scroll position from the shots before.
+            r.h.get_by_label("Show differences").scroll_to_me();
+            r.h.run_steps(5);
+            r.click("Show differences");
+            r.h.run_steps(5);
+        },
+    },
 ];
 
 /// A small drawing, 50 × 30 in a unit that it does not name.
@@ -1479,11 +1509,11 @@ fn main() {
         .build_ui_state(
             move |ui, app: &mut State| {
                 app.get_or_insert_with(|| {
-                    let mut a = FluutApp::new(ui.ctx(), Some(shared.clone()), None, Instant::now());
+                    // A user folder in the work folder, never the real one.
+                    let user = Some(PathBuf::from("user"));
+                    let (render, t0) = (Some(shared.clone()), Instant::now());
+                    let mut a = FluutApp::new_with(ui.ctx(), render, None, t0, false, user);
                     a.ui.clock = clock;
-                    // A made-up data folder, the same on every computer; no
-                    // shot reads or opens it.
-                    a.jobs.user_dir = Some("/home/you/.local/share/fluutcam".into());
                     a
                 })
                 .frame(ui);

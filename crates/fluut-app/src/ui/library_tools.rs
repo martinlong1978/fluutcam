@@ -8,13 +8,14 @@
 //! There is no path field: a copy goes into the `tools/` folder of the
 //! project or of the user folder, under a name made from the library's id.
 
-use super::UiState;
+use super::{UiState, built_in};
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
 use crate::text::{data, tr, tr_args};
+use crate::vm::built_in::{BuiltInCommand, BuiltIns, Target};
 use crate::vm::library_tools::{
-    Errors, LibraryRow, PresetField, SHAPES, Selected, ToolEditor, ToolField, applies, copy_in,
-    destinations, rows, shape_label_id,
+    Errors, LibraryRow, PresetField, SHAPES, Selected, ToolEditor, ToolField, add_broken, applies,
+    copy_in, destinations, rows, shape_label_id,
 };
 use crate::vm::machines::Destination;
 use eframe::egui::{self, RichText};
@@ -223,7 +224,7 @@ fn copy_buttons(ui: &mut egui::Ui, row: &LibraryRow, user: bool) -> Option<Desti
         for to in destinations(row) {
             let builtin = row.layer == LayerKind::BuiltIn;
             let (label, help) = match (to, builtin) {
-                (Destination::Project, true) => ("tools-make-copy", "tools-read-only"),
+                (Destination::Project, true) => ("tools-make-copy", "built-in-copy-hint-tools"),
                 (Destination::User, true) => ("tools-make-user-copy", "tools-copy-to-user-help"),
                 (Destination::Project, false) => {
                     ("tools-copy-to-project", "tools-copy-to-project-help")
@@ -231,6 +232,8 @@ fn copy_buttons(ui: &mut egui::Ui, row: &LibraryRow, user: bool) -> Option<Desti
                 (Destination::User, false) => ("tools-copy-to-user", "tools-copy-to-user-help"),
             };
             let enabled = to == Destination::Project || user;
+            // A library that cannot be read has nothing to copy.
+            let enabled = enabled && !row.version.is_empty();
             if ui
                 .add_enabled(enabled, egui::Button::new(tr(label)))
                 .on_hover_text(tr(help))
@@ -243,6 +246,27 @@ fn copy_buttons(ui: &mut egui::Ui, row: &LibraryRow, user: bool) -> Option<Desti
     copy
 }
 
+/// The file of a library that is one: the user's, the project's or the
+/// built-in one.
+fn path_of<'a>(row: &'a LibraryRow, built_ins: &'a BuiltIns) -> Option<&'a Path> {
+    match &row.file {
+        Some(f) => Some(f),
+        None => built_ins.file(&row.id).map(|f| f.path.as_path()),
+    }
+}
+
+/// What a change of the library `row` is written to, if it can be changed.
+fn target(row: &LibraryRow, built_ins: &BuiltIns) -> Option<Target> {
+    if row.layer == LayerKind::BuiltIn {
+        built_ins.target(&row.id)
+    } else {
+        row.file
+            .clone()
+            .filter(|_| row.editable())
+            .map(Target::File)
+    }
+}
+
 /// The list of libraries with their tools, and the copy menus. Returns the
 /// choice (library, tool) and a copy asked for. A row's menu has the
 /// buttons of its pane (#72).
@@ -251,6 +275,7 @@ fn list(
     rows: &[LibraryRow],
     selected: Option<&Selected>,
     user: bool,
+    built_ins: &BuiltIns,
     asked: &mut Asked,
 ) {
     let mut pick = None;
@@ -262,6 +287,8 @@ fn list(
         .show(ui, |ui| {
             for (i, r) in rows.iter().enumerate() {
                 let on = selected.is_some_and(|s| s.library == r.key && s.tool.is_none());
+                let builtin = r.layer == LayerKind::BuiltIn;
+                let file = builtin.then(|| built_ins.file(&r.id)).flatten();
                 let row = ui
                     .selectable_label(on, RichText::new(&r.name).strong())
                     .on_hover_text(data(&r.reference));
@@ -273,8 +300,14 @@ fn list(
                         copy = Some((i, to));
                         ui.close();
                     }
-                    if r.editable() && ui.button(tr("tools-add")).clicked() {
+                    let editable = target(r, built_ins).is_some() && !r.version.is_empty();
+                    if editable && ui.button(tr("tools-add")).clicked() {
                         asked.add = Some(i);
+                        ui.close();
+                    }
+                    let path = path_of(r, built_ins);
+                    if let Some(c) = built_in::command_buttons(ui, built_ins, file, path) {
+                        asked.command = Some((i, c));
                         ui.close();
                     }
                 });
@@ -283,6 +316,7 @@ fn list(
                         .small()
                         .weak(),
                 );
+                built_in::marks(ui, file);
                 if r.overridden {
                     ui.label(RichText::new(tr("tools-overridden")).small().weak());
                 }
@@ -300,7 +334,8 @@ fn list(
                             }
                             row.context_menu(|ui| {
                                 let delete = egui::Button::new(tr("tools-delete"));
-                                if ui.add_enabled(r.editable(), delete).clicked() {
+                                let editable = target(r, built_ins).is_some();
+                                if ui.add_enabled(editable, delete).clicked() {
                                     asked.ask_delete = Some(Selected {
                                         library: r.key.clone(),
                                         tool: Some(t.id.clone()),
@@ -391,6 +426,8 @@ struct Asked {
     ask_delete: Option<Selected>,
     cancel_delete: bool,
     pick: Option<Pick>,
+    /// A command of a shipped definition, and the row.
+    command: Option<(usize, BuiltInCommand)>,
 }
 
 /// The window, while it is open.
@@ -402,14 +439,18 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         state.library_tools.open = false;
         return;
     };
-    let rows = rows(&snap.tool_entries);
+    let built_ins = built_in::view(jobs, state);
+    let mut rows = rows(&snap.tool_entries);
+    add_broken(&mut rows, &built_ins.files);
     let dir = snap
         .path
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default();
     let user = jobs.user_dir.is_some();
-    state.library_tools.sync(&rows, &snap.tool_entries);
+    state
+        .library_tools
+        .sync(&rows, &snap.tool_entries, &built_ins);
     let mut keep_open = true;
     let mut asked = Asked::default();
     egui::Window::new(tr("tools-title"))
@@ -438,11 +479,11 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 ui.vertical(|ui| {
                     ui.set_width(270.0);
                     let selected = w.selected.clone();
-                    list(ui, &rows, selected.as_ref(), user, &mut asked);
+                    list(ui, &rows, selected.as_ref(), user, &built_ins, &mut asked);
                 });
                 ui.separator();
                 ui.vertical(|ui| {
-                    detail(ui, w, &rows, user, &mut asked);
+                    detail(ui, w, &rows, user, &built_ins, &mut asked);
                 });
             });
             if let Some((err, text)) = &w.note {
@@ -455,9 +496,10 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 asked.reload = true;
             }
         });
-    apply(jobs, state, &rows, &dir, asked);
+    apply(jobs, state, &rows, &dir, &built_ins, asked);
     if !keep_open {
         state.library_tools.close();
+        built_in::look_again(state);
     }
 }
 
@@ -467,6 +509,7 @@ fn detail(
     w: &mut crate::vm::library_tools::ToolsWindow,
     rows: &[LibraryRow],
     user: bool,
+    built_ins: &BuiltIns,
     asked: &mut Asked,
 ) {
     let Some(sel) = w.selected.clone() else {
@@ -496,16 +539,23 @@ fn detail(
                     ui.label(RichText::new(&row.name).heading());
                 }
             }
+            let builtin = row.layer == LayerKind::BuiltIn;
+            let file = builtin.then(|| built_ins.file(&row.id)).flatten();
             match &row.file {
                 Some(f) => {
                     ui.label(RichText::new(where_stored(row, f)).weak());
                 }
-                None => {
-                    ui.label(RichText::new(tr("tools-read-only")).color(c(brand::AMBER)));
-                }
+                None => built_in::notes(ui, built_ins, file, "built-in-copy-hint-tools"),
+            }
+            if let Some(p) = file.and_then(|f| f.problem.as_ref()) {
+                ui.add(egui::Label::new(RichText::new(data(p)).color(c(brand::RED))).wrap());
             }
             if let Some(to) = copy_buttons(ui, row, user) {
                 asked.copy = Some((index, to));
+            }
+            let path = path_of(row, built_ins);
+            if let Some(c) = built_in::command_buttons(ui, built_ins, file, path) {
+                asked.command = Some((index, c));
             }
             if let Some(p) = &row.extends {
                 ui.label(RichText::new(tr_args("tools-extends", &[("parent", p)])).weak());
@@ -523,7 +573,8 @@ fn detail(
                     form(ui, e, &errors);
                 }
                 _ => {
-                    if row.editable() && ui.button(tr("tools-add")).clicked() {
+                    let editable = target(row, built_ins).is_some() && !row.version.is_empty();
+                    if editable && ui.button(tr("tools-add")).clicked() {
                         asked.add = Some(index);
                     }
                     if row.tools.is_empty() {
@@ -587,7 +638,14 @@ fn detail(
 }
 
 /// Does what the frame asked for.
-fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[LibraryRow], dir: &Path, asked: Asked) {
+fn apply(
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    rows: &[LibraryRow],
+    dir: &Path,
+    built_ins: &BuiltIns,
+    asked: Asked,
+) {
     if asked.cancel_delete {
         state.library_tools.delete = None;
     }
@@ -626,7 +684,11 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[LibraryRow], dir: &Path, 
         && let Some(row) = rows.get(i)
     {
         let w = &mut state.library_tools;
-        match crate::vm::library_tools::add_tool(row) {
+        let added = match target(row, built_ins) {
+            Some(t) => crate::vm::library_tools::add_tool_to(&t),
+            None => Err(tr("tools-read-only")),
+        };
+        match added {
             Ok(id) => {
                 jobs.edit(Edit::ReloadToolLibraries);
                 w.note = Some((false, tr_args("tools-added", &[("tool", &data(&id))])));
@@ -646,7 +708,11 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[LibraryRow], dir: &Path, 
     {
         let w = &mut state.library_tools;
         w.delete = None;
-        match crate::vm::library_tools::delete_tool(row, tool) {
+        let deleted = match target(row, built_ins) {
+            Some(t) => crate::vm::library_tools::delete_tool_from(&t, tool),
+            None => Err(tr("tools-read-only")),
+        };
+        match deleted {
             Ok(()) => {
                 jobs.edit(Edit::ReloadToolLibraries);
                 w.editor = None;
@@ -666,8 +732,16 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[LibraryRow], dir: &Path, 
     {
         make(jobs, state, from, rows, to, dir);
     }
+    if let Some((i, command)) = asked.command
+        && let Some(row) = rows.get(i)
+    {
+        let id = (row.layer == LayerKind::BuiltIn).then_some(row.id.as_str());
+        let path = path_of(row, built_ins);
+        built_in::run(command, jobs, state, built_ins, id, &row.name, path);
+    }
     if asked.close {
         state.library_tools.close();
+        built_in::look_again(state);
     }
 }
 

@@ -67,7 +67,7 @@ pub(super) fn opened(name: &str) -> (Harness<'static, State>, PathBuf) {
 /// Makes a copy of the selected built-in machine and waits until the
 /// window shows it.
 fn copy_selected(h: &mut Harness<'static, State>) {
-    h.get_by_label("Make a copy to edit").click();
+    h.get_by_label("Make a copy").click();
     until(h, |s| {
         s.machines
             .iter()
@@ -90,7 +90,7 @@ fn machines_is_enabled_with_a_project_and_lists_every_machine() {
     h.get_by_label("Used by: The project");
     assert_eq!(h.query_all_by_label("Not used by the project").count(), 2);
     // The first is selected: a built-in machine is read-only.
-    h.get_by_label("Built-in machines cannot be changed. Make a copy to change it.");
+    h.get_by_label_contains("Editing is off: there is no user folder");
     assert!(
         h.get_by_role_and_label(Role::TextInput, "Max cutting feed")
             .accesskit_node()
@@ -663,7 +663,7 @@ fn without_a_user_folder_the_copy_buttons_are_disabled() {
     let (mut h, _) = opened("no-user");
     open_window(&mut h);
     assert!(!enabled(&h, "Make a copy in the user folder"));
-    assert!(enabled(&h, "Make a copy to edit"));
+    assert!(enabled(&h, "Make a copy"));
 }
 
 /// The machine's file is changed while it is open (#154).

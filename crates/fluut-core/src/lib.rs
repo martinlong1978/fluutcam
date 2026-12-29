@@ -8,6 +8,7 @@
 
 pub mod artwork;
 pub mod build_info;
+pub mod builtins;
 pub mod cache;
 pub mod crash;
 pub mod entities;

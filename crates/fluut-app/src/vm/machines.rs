@@ -4,8 +4,9 @@
 //! Setups use each, and the form that edits a machine of the project's
 //! `machines/` folder. No `egui` here.
 //!
-//! - Built-in machines are read-only. **New machine from…** writes a new
-//!   file in `machines/`: a built-in machine is extended (`extends`), a
+//! - A built-in machine is changed in its file in the user folder (#226),
+//!   when there is one that can be written to. **New machine from…** writes a
+//!   new file in `machines/`: a built-in machine is extended (`extends`), a
 //!   project machine is copied, comments and all.
 //! - The form holds the text of each field, so a wrong entry stays on
 //!   screen with its error under it. Lengths and feeds are in the project's
@@ -20,6 +21,7 @@
 //! - Saving keeps the file's comments (`fluut_model::machine_file`), checks
 //!   that the library reads the new file, and writes it in one rename.
 
+use super::built_in::{BuiltIns, Opened, Target, WriteError};
 use super::fmt_num;
 use super::inspector::num_text;
 use crate::posts::PostChoice;
@@ -1043,6 +1045,8 @@ pub struct MachineEditor {
     redo: Vec<MachineForm>,
     /// The text field the last change was typed in.
     typing: Option<Field>,
+    /// Set for a built-in machine that can be changed (#226).
+    pub built_in: Option<Opened>,
 }
 
 impl MachineEditor {
@@ -1086,7 +1090,34 @@ impl MachineEditor {
             undo: Vec::new(),
             redo: Vec::new(),
             typing: None,
+            built_in: None,
         })
+    }
+
+    /// Lets this built-in machine be changed in its file. Its id stays.
+    pub fn edit_built_in(&mut self, opened: Opened) {
+        if let Ok(def) = machine_file::check(&opened.text) {
+            self.def = Arc::new(def);
+        }
+        self.id_locked = true;
+        self.built_in = Some(opened);
+    }
+
+    /// Drops the changes made here and not saved.
+    pub fn discard_changes(&mut self) {
+        self.form = self.saved.clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.typing = None;
+        self.changed = false;
+    }
+
+    /// What a save writes to.
+    fn target(&self) -> Option<Target> {
+        match &self.built_in {
+            Some(o) => Some(o.target.clone()),
+            None => self.file.clone().map(Target::File),
+        }
     }
 
     /// Shows the machine as its file has it now, without the changes made
@@ -1097,16 +1128,26 @@ impl MachineEditor {
         defs: &[Entry],
         posts: &[PostChoice],
     ) -> Result<(), SaveError> {
-        let file = self.file.as_ref().ok_or(SaveError::ReadOnly)?;
-        let text = std::fs::read_to_string(file).map_err(|e| SaveError::Failed(e.to_string()))?;
-        machine_file::check(&text).map_err(SaveError::Failed)?;
-        *self = MachineEditor::open(row, &from_disk(defs), posts, self.unit)
+        let target = self.target().ok_or(SaveError::ReadOnly)?;
+        let text = target.read().map_err(SaveError::Failed)?;
+        let def = machine_file::check(&text).map_err(SaveError::Failed)?;
+        let mut defs = from_disk(defs);
+        if self.built_in.is_some()
+            && let Some(e) = defs.iter_mut().find(|e| e.source == row.key)
+        {
+            e.def = Arc::new(def);
+        }
+        let mut new = MachineEditor::open(row, &defs, posts, self.unit)
             .ok_or_else(|| SaveError::Failed(tr("machines-gone")))?;
+        if let Some(o) = self.built_in.take() {
+            new.edit_built_in(Opened { text, ..o });
+        }
+        *self = new;
         Ok(())
     }
 
     pub fn read_only(&self) -> bool {
-        self.file.is_none()
+        self.file.is_none() && self.built_in.is_none()
     }
 
     /// Changes the form. Changes typed in one text field one after another
@@ -1205,7 +1246,18 @@ impl MachineEditor {
     /// The values of the form and of its post options, or the error of each
     /// field that is wrong.
     pub fn spec(&self, taken: &[String], posts: &[PostChoice]) -> Result<MachineSpec, Errors> {
-        let form = self.form.spec(self.unit, taken);
+        // A built-in machine keeps its id, which no machine of the user's
+        // own may have.
+        let form = if self.built_in.is_some() {
+            let mut own = self.form.clone();
+            own.id = "user/built-in".to_owned();
+            own.spec(self.unit, &[]).map(|mut s| {
+                s.id.clone_from(&self.form.id);
+                s
+            })
+        } else {
+            self.form.spec(self.unit, taken)
+        };
         match (form, self.option_values(posts)) {
             (Ok(mut spec), Ok(options)) => {
                 self.form.keep_unedited(&mut spec, &self.saved, &self.base);
@@ -1234,12 +1286,12 @@ impl MachineEditor {
         posts: &[PostChoice],
         taken: &[String],
     ) -> Result<PathBuf, SaveError> {
-        let Some(file) = self.file.clone() else {
+        let Some(target) = self.target() else {
             return Err(SaveError::ReadOnly);
         };
         let spec = self.spec(taken, posts).map_err(SaveError::Invalid)?;
         let fail = |e: &dyn std::fmt::Display| SaveError::Failed(e.to_string());
-        let text = std::fs::read_to_string(&file).map_err(|e| fail(&e))?;
+        let text = target.read().map_err(SaveError::Failed)?;
         let now = machine_file::check(&text).map_err(|e| fail(&e))?;
         let defs = &from_disk(defs);
         let e = defs.iter().find(|e| e.source == self.key);
@@ -1260,7 +1312,16 @@ impl MachineEditor {
         let def = Arc::new(def);
         s.insert_arc(def.clone());
         Machine::resolve(&s, &r).map_err(|e| fail(&e))?;
-        write_atomic(&file, &new).map_err(|e| fail(&e))?;
+        target.write(&text, &new).map_err(|e| match e {
+            WriteError::Changed => {
+                self.changed = true;
+                SaveError::Changed
+            }
+            WriteError::Failed(why) => SaveError::Failed(why),
+        })?;
+        if let Some(o) = self.built_in.as_mut() {
+            o.text = new;
+        }
         // The options the new post does not have are no longer in the file.
         for d in self.dropped(posts) {
             self.form.options.remove(&d.name);
@@ -1269,7 +1330,7 @@ impl MachineEditor {
         self.base = spec;
         self.def = def;
         self.typing = None;
-        Ok(file)
+        Ok(target.path().to_path_buf())
     }
 }
 
@@ -1439,6 +1500,7 @@ impl MachinesWindow {
         defs: &[Entry],
         posts: &[PostChoice],
         unit: DisplayUnit,
+        built_ins: &BuiltIns,
     ) {
         if let Some(r) = self.select_reference.take()
             && let Ok(r) = DefRef::parse(&r)
@@ -1471,14 +1533,35 @@ impl MachinesWindow {
             self.editor = None;
             return;
         };
+        let file = row.builtin.then(|| built_ins.file(&row.id)).flatten();
+        // A form without changes follows a file that says something new.
+        if let Some(e) = self.editor.as_ref().filter(|e| e.key == key)
+            && let Some(o) = &e.built_in
+            && let Some(f) = file
+            && o.follows(f.text())
+            && !e.is_dirty()
+        {
+            self.editor = None;
+        }
         match &mut self.editor {
             // The project's unit changed: a form without changes is shown
             // again in the new unit; one with changes keeps its own.
             Some(e) if e.key == key && (e.unit == unit || e.is_dirty()) => {
                 // The list may have changed which Setups use it.
-                e.id_locked = !row.used_by.is_empty();
+                e.id_locked = row.builtin || !row.used_by.is_empty();
             }
-            _ => self.editor = MachineEditor::open(row, defs, posts, unit),
+            _ => {
+                self.editor = MachineEditor::open(row, defs, posts, unit);
+                if let (Some(e), Some(f)) = (self.editor.as_mut(), file)
+                    && let Some(target) = built_ins.target(&row.id)
+                {
+                    e.edit_built_in(Opened::new(target, f.text()));
+                }
+            }
+        }
+        // What the snapshot says now, to tell the next change from it.
+        if let (Some(o), Some(f)) = (self.editor.as_mut().and_then(|e| e.built_in.as_mut()), file) {
+            o.seen = f.text().to_owned();
         }
     }
 
