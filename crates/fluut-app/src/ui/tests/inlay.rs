@@ -18,8 +18,10 @@ use crate::vm::ribbon::current_setup;
 use crate::vm::timeline::Program;
 use egui::accesskit::Role;
 use egui::{Key, Modifiers, PointerButton};
+use fluut_core::InlayFit;
 use fluut_model::edit::Edit;
 use fluut_model::project::{Half, Inlay, half_id};
+use std::sync::Arc;
 
 const PARTS: [&str; 5] = ["i1~pocket~1", "i1~pocket~2", "t1", "i1~plug~1", "i1~plug~2"];
 
@@ -900,4 +902,95 @@ fn several_artworks_become_an_inlay_each() {
     assert!(snapshot(&mut h).project.inlays.is_empty());
     redo(&mut h);
     assert_eq!(snapshot(&mut h).project.inlays.len(), 2);
+}
+
+/// The fit of the plug lying `by` places too far to the right. The engine makes
+/// halves that fit, so a test has to push one aside.
+fn pushed(f: &InlayFit, by: usize) -> InlayFit {
+    let mut out = f.clone();
+    out.overlap = 0.0;
+    for j in 0..f.size[1] {
+        for i in 0..f.size[0] {
+            let n = j * f.size[0] + i;
+            let plug = |n: usize| f.floors[n] - f.gaps[n];
+            out.gaps[n] = if i < by {
+                f32::NAN
+            } else {
+                f.floors[n] - plug(n - by)
+            };
+            let over = -f64::from(out.gaps[n]) * f.tan;
+            if over > out.overlap {
+                let q = [i, j].map(|k| k as f64 * f.step);
+                out.overlap = over;
+                out.overlap_at = Some([0, 1].map(|k| f.origin[k] + q[k]));
+            }
+        }
+    }
+    out
+}
+
+/// How much is painted in the red of an overlap, square points.
+fn red(h: &Harness<'static, State>) -> f32 {
+    let red = crate::brand::c(crate::brand::RED);
+    let mut area = 0.0;
+    for s in &h.output().shapes {
+        let egui::Shape::Mesh(m) = &s.shape else {
+            continue;
+        };
+        for t in m.indices.as_chunks::<3>().0 {
+            let v = t.map(|k| m.vertices[k as usize]);
+            if v.iter().all(|v| v.color == red) {
+                let (a, b) = (v[1].pos - v[0].pos, v[2].pos - v[0].pos);
+                area += 0.5 * (a.x * b.y - a.y * b.x).abs();
+            }
+        }
+    }
+    area
+}
+
+#[test]
+fn halves_that_do_not_fit_are_shown_in_red_with_the_overlap() {
+    let (p, _d) = copy("inlay_no_fit", |s| s);
+    let mut h = opened(p);
+    for sheet in ["s1", "s2"] {
+        app(&mut h).jobs.simulate(sheet);
+        settle(&mut h);
+    }
+    select(&mut h, pocket());
+    from_more(&mut h, "Show fit");
+    h.run_steps(3);
+    h.get_by_label("The halves fit.");
+    assert_eq!(red(&h), 0.0);
+    let mut s = (*snapshot(&mut h)).clone();
+    let f = pushed(s.fits["i1"].as_ref().unwrap(), 8);
+    assert!(!f.fits());
+    let across = f.overlap;
+    let place = f.overlap_at.unwrap();
+    s.fits.insert("i1".into(), Ok(Arc::new(f)));
+    app(&mut h).jobs.snapshot = Some(Arc::new(s));
+    // The cut starts at the deepest overlap.
+    app(&mut h).ui.inlay.fit = Some(crate::ui::fit::FitWindow::new("i1"));
+    h.run_steps(3);
+    assert!(h.query_by_label("The halves fit.").is_none());
+    h.get_by_label(&format!(
+        "The halves do not fit: they overlap by {across:.2} mm across a wall."
+    ));
+    let cut = app(&mut h).ui.inlay.fit.as_ref().unwrap().across.unwrap();
+    assert!((cut - place[1]).abs() < 0.01, "{cut} {place:?}");
+    assert!(red(&h) > 20.0, "{}", red(&h));
+    // The gap at the pointer, from the left wall to the right one.
+    let r = h.get_by_label("The joint cut through").rect();
+    let mut said = std::collections::BTreeSet::new();
+    for k in 1..60 {
+        let x = r.left() + r.width() * k as f32 / 60.0;
+        h.hover_at(egui::pos2(x, r.center().y));
+        h.run_steps(2);
+        for word in ["overlap", "gap", "touching"] {
+            let line = format!(": {word}, ");
+            if h.query_by_label_contains(&line).is_some() {
+                said.insert(word);
+            }
+        }
+    }
+    assert!(said.contains("overlap") && said.contains("gap"), "{said:?}");
 }
