@@ -70,7 +70,7 @@ fn a_changed_file_counts_in_the_open_window() {
 /// of its post, also when the window has not looked at the file yet.
 #[test]
 fn a_program_is_not_written_when_its_post_has_changed() {
-    let (mut h, dir, user) = opened_with_user("built-in-stale");
+    let (mut h, dir, user) = opened_with_user("builtin_stale");
     let jobs = &mut app(&mut h).jobs;
     jobs.post(PostRequest {
         post: Some("fluut/linuxcnc-4x@1".into()),
