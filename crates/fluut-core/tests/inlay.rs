@@ -16,11 +16,14 @@ mod gcode;
 #[allow(unused_imports)]
 mod support;
 
+use fluut_core::inlay::has_shape;
+use fluut_core::ops::PlugSheet;
 use fluut_core::{JobReport, JobState, PostOptions, Session, SimSettings, Targets};
 use fluut_model::Diagnostic;
 use fluut_model::edit::{ArtworkEdit, Edit, InlayEdit};
 use fluut_model::params::{Num, PValue, ToolpathTypeId};
-use fluut_model::project::{Half, HalfSpec, Inlay, Toolpath};
+use fluut_model::project::{Half, HalfSpec, Inlay, Row, Toolpath, rows};
+use fluut_model::setup::resolve_setup;
 use std::fmt::Write as _;
 use std::path::Path;
 use support::parts::Rng;
@@ -1203,4 +1206,89 @@ fn an_inlay_is_added_with_a_free_id_and_undone_in_one_step() {
         assert_eq!(s.add_inlay(i).unwrap_err().code, code);
         assert!(s.project == before);
     }
+}
+
+/// What the window makes from selected artwork: a V tool from the loaded
+/// libraries, the plug on the other Sheet or on a new one, and one step to
+/// undo for all of it.
+#[test]
+fn inlays_are_made_of_artwork_on_a_sheet() {
+    let c = simple();
+    let mut s = c.open("made");
+    let before = s.project.clone();
+    let ids = s
+        .make_inlays("s1", &["a1"], &PlugSheet::On("s2".into()))
+        .unwrap();
+    assert_eq!(ids, ["i2"]);
+    let i = s.project.inlay("i2").unwrap().clone();
+    assert_eq!(i.artwork, "a1");
+    assert_eq!(i.pocket.setup.as_deref(), Some("s1"));
+    assert_eq!(i.plug.setup.as_deref(), Some("s2"));
+    assert_eq!(i.pocket_depth, None);
+    let v = s.tools.get(&i.tool).unwrap();
+    assert!(v.v_angle().is_some());
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+
+    s.make_inlays("s1", &["a1"], &PlugSheet::New("Wood".into()))
+        .unwrap();
+    let new = s.project.setups.last().unwrap();
+    assert_eq!((new.name.as_str(), new.artwork.len()), ("Wood", 0));
+    let sheet = |id: &str| resolve_setup(&s.project, id).unwrap();
+    assert_eq!(sheet(&new.id).sheet, sheet("s1").sheet);
+    assert_eq!(sheet(&new.id).material, sheet("s1").material);
+    let i = s.project.inlays.last().unwrap();
+    assert_eq!(i.plug.setup.as_ref(), Some(&new.id));
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+
+    let code = |s: &mut Session, sheet: &str, a: &str, on: &str| {
+        let made = s.make_inlays(sheet, &[a], &PlugSheet::On(on.into()));
+        made.unwrap_err().code
+    };
+    assert_eq!(code(&mut s, "s1", "a9", "s2"), "inlay.artwork.unplaced");
+    assert_eq!(code(&mut s, "s9", "a1", "s2"), "setup.missing");
+    assert_eq!(code(&mut s, "s1", "a1", "s9"), "setup.missing");
+    assert_eq!(s.project, before);
+}
+
+#[test]
+fn a_copy_of_an_inlay_has_both_halves_after_the_first() {
+    let c = simple();
+    let mut s = c.open("copied");
+    let before = s.project.clone();
+    let id = s.duplicate_inlay("i1", "Two").unwrap();
+    assert_eq!(id, "i2");
+    for on in ["s1", "s2"] {
+        let rows: Vec<String> = rows(&s.project, on).iter().map(Row::id).collect();
+        let k = rows.iter().position(|r| r.starts_with("i1~")).unwrap();
+        assert!(rows[k + 1].starts_with("i2~"), "{rows:?}");
+    }
+    let (a, b) = (
+        s.project.inlay("i1").unwrap(),
+        s.project.inlay("i2").unwrap(),
+    );
+    assert_eq!((b.name.as_str(), b.pocket_depth), ("Two", a.pocket_depth));
+    s.undo().unwrap();
+    assert_eq!(s.project, before);
+    assert_eq!(
+        s.duplicate_inlay("i9", "").unwrap_err().code,
+        "inlay.missing"
+    );
+}
+
+/// The plug lies mirrored on its Sheet before anything is calculated.
+#[test]
+fn the_outline_of_a_plug_is_on_its_sheet() {
+    let s = simple().open("outline");
+    let r = resolve_setup(&s.project, "s2").unwrap();
+    let divided = s.divided();
+    let ids: Vec<String> = (s.drawn_on(&divided, &r).iter())
+        .map(|l| l.artwork.clone())
+        .collect();
+    assert_eq!(ids, ["i1~plug"]);
+    assert!(s.artwork_on(&r).is_empty());
+    let r = resolve_setup(&s.project, "s1").unwrap();
+    let pocket = s.artwork_on(&r);
+    assert!(has_shape(&pocket[0]));
 }

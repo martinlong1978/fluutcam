@@ -244,13 +244,6 @@ impl Session {
         is_sheet(&self.project, id)
     }
 
-    /// The toolpaths that pick artwork `id` or a curve of it: Setup and
-    /// toolpath, in project order.
-    pub fn artwork_users(&self, id: &str) -> Vec<(String, String)> {
-        let all = super::users(&self.project, id).into_iter();
-        all.map(|(s, t)| (s.id.clone(), t.id.clone())).collect()
-    }
-
     /// Takes the artwork `ids` out of the project, one undo step. A drawing
     /// goes with it, unless other artwork shows it or there is a Setup that
     /// cuts the drawings of the project themselves. The toolpaths that pick

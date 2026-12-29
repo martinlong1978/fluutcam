@@ -5,11 +5,11 @@
 
 use fluut_cam::geometry::BodyGeom;
 use fluut_core::artwork::import::look;
-use fluut_core::artwork::summary;
+use fluut_core::artwork::{User, summary, users};
 use fluut_core::{JobState, Session, Targets};
 use fluut_geom::Point3;
 use fluut_model::edit::{ArtworkEdit, Edit};
-use fluut_model::project::{DisplayUnit, SetupKind, SheetAt};
+use fluut_model::project::{DisplayUnit, Inlay, SetupKind, SheetAt};
 use fluut_model::setup::resolve_setup;
 use fluut_model::{Diagnostic, ToolpathTypeId};
 use fluut_path::Segment;
@@ -722,8 +722,17 @@ fn removing_artwork_leaves_what_others_use() {
         ToolpathTypeId::Trace,
         "[{ artwork = \"a1\", curve = \"e-g1.1.0\" }]",
     );
-    assert_eq!(s.artwork_users("a1"), [("s1".to_owned(), t)]);
-    assert_eq!(s.artwork_users("a2"), []);
+    let i = s.add_inlay(Inlay::new("", "Star", "a1", "")).unwrap();
+    let users = |s: &Session, id: &str| -> Vec<String> {
+        let all = users(&s.project, id).into_iter();
+        all.map(|u| match u {
+            User::Toolpath(s, t) => format!("{}/{}", s.id, t.id),
+            User::Inlay(i) => i.id.clone(),
+        })
+        .collect()
+    };
+    assert_eq!(users(&s, "a1"), [format!("s1/{t}"), i]);
+    assert_eq!(users(&s, "a2"), [""; 0]);
     s.remove_artwork(&["a1"]).unwrap();
     assert_eq!(s.project.geometry.len(), 1);
     s.remove_artwork(&["a2"]).unwrap();

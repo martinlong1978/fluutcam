@@ -19,8 +19,9 @@
 //! the plug. So everything that works with artwork on a Sheet works with it,
 //! and a new place of one half leaves the other one as it is.
 
+use crate::artwork::Lying;
 use crate::plan::{Part, clearing, set, tool_name, tool_of, with_tool};
-use fluut_cam::strategy::{Fit, InlayCut, Step};
+use fluut_cam::strategy::{Fit, InlayCut, Step, artwork_region};
 use fluut_model::Diagnostic;
 use fluut_model::params::{Num, PValue, ParamMap, Sel, ToolpathTypeId};
 use fluut_model::project::{
@@ -30,6 +31,7 @@ use fluut_model::resolve::resolve;
 use fluut_model::setup::resolve_setup;
 use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::validate::{ValidateCx, validate};
+use std::sync::Arc;
 
 /// The id of the plug's artwork in a divided project. No artwork of a file
 /// has a `~` in its id.
@@ -411,6 +413,17 @@ fn sizes(p: &Project, tools: &ToolStore, i: &Inlay, t: &Tool, f: &Fit) -> Vec<Di
     }
     out
 }
+
+/// Whether the artwork `lying` has a closed shape, which an inlay needs.
+pub fn has_shape(lying: &Arc<Lying>) -> bool {
+    let i = Inlay::new("", "", &lying.artwork, "");
+    let tp = carve(&i, "", lying.artwork.clone(), None);
+    let taken = crate::artwork::picked(std::slice::from_ref(lying), &tp).geometry;
+    artwork_region(&taken, &tp.params, SHAPE_TOL).is_some()
+}
+
+/// How exactly [`has_shape`] looks, mm.
+const SHAPE_TOL: f64 = 0.05;
 
 /// The V-carving `id` of `artwork` for `i`, `deep` below the surface.
 fn carve(i: &Inlay, id: &str, artwork: String, deep: Option<f64>) -> Toolpath {

@@ -2006,6 +2006,12 @@ impl Session {
         crate::artwork::on_sheet(&self.project, &self.store, s)
     }
 
+    /// The same with the plugs of inlays, as `divided` has them: artwork
+    /// `i1~plug`, mirrored, at the place of the plug.
+    pub fn drawn_on(&self, divided: &Divided, s: &ResolvedSetup) -> Vec<Arc<Lying>> {
+        crate::artwork::on_sheet(divided.project(), &self.store, s)
+    }
+
     /// The picks of `t` that cannot be on its Setup `s`: known before
     /// anything is calculated.
     pub fn wrong_picks(&self, s: &ResolvedSetup, t: &Toolpath) -> Vec<Diagnostic> {
