@@ -55,10 +55,6 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "zbus 5 crate under accesskit_unix; merged into zbus 6" },
     { id = "RUSTSEC-2026-0370", reason = "zbus 5 crate under accesskit_unix; merged into zbus 6" },
     { id = "RUSTSEC-2026-0372", reason = "zbus 5 crate under accesskit_unix; merged into zbus 6" },
-    # zbus 5 stops reading from D-Bus after an unknown header field: a screen
-    # reader on Linux can lose the window. No fix for zbus 5, and the newest
-    # accesskit_unix (0.24) still needs it.
-    { id = "RUSTSEC-2026-0724", reason = "Linux accessibility only; no accesskit_unix with zbus 6 yet (#223)" },
     # smartstring is unmaintained (not a vulnerability). rhai 1.27, the
     # latest, still requires it; revisit when rhai moves to compact_str.
     { id = "RUSTSEC-2026-0249", reason = "unmaintained only; required by rhai (M7 scripting)" },
