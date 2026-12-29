@@ -46,8 +46,8 @@ use crate::cutter::trim::{Trim, clip_loop};
 use crate::drive::areas;
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
 use crate::region::boolean::Indexed;
-use crate::region::cover::{COVER_ERROR, Cover};
-use crate::region::{Loop2, Region2, RegionFailure, Vertex};
+use crate::region::cover::{COVER_ERROR, Cover, without_slits};
+use crate::region::{Loop2, Region2, RegionFailure, TIDY, Vertex};
 use fluut_geom::{Curve3, Interval, Point2, Point3, Surface, UvBox};
 use fluut_topo::BrepBody;
 use rayon::prelude::*;
@@ -57,6 +57,11 @@ const LEAN: f64 = 1e-6;
 /// Most cells one face is cut into. A face that needs more gets larger cells
 /// and a larger bound.
 const MAX_CELLS: f64 = 1e6;
+/// The widest slit in an outline that is closed, mm. Where a round edge runs
+/// out on a wall, the outline of its face and that of the wall are the same
+/// line, each within the tolerance, so the union of the two is full of slits
+/// (#237). No tool fits into one.
+const SLIT: f64 = 2e-3;
 
 /// A piece of a face that looks down.
 #[derive(Debug)]
@@ -215,15 +220,18 @@ impl Above {
             // once more.
             self.error = self.error.max(error) + COVER_ERROR;
         }
-        if self.hanging.is_empty() {
+        // The sections are lines and arcs within a tolerance too, so the two
+        // sides of a thin slot, or of two solids that touch, can cross.
+        if self.hanging.is_empty() && sections.crossing().is_none() {
             return Ok((sections.clone(), 0.0));
         }
         let mut c = Cover::default();
         c.add_region(0, sections, self.tol);
-        c.add_region(0, &self.hanging, self.tol);
+        c.add_region(1, &self.hanging, self.tol);
         // The chords of the sections' arcs, and twice the arcs fitted.
         let error = self.error + 3.0 * self.tol + COVER_ERROR;
-        Ok((fitted(c.union()?, self.tol), error))
+        let all = without_slits(&c.union_of_folded()?, SLIT.min(4.0 * self.tol))?;
+        Ok((fitted(all, self.tol), error))
     }
 }
 
@@ -256,50 +264,113 @@ pub fn beyond(a: &Region2, b: &Region2, by: f64) -> Result<Region2, RegionFailur
 /// The region with its polygons' runs of short edges as arcs and longer
 /// lines, within `2 · tol`; a loop that does not keep its area (one about as
 /// thin as `tol`) keeps its edges.
+///
+/// Each run is fitted by itself, so where two parts of the outline are only a
+/// few times `tol` apart, their lines and arcs can cross. Such runs keep their
+/// edges too, which do not cross (#237).
 fn fitted(r: Region2, tol: f64) -> Region2 {
-    let fit = |l: &Loop2| -> Option<Loop2> {
-        // The middle of each edge too, so that no arc fits through the
-        // corners alone.
-        let at = |p: Point2| Point3::new(p.x(), p.y(), 0.0);
-        let mut pts: Vec<Point3> = l
-            .segs()
-            .flat_map(|s| [at(s.a), at(s.point_at(0.5))])
+    let mut loops: Vec<Vec<Run>> = r.loops.iter().map(|l| runs(l, tol)).collect();
+    loop {
+        let f = Region2 {
+            loops: loops
+                .iter()
+                .map(|l| Loop2 {
+                    verts: l.iter().flat_map(|r| r.verts.iter().copied()).collect(),
+                })
+                .collect(),
+        };
+        let ix = Indexed::new(&f);
+        // Whether the segment beginning at each vertex has to go.
+        let mut bad = vec![false; ix.segs.len()];
+        for (i, s) in ix.segs.iter().enumerate() {
+            for (j, _) in ix.crossings(s) {
+                (bad[i], bad[j]) = (true, true);
+            }
+            for j in ix.passed(s.a, TIDY) {
+                (bad[i], bad[j]) = (true, true);
+            }
+        }
+        let mut bad = bad.into_iter();
+        let mut again = false;
+        for run in loops.iter_mut().flatten() {
+            let any = bad.by_ref().take(run.verts.len()).filter(|b| *b).count() > 0;
+            if any && let Some(edges) = run.edges.take() {
+                run.verts = edges;
+                again = true;
+            }
+        }
+        if !again {
+            return f;
+        }
+    }
+}
+
+/// A stretch of an outline.
+struct Run {
+    verts: Vec<Vertex>,
+    /// The edges of the polygon there, where `verts` is a line or an arc in
+    /// their place.
+    edges: Option<Vec<Vertex>>,
+}
+
+/// The lines and arcs of [`fitted`] for one loop.
+fn runs(l: &Loop2, tol: f64) -> Vec<Run> {
+    // The middle of each edge too, so that no arc fits through the corners
+    // alone.
+    let at = |p: Point2| Point3::new(p.x(), p.y(), 0.0);
+    let mut pts: Vec<Point3> = l
+        .segs()
+        .flat_map(|s| [at(s.a), at(s.point_at(0.5))])
+        .collect();
+    pts.push(pts[0]);
+    let mut out = Vec::new();
+    // The points of `pts` that the segments so far cover.
+    let mut i = 0;
+    for s in fitted_piece(&pts, tol) {
+        let Some(n) = pts[i + 1..].iter().position(|p| *p == at(s.b)) else {
+            break;
+        };
+        let j = i + 1 + n;
+        // The points lie within `tol` of the arc, but it bulges off a
+        // long edge between two of them: `length² / 8 radius`.
+        let bulges = s.arc().is_some_and(|a| {
+            pts[i..=j]
+                .windows(2)
+                .any(|w| (w[1] - w[0]).length_squared() > 8.0 * a.radius * tol)
+        });
+        let edges = pts[i..j]
+            .iter()
+            .map(|p| Vertex::new(p.x(), p.y(), 0.0))
             .collect();
-        pts.push(pts[0]);
-        let mut verts = Vec::new();
-        // The points of `pts` that the segments so far cover.
-        let mut i = 0;
-        for s in fitted_piece(&pts, tol) {
-            let j = i + 1 + pts[i + 1..].iter().position(|p| *p == at(s.b))?;
-            // The points lie within `tol` of the arc, but it bulges off a
-            // long edge between two of them: `length² / 8 radius`.
-            let bulges = s.arc().is_some_and(|a| {
-                pts[i..=j]
-                    .windows(2)
-                    .any(|w| (w[1] - w[0]).length_squared() > 8.0 * a.radius * tol)
-            });
-            if bulges {
-                verts.extend(pts[i..j].iter().map(|p| Vertex {
-                    p: Point2::new(p.x(), p.y()),
-                    bulge: 0.0,
-                }));
-            } else {
-                verts.push(Vertex {
+        out.push(if bulges {
+            Run {
+                verts: edges,
+                edges: None,
+            }
+        } else {
+            Run {
+                verts: vec![Vertex {
                     p: s.a,
                     bulge: s.bulge,
-                });
+                }],
+                edges: Some(edges),
             }
-            i = j;
-        }
-        let f = Loop2 { verts };
-        let whole = i + 1 == pts.len();
-        let thick = l.area().abs() > 20.0 * tol * l.length();
-        let same = (f.area() - l.area()).abs() <= 2.0 * tol * l.length();
-        (whole && f.verts.len() > 1 && thick && same).then_some(f)
-    };
-    Region2 {
-        loops: r.loops.into_iter().map(|l| fit(&l).unwrap_or(l)).collect(),
+        });
+        i = j;
     }
+    let f = Loop2 {
+        verts: out.iter().flat_map(|r| r.verts.iter().copied()).collect(),
+    };
+    let whole = i + 1 == pts.len();
+    let thick = l.area().abs() > 20.0 * tol * l.length();
+    let same = (f.area() - l.area()).abs() <= 2.0 * tol * l.length();
+    if whole && f.verts.len() > 1 && thick && same {
+        return out;
+    }
+    vec![Run {
+        verts: l.verts.clone(),
+        edges: None,
+    }]
 }
 
 /// Adds the part of a loop above `lo` and not above `hi`.

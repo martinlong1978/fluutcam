@@ -6,18 +6,21 @@
 
 mod support;
 
+use fluut_cam::chain::Chain;
 use fluut_cam::cutter::Cutter;
 use fluut_cam::cutter::synth::{Builder, Lcg, cuboid};
 use fluut_cam::geometry::{BodyGeom, SetupBody, SetupGeometry, face_id, face_interior_points};
 use fluut_cam::overhang::Above;
+use fluut_cam::path2::Path2;
 use fluut_cam::radial::{Radial, Turned as Grid};
 use fluut_cam::region::{Inside, Region2};
 use fluut_cam::section::Sectioner;
 use fluut_cam::stock::LayeredStock;
 use fluut_cam::surface::{FaceSets, SurfaceQuery};
 use fluut_cam::{Generated, StrategyInput, calculate};
-use fluut_geom::{Affine, Point2, Point3, Rigid, Surface, Vec3};
+use fluut_geom::{Affine, Interval, Point2, Point3, Rigid, Surface, Vec3};
 use fluut_model::project::SetupKind;
+use rayon::prelude::*;
 use support::cam::{Stock, codes, cut_levels, tp};
 use support::finish::tool;
 use support::turned::*;
@@ -655,66 +658,91 @@ fn moved(g: &SetupGeometry, by: Vec3) -> SetupGeometry {
 /// `NEARLY_CASES` sets the number of parts.
 #[test]
 fn round_edges_on_the_outline_of_a_wall_do_not_fold_it() {
-    /// Each source of error of an outline at a tolerance of 0.01 mm.
-    const E: f64 = 5e-4;
-    let mut rng = Lcg(237);
-    let cases = std::env::var("NEARLY_CASES").map_or(60, |n| n.parse().unwrap());
-    let parts: Vec<SetupGeometry> = (0..cases).map(|_| nearly_on_each_other(&mut rng)).collect();
-    let (mut folded, mut failed, mut points, mut levels) = (Vec::new(), Vec::new(), 0, 0);
-    for (case, g) in parts.iter().enumerate() {
-        let bb = g.bounds(0.01);
-        let (lo, hi) = (bb.min.z(), bb.max.z());
-        let sec = Sectioner::new(g, 0.01).unwrap();
-        let mut above = Above::new(g, lo, E).unwrap();
-        let mut sections = Region2::empty();
-        for k in 1..6 {
-            let z = hi - (hi - lo) * (f64::from(k) - 0.6 * rng.uniform()) / 5.0;
-            let Ok(s) = sec.section(z) else { continue };
-            sections = if sections.is_empty() {
-                s.region
-            } else {
-                sections.union(&s.region)
+    let cases = std::env::var("NEARLY_CASES").map_or(200, |n| n.parse().unwrap());
+    let found: Vec<(usize, usize, Vec<String>)> = (0..cases).into_par_iter().map(nearly).collect();
+    let bad: Vec<&String> = found.iter().flat_map(|f| &f.2).collect();
+    assert!(bad.is_empty(), "{bad:#?}");
+    let levels: usize = found.iter().map(|f| f.0).sum();
+    let points: usize = found.iter().map(|f| f.1).sum();
+    assert!(
+        levels > 4 * cases as usize && points > 100 * cases as usize,
+        "{levels} {points}"
+    );
+}
+
+/// The levels and the points looked at on part number `case`, and what is
+/// wrong there.
+fn nearly(case: u32) -> (usize, usize, Vec<String>) {
+    // Each source of error of an outline, as at a tolerance of 0.01 mm for
+    // every fourth part and at 0.04 mm, which is quicker, for the others.
+    let e = if case.is_multiple_of(4) { 5e-4 } else { 2e-3 };
+    let mut rng = Lcg(237 + 1000 * u64::from(case));
+    let g = nearly_on_each_other(&mut rng);
+    let bb = g.bounds(0.01);
+    let (lo, hi) = (bb.min.z(), bb.max.z());
+    let sec = Sectioner::new(&g, 0.01).unwrap();
+    let mut above = Above::new(&g, lo, e).unwrap();
+    let mut sections = Region2::empty();
+    let (mut levels, mut points, mut bad) = (0, 0, Vec::new());
+    for k in 1..6 {
+        let z = hi - (hi - lo) * (f64::from(k) - 0.6 * rng.uniform()) / 5.0;
+        let Ok(s) = sec.section(z) else { continue };
+        sections = if sections.is_empty() {
+            s.region
+        } else {
+            sections.union(&s.region)
+        };
+        levels += 1;
+        let (all, error) = match above.down_to(z, &sections) {
+            Ok(a) => a,
+            Err(e) => {
+                bad.push(format!("case {case}, level {k}: {e}"));
+                continue;
+            }
+        };
+        for l in &all.loops {
+            // A step of less than 1e-6 mm at a corner is no fold.
+            let mut l = l.clone();
+            let n = l.verts.len();
+            let next: Vec<Point2> = (0..n).map(|i| l.verts[(i + 1) % n].p).collect();
+            let mut to = next.iter();
+            l.verts
+                .retain(|v| to.next().is_some_and(|q| v.p.distance(*q) > 1e-6));
+            let path = Path2::from_loop(&l);
+            let z = Interval { lo: z, hi: z };
+            if (Chain { path, z }).self_intersects() {
+                bad.push(format!("case {case}, level {k}: folded"));
+            }
+        }
+        let grown = all.try_offset(3.0 + error);
+        if let Err(e) = &grown {
+            bad.push(format!("case {case}, level {k}: {e}"));
+        }
+        // Points on the faces of the part itself.
+        for body in &g.bodies {
+            let BodyGeom::Brep(b) = &body.geom else {
+                unreachable!()
             };
-            let (all, error) = above.down_to(z, &sections).unwrap();
-            levels += 1;
-            for l in &all.loops {
-                let path = fluut_cam::path2::Path2::from_loop(l);
-                let z = fluut_geom::Interval { lo: z, hi: z };
-                if (fluut_cam::chain::Chain { path, z }).self_intersects() {
-                    folded.push((case, k));
-                }
-            }
-            if all.try_offset(3.0 + error).is_err() {
-                failed.push((case, k));
-            }
-            // Points on the faces of the part itself.
-            for body in &g.bodies {
-                let BodyGeom::Brep(b) = &body.geom else {
-                    unreachable!()
-                };
-                for f in 0..b.faces.len() as u32 {
-                    for p in face_interior_points(b, f, 0.5) {
-                        if p.z() <= z {
-                            continue;
-                        }
-                        points += 1;
-                        let p = Point2::new(p.x(), p.y());
-                        let by = match all.contains(p) {
-                            Inside::Out => all.boundary_distance(p),
-                            _ => 0.0,
-                        };
-                        assert!(by <= error + 1e-3, "case {case}, {k}: {by} > {error}");
+            for f in 0..b.faces.len() as u32 {
+                for p in face_interior_points(b, f, 0.5) {
+                    if p.z() <= z {
+                        continue;
+                    }
+                    points += 1;
+                    let p = Point2::new(p.x(), p.y());
+                    let by = all.boundary_distance(p);
+                    if all.contains(p) == Inside::Out && by > error + 2.0 * e {
+                        bad.push(format!("case {case}, level {k}: {by} mm left out at {p:?}"));
+                    }
+                    // Nor does the tool centre come nearer than its radius.
+                    if let Ok(g) = &grown
+                        && (g.contains(p) != Inside::In || g.boundary_distance(p) < 3.0 - 2.0 * e)
+                    {
+                        bad.push(format!("case {case}, level {k}: too near {p:?}"));
                     }
                 }
             }
         }
     }
-    assert!(
-        folded.is_empty() && failed.is_empty(),
-        "{levels} levels; folded: {folded:?}; not grown: {failed:?}"
-    );
-    assert!(
-        levels > 4 * cases && points > 100 * cases,
-        "{levels} {points}"
-    );
+    (levels, points, bad)
 }

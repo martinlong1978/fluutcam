@@ -372,6 +372,40 @@ impl Indexed {
             .min_by(f64::total_cmp)
     }
 
+    /// The segments that cross `s` away from the ends of both, or run over
+    /// it, and where.
+    pub(crate) fn crossings<'a>(
+        &'a self,
+        s: &'a Seg2,
+    ) -> impl Iterator<Item = (usize, Point2)> + 'a {
+        self.query(&seg_box(s)).into_iter().filter_map(move |j| {
+            let t = &self.segs[j];
+            if t == s {
+                return None;
+            }
+            let free = |p: &Point2| [s.a, s.b, t.a, t.b].iter().all(|q| q.distance(*p) > JOIN);
+            let at = intersections(s, t);
+            // Two points: two crossings, or the ends of what they share.
+            let shared = match at[..] {
+                [p, q] if p.distance(q) > JOIN => {
+                    let m = p + (q - p) * 0.5;
+                    (seg_distance(s, m) <= JOIN && seg_distance(t, m) <= JOIN).then_some(m)
+                }
+                _ => None,
+            };
+            shared.or(at.into_iter().find(free)).map(|p| (j, p))
+        })
+    }
+
+    /// The segments that pass `p` within `r` and do not end near it.
+    pub(crate) fn passed(&self, p: Point2, r: f64) -> impl Iterator<Item = usize> + '_ {
+        let b = (p.x() - r, p.y() - r, p.x() + r, p.y() + r);
+        self.query(&b).into_iter().filter(move |&j| {
+            let s = &self.segs[j];
+            s.a.distance(p) > r && s.b.distance(p) > r && seg_distance(s, p) <= r
+        })
+    }
+
     /// Whether `p` lies within `r` of the boundary.
     fn near_boundary(&self, p: Point2, r: f64) -> bool {
         let b = (p.x() - r, p.y() - r, p.x() + r, p.y() + r);

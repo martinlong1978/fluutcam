@@ -544,10 +544,7 @@ fn forced_failures_are_typed() {
         crate::strategy::contour_2d::offset_open(&line, 1.0)
     });
     fault::set(false);
-    let forced = |op| RegionFailure {
-        op,
-        message: "forced region failure".to_owned(),
-    };
+    let forced = |op| RegionFailure::new(op, "forced region failure");
     assert_eq!(offset, Err(forced(RegionOp::Offset)));
     assert_eq!(boolean, Err(forced(RegionOp::Boolean)));
     for r in [raised.map(|_| ()), open.map(|_| ())] {

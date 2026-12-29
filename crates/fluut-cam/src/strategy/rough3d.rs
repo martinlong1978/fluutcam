@@ -35,7 +35,7 @@ use crate::moves::finish;
 use crate::optimised_load::Params as OlParams;
 use crate::overhang::{Above, beyond};
 use crate::path2::Path2;
-use crate::region::Region2;
+use crate::region::{Region2, at_height};
 use crate::section::{Section, Sectioner};
 use crate::spike::pocket::stadium;
 use crate::stock::{LayeredStock, rest_level, rest_material, union_all};
@@ -207,23 +207,25 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     for (z, s) in sections {
         steps.check();
         let Some(mut s) = s else { continue };
-        acc_sec = if acc_sec.is_empty() {
-            s.region.clone()
-        } else {
-            acc_sec.union(&s.region)
-        };
-        let (all, error) = above.down_to(at(z), &acc_sec).unwrap_or_else(|e| e.raise());
-        let own = std::mem::replace(&mut s.region, all);
-        let f = grown(
-            &s,
-            &own,
-            r + error,
-            stl,
-            &drive_ids,
-            &excluded_ids,
-            p.geometry.check_faces.is_some(),
-            tol,
-        );
+        let f = at_height(z, || {
+            acc_sec = if acc_sec.is_empty() {
+                s.region.clone()
+            } else {
+                acc_sec.union(&s.region)
+            };
+            let (all, error) = above.down_to(at(z), &acc_sec).unwrap_or_else(|e| e.raise());
+            let own = std::mem::replace(&mut s.region, all);
+            grown(
+                &s,
+                &own,
+                r + error,
+                stl,
+                &drive_ids,
+                &excluded_ids,
+                p.geometry.check_faces.is_some(),
+                tol,
+            )
+        });
         forbidden.push((z, f));
     }
     let forbidden_at = |z: f64| -> &Region2 {
@@ -252,107 +254,109 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let mut cut_to: [Option<f64>; 2] = [None; 2];
     for l in &lv {
         steps.tick();
-        let mut centres = region.subtract(forbidden_at(l.clear_of));
-        steps.check();
-        let reach = centres.offset(r);
-        let mut mat = rest_material(&stock.above(rest_level(l.z, rest_tol)), &reach, rest_tol);
-        if let (true, Method::OptimisedLoad { fine: Some(f), .. }) = (l.fine, &method) {
-            // Only steps wider than the fine step-down (D15b §4.1).
-            mat = mat.offset(-0.5 * f);
-            if !mat.is_empty() {
-                mat = mat.offset(0.5 * f).intersect(&reach);
-            }
-        }
-        if !l.fine && l.clear_of == l.z && unreachable.is_none() {
-            // Material that should go but the tool cannot reach.
-            // With axial stock to leave, the plane of the last levels can be
-            // under the part, so the part at the level itself counts too.
-            let part = |z: f64| {
-                section_near(&sectioner, z, tol)
-                    .map(|s| s.region.offset(stl.max(0.0)))
-                    .unwrap_or_default()
-            };
-            let mut section = part(at(l.z));
-            if sta > 0.0 {
-                section = section.union(&part(l.z + DELTA));
-            }
-            let want = stock
-                .above(rest_level(l.z, rest_tol))
-                .intersect(&asked)
-                .subtract(&section);
-            // Inside corners are left by any round tool; a part that holds
-            // a disc of R/4 is a gap the tool cannot enter.
-            let left = want.subtract(&reach).offset(-0.25 * r);
-            if !left.is_empty() && left.area() > tol * tol {
-                unreachable = inside(&left).map(|q| [q.x(), q.y(), l.z]);
-            }
-        }
-        if let Method::OptimisedLoad { params, .. } = &method {
-            // What the search left on the level cut before this one: a cut
-            // here would go through that and its own step at once (#202).
-            if let Some(from) = cut_to[usize::from(!l.fine)] {
-                let high = stock.above(rest_level(from, rest_tol)).intersect(&reach);
-                let high = wider_than(&high, widest(params, rest_tol));
-                if !high.is_empty() {
-                    standing.add(&high, l.z);
-                    centres = centres.subtract(&high.offset(r));
-                }
-            }
-            if !l.fine {
-                cut_to = [cut_to[1], Some(l.z)];
-            }
-        }
-        if mat.is_empty() {
-            continue;
-        }
-        let clear = centres.intersect(&mat.offset(r));
-        let parts: Vec<Region2> = areas(&clear)
-            .into_iter()
-            .filter(|a| a.area() > tol * tol)
-            .collect();
-        let mut swept = Vec::new();
-        for a in &parts {
+        at_height(l.z, || {
+            let mut centres = region.subtract(forbidden_at(l.clear_of));
             steps.check();
-            match &method {
-                Method::OptimisedLoad { params, .. } => {
-                    let out = plan_area(
-                        a,
-                        Some(&mat),
-                        params,
-                        &p.linking.ramp,
-                        tol,
-                        &mut safe,
-                        input.monitor,
-                    );
-                    standing.add(&out.left, l.z);
-                    fell_back |= out.fell_back;
-                    swept.push(out.done.intersect(&mat));
-                    emit_plan(&out.plan, l, turn, &mut cuts);
-                }
-                Method::Pocket { pk, stepover } => {
-                    safe.push(a.clone());
-                    let si = safe.len() - 1;
-                    let mut prev_end = None;
-                    for path in
-                        area_passes(a, pk, *stepover, p.passes.pass_layout, tol, input.monitor)
-                    {
-                        let mut path = path;
-                        if path.closed
-                            && let Some(q) = prev_end
-                        {
-                            path = path.rotated(path.closest(q).0, 1e-9);
-                        }
-                        prev_end = Some(path.end());
-                        cuts.push(Cut {
-                            area: Some(si),
-                            ..Cut::flat(path, l.z, turn, l.from)
-                        });
-                    }
-                    swept.push(a.offset(r - tol));
+            let reach = centres.offset(r);
+            let mut mat = rest_material(&stock.above(rest_level(l.z, rest_tol)), &reach, rest_tol);
+            if let (true, Method::OptimisedLoad { fine: Some(f), .. }) = (l.fine, &method) {
+                // Only steps wider than the fine step-down (D15b §4.1).
+                mat = mat.offset(-0.5 * f);
+                if !mat.is_empty() {
+                    mat = mat.offset(0.5 * f).intersect(&reach);
                 }
             }
-        }
-        stock.remove_swept(l.z, &union_all(swept));
+            if !l.fine && l.clear_of == l.z && unreachable.is_none() {
+                // Material that should go but the tool cannot reach.
+                // With axial stock to leave, the plane of the last levels can be
+                // under the part, so the part at the level itself counts too.
+                let part = |z: f64| {
+                    section_near(&sectioner, z, tol)
+                        .map(|s| s.region.offset(stl.max(0.0)))
+                        .unwrap_or_default()
+                };
+                let mut section = part(at(l.z));
+                if sta > 0.0 {
+                    section = section.union(&part(l.z + DELTA));
+                }
+                let want = stock
+                    .above(rest_level(l.z, rest_tol))
+                    .intersect(&asked)
+                    .subtract(&section);
+                // Inside corners are left by any round tool; a part that holds
+                // a disc of R/4 is a gap the tool cannot enter.
+                let left = want.subtract(&reach).offset(-0.25 * r);
+                if !left.is_empty() && left.area() > tol * tol {
+                    unreachable = inside(&left).map(|q| [q.x(), q.y(), l.z]);
+                }
+            }
+            if let Method::OptimisedLoad { params, .. } = &method {
+                // What the search left on the level cut before this one: a cut
+                // here would go through that and its own step at once (#202).
+                if let Some(from) = cut_to[usize::from(!l.fine)] {
+                    let high = stock.above(rest_level(from, rest_tol)).intersect(&reach);
+                    let high = wider_than(&high, widest(params, rest_tol));
+                    if !high.is_empty() {
+                        standing.add(&high, l.z);
+                        centres = centres.subtract(&high.offset(r));
+                    }
+                }
+                if !l.fine {
+                    cut_to = [cut_to[1], Some(l.z)];
+                }
+            }
+            if mat.is_empty() {
+                return;
+            }
+            let clear = centres.intersect(&mat.offset(r));
+            let parts: Vec<Region2> = areas(&clear)
+                .into_iter()
+                .filter(|a| a.area() > tol * tol)
+                .collect();
+            let mut swept = Vec::new();
+            for a in &parts {
+                steps.check();
+                match &method {
+                    Method::OptimisedLoad { params, .. } => {
+                        let out = plan_area(
+                            a,
+                            Some(&mat),
+                            params,
+                            &p.linking.ramp,
+                            tol,
+                            &mut safe,
+                            input.monitor,
+                        );
+                        standing.add(&out.left, l.z);
+                        fell_back |= out.fell_back;
+                        swept.push(out.done.intersect(&mat));
+                        emit_plan(&out.plan, l, turn, &mut cuts);
+                    }
+                    Method::Pocket { pk, stepover } => {
+                        safe.push(a.clone());
+                        let si = safe.len() - 1;
+                        let mut prev_end = None;
+                        for path in
+                            area_passes(a, pk, *stepover, p.passes.pass_layout, tol, input.monitor)
+                        {
+                            let mut path = path;
+                            if path.closed
+                                && let Some(q) = prev_end
+                            {
+                                path = path.rotated(path.closest(q).0, 1e-9);
+                            }
+                            prev_end = Some(path.end());
+                            cuts.push(Cut {
+                                area: Some(si),
+                                ..Cut::flat(path, l.z, turn, l.from)
+                            });
+                        }
+                        swept.push(a.offset(r - tol));
+                    }
+                }
+            }
+            stock.remove_swept(l.z, &union_all(swept));
+        });
     }
     if fell_back {
         diags.push(Diagnostic::warning(

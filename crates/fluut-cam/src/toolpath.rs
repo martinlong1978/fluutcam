@@ -382,16 +382,28 @@ fn guarded(
             };
             match e.downcast::<RegionFailure>() {
                 Ok(fail) => Err(CamError::Invalid(vec![
-                    Diagnostic::error(
-                        fail.code(),
-                        format!("toolpath \"{}\" could not be calculated: {fail}", tp.name),
-                    )
-                    .on(&tp.id),
+                    Diagnostic::error(fail.code(), region_failed(&tp.name, &fail)).on(&tp.id),
                 ])),
                 Err(e) => std::panic::resume_unwind(e),
             }
         }
     }
+}
+
+/// What to tell the operator of toolpath `name` about `fail`, with the
+/// internal text at the end for a bug report.
+fn region_failed(name: &str, fail: &RegionFailure) -> String {
+    let to_try = if fail.z.is_some() {
+        "Another step-down or machining tolerance may get round it, and flat floors can be cut \
+         with 2D pocket instead"
+    } else {
+        "Another stepover, machining tolerance or stock to leave may get round it"
+    };
+    format!(
+        "toolpath \"{name}\" could not be calculated{}. The fault is in FluutCAM, not in the \
+         model or the settings. {to_try}. Please report it, with this detail: {fail}",
+        fail.place()
+    )
 }
 
 impl From<BlindFaces> for CamError {
@@ -564,6 +576,35 @@ mod tests {
             Err(CamError::Unavailable("x".into()))
         });
         assert_eq!(codes(r), vec![("cam.type.unavailable".to_owned(), None)]);
+    }
+
+    #[test]
+    fn a_region_failure_says_where_and_what_to_try() {
+        use crate::region::{RegionFailure, RegionOp, at_height};
+        let t = toolpath();
+        let said = |fail: RegionFailure, z: Option<f64>| {
+            let r = guarded(&t, || match z {
+                Some(z) => at_height(z, || fail.raise()),
+                None => fail.raise(),
+            });
+            r.unwrap_err().diagnostics()[0].message.clone()
+        };
+        let mut fail = RegionFailure::new(RegionOp::Offset, "why");
+        let m = said(fail.clone(), None);
+        assert!(
+            m.starts_with(
+                "toolpath \"Roughing\" could not be calculated. The fault is in FluutCAM"
+            ),
+            "{m}"
+        );
+        assert!(m.ends_with("a 2-D region offset failed (why)"), "{m}");
+        fail.place = Some(fluut_geom::Point2::new(1.0, -2.0));
+        let m = said(fail, Some(-17.5));
+        assert!(
+            m.contains("calculated at Z -17.500 near X 1.000 Y -2.000. The"),
+            "{m}"
+        );
+        assert!(m.contains("2D pocket"), "{m}");
     }
 
     #[test]

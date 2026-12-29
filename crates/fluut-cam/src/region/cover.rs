@@ -16,9 +16,11 @@
 //! the outline. No step depends on a tolerance, so polygons that touch,
 //! overlap, fold or run along each other at any distance are no special case.
 
-use super::{Loop2, Region2, RegionFailure, RegionOp, Vertex};
+use super::boolean::Indexed;
+use super::{Loop2, Region2, RegionFailure, RegionOp, TIDY, Vertex};
 use cavalier_contours::static_aabb2d_index::{StaticAABB2DIndex, StaticAABB2DIndexBuilder};
-use fluut_geom::Point2;
+use fluut_geom::{Point2, Vec2};
+use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
@@ -31,6 +33,9 @@ pub const COVER_ERROR: f64 = 2.0 * super::TIDY;
 /// Rounds of cutting edges where they cross. A few are enough; the limit
 /// only guards against one that does not end.
 const ROUNDS: usize = 64;
+/// Rounds after which edges are also put through every point they pass
+/// within half a grid step of ([`near_points`]).
+const PLAIN_ROUNDS: usize = 4;
 
 type P = (i64, i64);
 /// How many more loops of each set run along an edge one way than back, or
@@ -92,25 +97,32 @@ impl Cover {
 
     /// Everything that a polygon of either set covers.
     pub fn union(self) -> Result<Region2, RegionFailure> {
-        self.region(|a, b| a || b)
+        self.region(|w| w[0] > 0 || w[1] > 0)
     }
 
     /// What set 0 covers and set 1 does not.
     pub fn difference(self) -> Result<Region2, RegionFailure> {
-        self.region(|a, b| a && !b)
+        self.region(|w| w[0] > 0 && w[1] <= 0)
     }
 
-    fn region(self, wanted: fn(bool, bool) -> bool) -> Result<Region2, RegionFailure> {
+    /// As [`Cover::union`], for a set 0 whose loops may cross themselves:
+    /// what one of its loops winds round either way counts. So where a thin
+    /// part of the outline is folded over, nothing of it is lost.
+    pub fn union_of_folded(self) -> Result<Region2, RegionFailure> {
+        self.region(|w| w[0] != 0 || w[1] > 0)
+    }
+
+    fn region(self, wanted: fn(Count) -> bool) -> Result<Region2, RegionFailure> {
         let mut edges = merged(self.edges);
         let mut round = 0;
-        while let Some(cut) = cut_once(&edges) {
+        while let Some(cut) = cut_once(&edges, round >= PLAIN_ROUNDS) {
             edges = merged(cut);
             round += 1;
             if round > ROUNDS {
-                return Err(RegionFailure {
-                    op: RegionOp::Boolean,
-                    message: "the outline of the overhangs does not settle".into(),
-                });
+                return Err(RegionFailure::new(
+                    RegionOp::Boolean,
+                    "the outline of the overhangs does not settle",
+                ));
             }
         }
         Ok(trace(&outline(&edges, wanted)))
@@ -159,48 +171,61 @@ fn index(edges: &[Edge]) -> Option<StaticAABB2DIndex<i64>> {
     Some(b.build().expect("one box per edge"))
 }
 
-/// The edges cut where they cross and where one ends on another, or `None`
-/// when they meet only at their ends.
-fn cut_once(edges: &[Edge]) -> Option<Vec<Edge>> {
-    let ix = index(edges)?;
-    let mut cuts: Vec<Vec<P>> = vec![Vec::new(); edges.len()];
-    let mut any = false;
-    for (i, &(a, b, _)) in edges.iter().enumerate() {
-        for j in ix.query(a.0, a.1.min(b.1), b.0, a.1.max(b.1)) {
-            if j <= i {
-                continue;
+/// Where edge `i` and those after it cross and where one ends on the other:
+/// the edge to cut, and the point.
+fn meetings(edges: &[Edge], ix: &StaticAABB2DIndex<i64>, i: usize) -> Vec<(usize, P)> {
+    let mut out = Vec::new();
+    let (a, b, _) = edges[i];
+    for j in ix.query(a.0, a.1.min(b.1), b.0, a.1.max(b.1)) {
+        if j <= i {
+            continue;
+        }
+        let (c, d, _) = edges[j];
+        let (oc, od) = (orient(a, b, c), orient(a, b, d));
+        let (oa, ob) = (orient(c, d, a), orient(c, d, b));
+        let mut cut = |k: usize, p: P| {
+            if p != edges[k].0 && p != edges[k].1 {
+                out.push((k, p));
             }
-            let (c, d, _) = edges[j];
-            let (oc, od) = (orient(a, b, c), orient(a, b, d));
-            let (oa, ob) = (orient(c, d, a), orient(c, d, b));
-            let mut cut = |k: usize, p: P| {
-                if p != edges[k].0 && p != edges[k].1 {
-                    cuts[k].push(p);
-                    any = true;
-                }
-            };
-            // An end on the other edge (their boxes meet, so on its line and
-            // between its ends).
-            for (k, p, o) in [(i, c, oc), (i, d, od), (j, a, oa), (j, b, ob)] {
-                let (s, t, _) = edges[k];
-                if o == 0
-                    && (s.0..=t.0).contains(&p.0)
-                    && (s.1.min(t.1)..=s.1.max(t.1)).contains(&p.1)
-                {
-                    cut(k, p);
-                }
-            }
-            if oc.signum() * od.signum() < 0 && oa.signum() * ob.signum() < 0 {
-                let t = oa as f64 / (oa as f64 - ob as f64);
-                let at = |p: i64, q: i64| p + ((q - p) as f64 * t).round() as i64;
-                let p = (at(a.0, b.0), at(a.1, b.1));
-                cut(i, p);
-                cut(j, p);
+        };
+        // An end on the other edge (their boxes meet, so on its line and
+        // between its ends).
+        for (k, p, o) in [(i, c, oc), (i, d, od), (j, a, oa), (j, b, ob)] {
+            let (s, t, _) = edges[k];
+            if o == 0 && (s.0..=t.0).contains(&p.0) && (s.1.min(t.1)..=s.1.max(t.1)).contains(&p.1)
+            {
+                cut(k, p);
             }
         }
+        if oc.signum() * od.signum() < 0 && oa.signum() * ob.signum() < 0 {
+            let t = oa as f64 / (oa as f64 - ob as f64);
+            let at = |p: i64, q: i64| p + ((q - p) as f64 * t).round() as i64;
+            let p = (at(a.0, b.0), at(a.1, b.1));
+            cut(i, p);
+            cut(j, p);
+        }
     }
-    if !any {
+    out
+}
+
+/// The edges cut where they cross and where one ends on another, or `None`
+/// when they meet only at their ends. With `near`, those that cross are cut
+/// at the points near them too.
+fn cut_once(edges: &[Edge], near: bool) -> Option<Vec<Edge>> {
+    let ix = index(edges)?;
+    let found: Vec<Vec<(usize, P)>> = (0..edges.len())
+        .into_par_iter()
+        .map(|i| meetings(edges, &ix, i))
+        .collect();
+    if found.iter().all(Vec::is_empty) {
         return None;
+    }
+    let mut cuts: Vec<Vec<P>> = vec![Vec::new(); edges.len()];
+    for (k, p) in found.into_iter().flatten() {
+        cuts[k].push(p);
+    }
+    if near {
+        near_points(edges, &ix, &mut cuts);
     }
     let mut out = Vec::with_capacity(edges.len() + 16);
     for (&(a, b, m), mut c) in edges.iter().zip(cuts) {
@@ -215,15 +240,43 @@ fn cut_once(edges: &[Edge]) -> Option<Vec<Edge>> {
     Some(out)
 }
 
+/// Adds to the `cuts` of each edge the ends and cuts of all edges that it
+/// passes in the same grid square.
+///
+/// Moving a crossing onto the grid bends two edges, which can then cross
+/// others that run beside them. Where many edges lie almost on each other,
+/// each round makes new crossings about as fast as it cuts the old ones, and
+/// the outline does not settle (#237). Edges that go through the middle of
+/// every square that holds a point (snap rounding) cannot pass over each
+/// other, so one such round settles them.
+fn near_points(edges: &[Edge], ix: &StaticAABB2DIndex<i64>, cuts: &mut [Vec<P>]) {
+    let mut pts: Vec<P> = edges
+        .iter()
+        .flat_map(|e| [e.0, e.1])
+        .chain(cuts.iter().flatten().copied())
+        .collect();
+    pts.sort_unstable();
+    pts.dedup();
+    for p in pts {
+        for k in ix.query(p.0, p.1, p.0, p.1) {
+            let (a, b, _) = edges[k];
+            // Half the square's width across the edge, times its length.
+            let half = i128::from(b.0 - a.0).abs() + i128::from(b.1 - a.1).abs();
+            if p != a && p != b && 2 * orient(a, b, p).abs() <= half {
+                cuts[k].push(p);
+            }
+        }
+    }
+}
+
 /// The edges with something wanted on one side only, with it on their left.
 /// `edges` meet only at their ends.
-fn outline(edges: &[Edge], wanted: fn(bool, bool) -> bool) -> Vec<(P, P)> {
+fn outline(edges: &[Edge], wanted: fn(Count) -> bool) -> Vec<(P, P)> {
     let Some(ix) = index(edges) else {
         return Vec::new();
     };
     let b = ix.bounds().expect("not empty");
-    let mut out = Vec::new();
-    for &(p, q, m) in edges {
+    let one = |&(p, q, m): &Edge| {
         // The winding is 0 far away, and each edge a ray crosses changes it.
         // The ray starts at the middle of the edge, in half grid steps, and
         // goes up (to +X from an edge along Y); an edge counts when it holds
@@ -255,14 +308,13 @@ fn outline(edges: &[Edge], wanted: fn(bool, bool) -> bool) -> Vec<(P, P)> {
             }
             (plus(w, m), w)
         };
-        let wanted = |w: Count| wanted(w[0] > 0, w[1] > 0);
         match (wanted(left), wanted(right)) {
-            (true, false) => out.push((p, q)),
-            (false, true) => out.push((q, p)),
-            _ => {}
+            (true, false) => Some((p, q)),
+            (false, true) => Some((q, p)),
+            _ => None,
         }
-    }
-    out
+    };
+    edges.par_iter().filter_map(one).collect()
 }
 
 /// [`orient`] with the last point in half grid steps: positive on the left.
@@ -304,8 +356,11 @@ fn trace(edges: &[(P, P)]) -> Region2 {
             used[i] = true;
             let p = edges[i].0;
             if let Some(&k) = at.get(&p) {
-                loops.extend(simple(path.drain(k..).collect()));
-                at.retain(|_, v| *v < k);
+                let split: Vec<P> = path.drain(k..).collect();
+                for q in &split {
+                    at.remove(q);
+                }
+                loops.extend(simple(split));
             }
             at.insert(p, path.len());
             path.push(p);
@@ -357,6 +412,81 @@ fn simple(pts: Vec<P>) -> Option<Loop2> {
     }
     Loop2 { verts }.tidied()
 }
+
+/// `r`, a region of polygons, with every gap up to `gap` wide between two
+/// edges that run along each other filled in, and nothing else changed by
+/// more than [`COVER_ERROR`].
+///
+/// The outlines of two things that touch, each within a tolerance, leave
+/// slits between them that are narrower than that and that the part does not
+/// have (#237).
+pub fn without_slits(r: &Region2, gap: f64) -> Result<Region2, RegionFailure> {
+    let ix = Indexed::new(r);
+    let mut fill: Vec<[Point2; 4]> = Vec::new();
+    for (i, e) in ix.segs.iter().enumerate() {
+        let len = e.a.distance(e.b);
+        if len == 0.0 {
+            continue;
+        }
+        let d = (e.b - e.a) * (1.0 / len);
+        let (x0, x1) = (e.a.x().min(e.b.x()), e.a.x().max(e.b.x()));
+        let (y0, y1) = (e.a.y().min(e.b.y()), e.a.y().max(e.b.y()));
+        for j in ix.query(&(x0 - gap, y0 - gap, x1 + gap, y1 + gap)) {
+            let f = &ix.segs[j];
+            // The other side of a gap runs the other way.
+            if j == i || (f.b - f.a).dot(d) > -AGAINST * f.a.distance(f.b) {
+                continue;
+            }
+            // Along the edge, and off it to its right, where the region is
+            // not; `f` from its end to its start, so that it runs along too.
+            let at = |p: Point2| ((p - e.a).dot(d), -d.perp_dot(p - e.a));
+            let (mut p, mut q) = (at(f.b), at(f.a));
+            let cut = |p: (f64, f64), q: (f64, f64), t: f64| {
+                (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t)
+            };
+            // What is beside the edge and no farther from it than `gap`.
+            let mut whole = true;
+            for in_by in [
+                |x: (f64, f64), _: f64, _: f64| x.0,
+                |x: (f64, f64), len: f64, _: f64| len - x.0,
+                |x: (f64, f64), _: f64, _: f64| x.1,
+                |x: (f64, f64), _: f64, gap: f64| gap - x.1,
+            ] {
+                let (a, b) = (in_by(p, len, gap), in_by(q, len, gap));
+                whole &= a >= 0.0 || b >= 0.0;
+                if a < 0.0 && b >= 0.0 {
+                    p = cut(p, q, a / (a - b));
+                } else if b < 0.0 && a >= 0.0 {
+                    q = cut(p, q, a / (a - b));
+                }
+            }
+            if !whole || q.0 <= p.0 {
+                continue;
+            }
+            // A little into both sides, so that no thinner slit is left.
+            let to = |s: f64, h: f64| e.a + d * s + Vec2::new(d.y(), -d.x()) * h;
+            fill.push([
+                to(p.0 - TIDY, p.1 + TIDY),
+                to(q.0 + TIDY, q.1 + TIDY),
+                to(q.0 + TIDY, -TIDY),
+                to(p.0 - TIDY, -TIDY),
+            ]);
+        }
+    }
+    if fill.is_empty() {
+        return Ok(r.clone());
+    }
+    let mut c = Cover::default();
+    c.add_region(0, r, TIDY);
+    for f in fill {
+        c.add(1, f.into_iter());
+    }
+    c.union()
+}
+
+/// Two edges whose directions have a cosine below minus this run along each
+/// other.
+const AGAINST: f64 = 0.9;
 
 #[cfg(test)]
 mod tests {
