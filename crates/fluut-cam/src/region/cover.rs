@@ -34,7 +34,8 @@ pub const COVER_ERROR: f64 = 2.0 * super::TIDY;
 /// only guards against one that does not end.
 const ROUNDS: usize = 64;
 /// Rounds after which edges are also put through every point they pass
-/// within half a grid step of ([`near_points`]).
+/// within half a grid step of ([`near_points`]); sooner when a round adds
+/// more edges than the one before it.
 const PLAIN_ROUNDS: usize = 4;
 
 type P = (i64, i64);
@@ -115,8 +116,13 @@ impl Cover {
     fn region(self, wanted: fn(Count) -> bool) -> Result<Region2, RegionFailure> {
         let mut edges = merged(self.edges);
         let mut round = 0;
-        while let Some(cut) = cut_once(&edges, round >= PLAIN_ROUNDS) {
+        let (mut added, mut near) = (usize::MAX, false);
+        while let Some(cut) = cut_once(&edges, near) {
+            let before = edges.len();
             edges = merged(cut);
+            let now = edges.len().saturating_sub(before);
+            near |= now > added || round + 1 >= PLAIN_ROUNDS;
+            added = now;
             round += 1;
             if round > ROUNDS {
                 return Err(RegionFailure::new(
@@ -555,6 +561,50 @@ mod tests {
         let r = c.difference().unwrap();
         assert_eq!(r.loops.len(), 4, "{r:?}");
         assert!(r.contains(Point2::new(4.9, 4.9)) == Inside::In);
+    }
+
+    #[test]
+    fn narrow_slits_close_and_wide_ones_stay() {
+        // Two bars, the gap between them from 0 to `wide` mm.
+        let bars = |wide: f64| {
+            cover(&[
+                &[(0.0, 0.0), (20.0, 0.0), (20.0, 5.0), (0.0, 5.0)],
+                &[(0.0, 5.0), (20.0, 5.0 + wide), (20.0, 10.0), (0.0, 10.0)],
+            ])
+        };
+        let r = without_slits(&bars(1e-3), 2e-3).unwrap();
+        assert_eq!((r.loops.len(), r.crossing()), (1, None), "{r:?}");
+        assert!((r.area() - 200.0).abs() < 1e-3, "{}", r.area());
+        // Only its narrow end.
+        let (was, r) = (bars(1.0), without_slits(&bars(1.0), 2e-3).unwrap());
+        assert!((r.area() - was.area()).abs() < 1e-3);
+        assert!(r.contains(Point2::new(10.0, 5.2)) == Inside::Out);
+        // Without a slit nothing changes.
+        let square = cover(&[&SQUARE]);
+        assert_eq!(without_slits(&square, 2e-3).unwrap(), square);
+    }
+
+    #[test]
+    fn edges_that_lie_almost_on_each_other_settle() {
+        // Fans of long edges through nearly the same points, which made new
+        // crossings in every round of cutting (#237).
+        let mut rng = Lcg(237);
+        for round in 0..30 {
+            let mut c = Cover::default();
+            let mut area = 0.0f64;
+            for _ in 0..10 {
+                let mut u = || 3e-6 * rng.uniform();
+                let t = [
+                    (u(), u()),
+                    (40.0 + u(), 0.3 + u()),
+                    (20.0 + u(), 0.15 + 1e-6 + u()),
+                ];
+                area += Region2::polygon(&t).area();
+                c.add(0, t.iter().map(|&(x, y)| Point2::new(x, y)));
+            }
+            let r = c.union().unwrap_or_else(|e| panic!("round {round}: {e}"));
+            assert!(r.area() <= area + 1e-3);
+        }
     }
 
     #[test]

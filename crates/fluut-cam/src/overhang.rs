@@ -61,7 +61,7 @@ const MAX_CELLS: f64 = 1e6;
 /// out on a wall, the outline of its face and that of the wall are the same
 /// line, each within the tolerance, so the union of the two is full of slits
 /// (#237). No tool fits into one.
-const SLIT: f64 = 2e-3;
+pub(crate) const SLIT: f64 = 2e-3;
 
 /// A piece of a face that looks down.
 #[derive(Debug)]
@@ -770,6 +770,43 @@ mod tests {
             }
         }
         assert!(arcs > 20, "{arcs}");
+    }
+
+    #[test]
+    fn the_two_sides_of_a_slit_do_not_cross_when_fitted() {
+        // A disc with a slit that follows an arc, narrower than what the two
+        // sides may each move by.
+        let tol = 2e-3;
+        let mut rng = crate::cutter::synth::Lcg(237);
+        for case in 0..40 {
+            let wide = tol * (0.05 + 2.0 * rng.uniform());
+            let side = |k: i32, off: f64, w: f64| {
+                let a = 0.02 * f64::from(k) + w;
+                let (s, c) = libm::sincos(a);
+                ((6.0 + off) * c, (6.0 + off) * s)
+            };
+            // Round the outside from the mouth of the slit back to it, then
+            // in along one side and out along the other.
+            let mut pts: Vec<(f64, f64)> = (1..300)
+                .map(|k| {
+                    let (s, c) = libm::sincos(0.0209 * f64::from(k));
+                    (12.0 * c, 12.0 * s)
+                })
+                .collect();
+            pts.push((12.0, 0.0));
+            pts.push((6.0 + wide, 0.0));
+            pts.extend((1..60).map(|k| side(k, wide, 0.01 * rng.uniform())));
+            pts.extend((1..60).rev().map(|k| side(k, 0.0, 0.01 * rng.uniform())));
+            pts.push((6.0, 0.0));
+            pts.push((12.0, -wide));
+            let r = Region2::polygon(&pts);
+            if r.crossing().is_some() {
+                continue;
+            }
+            let f = fitted(r.clone(), tol);
+            assert_eq!(f.crossing(), None, "case {case}, {wide} mm");
+            assert!((f.area() - r.area()).abs() < 2.0 * tol * r.perimeter());
+        }
     }
 
     #[test]

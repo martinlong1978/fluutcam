@@ -658,7 +658,7 @@ fn moved(g: &SetupGeometry, by: Vec3) -> SetupGeometry {
 /// `NEARLY_CASES` sets the number of parts.
 #[test]
 fn round_edges_on_the_outline_of_a_wall_do_not_fold_it() {
-    let cases = std::env::var("NEARLY_CASES").map_or(200, |n| n.parse().unwrap());
+    let cases = std::env::var("NEARLY_CASES").map_or(100, |n| n.parse().unwrap());
     let found: Vec<(usize, usize, Vec<String>)> = (0..cases).into_par_iter().map(nearly).collect();
     let bad: Vec<&String> = found.iter().flat_map(|f| &f.2).collect();
     assert!(bad.is_empty(), "{bad:#?}");

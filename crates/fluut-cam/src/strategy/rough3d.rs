@@ -33,8 +33,9 @@ use crate::layout::levels;
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::Params as OlParams;
-use crate::overhang::{Above, beyond};
+use crate::overhang::{Above, SLIT, beyond};
 use crate::path2::Path2;
+use crate::region::cover::without_slits;
 use crate::region::{Region2, at_height};
 use crate::section::{Section, Sectioner};
 use crate::spike::pocket::stadium;
@@ -674,6 +675,8 @@ fn grown(
     if hanging.is_empty() {
         return near;
     }
+    // Where it runs beside the section it is full of slits (#237).
+    let hanging = without_slits(&hanging, SLIT).unwrap_or_else(|e| e.raise());
     near.union(&hanging.offset(r + stl.max(0.0)))
 }
 

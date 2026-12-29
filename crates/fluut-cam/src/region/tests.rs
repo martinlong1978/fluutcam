@@ -1998,3 +1998,71 @@ fn a_speck_does_not_fail_a_union() {
     assert!(speck.try_union(&Region2::empty()).is_ok());
     assert!((square.try_union(&speck).unwrap().area() - 1.0).abs() < 1e-6);
 }
+
+/// A bar with an outline that goes forth, back and forth again over the same
+/// edge, the three lines less than a micrometre apart and across each other
+/// (#237).
+fn folded_bar() -> Region2 {
+    let at = [
+        (0.0, 0.0),
+        (30.0, 0.0),
+        (30.0, 10.0),
+        (22.0, 10.0),
+        (18.0, 10.000_4),
+        (14.0, 9.999_8),
+        (18.0, 9.999_9),
+        (21.0, 10.000_3),
+        (12.0, 10.0),
+        (0.0, 10.0),
+    ];
+    Region2 {
+        loops: vec![Loop2 {
+            verts: at.iter().map(|&(x, y)| Vertex::new(x, y, 0.0)).collect(),
+        }],
+    }
+}
+
+#[test]
+fn a_crossing_is_told_from_a_touch() {
+    let at = folded_bar().crossing().unwrap();
+    assert!((12.0..=22.0).contains(&at.x()) && close(at.y(), 10.0, 1e-3));
+    let square = Region2::rect(0.0, 0.0, 10.0, 10.0);
+    assert_eq!(square.crossing(), None);
+    assert_eq!(Region2::circle(0.0, 0.0, 5.0).crossing(), None);
+    // Two squares that touch at a corner.
+    let mut two = square.clone();
+    two.loops
+        .extend(Region2::rect(10.0, 10.0, 20.0, 20.0).loops);
+    assert_eq!(two.crossing(), None);
+    // An outline that runs back over itself.
+    let mut spike = square;
+    spike.loops[0].verts.insert(1, Vertex::new(12.0, 0.0, 0.0));
+    assert!(spike.crossing().is_some());
+}
+
+#[test]
+fn a_folded_outline_is_resolved_and_grows() {
+    let r = folded_bar();
+    let plain = r.resolved().unwrap();
+    assert_eq!(plain.crossing(), None);
+    // Nothing of it is lost, and next to nothing is added.
+    assert!(
+        plain.area() >= 300.0 - 1e-6 && plain.area() < 300.01,
+        "{}",
+        plain.area()
+    );
+    for s in r.segs() {
+        let p = s.point_at(0.5);
+        let by = plain.boundary_distance(p);
+        assert!(
+            plain.contains(p) != Inside::Out || by <= 5.0 * TIDY,
+            "{by} at {p:?}"
+        );
+    }
+    let g = r.try_offset(3.0).unwrap();
+    assert!(
+        close(g.area(), 300.0 + 80.0 * 3.0 + 9.0 * PI, 0.05),
+        "{}",
+        g.area()
+    );
+}
