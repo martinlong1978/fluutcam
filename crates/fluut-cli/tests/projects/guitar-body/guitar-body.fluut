@@ -1,0 +1,139 @@
+format  = "fluut.project/1.4"
+name    = "Guitar body"
+units   = "mm"
+machine = "fluut/generic-4axis-router@1"
+
+[[geometry]]
+id   = "g1"
+path = "guitar-body.step"
+kind = "step"
+
+  [[geometry.body]]
+  id   = "b-12019"
+  name = "Guitar body"
+
+[[setup]]
+id          = "s1"
+name        = "Setup 1"
+kind        = "three_axis"
+material    = "MDF"
+orientation = { tool_axis = "+Z", x_axis = "+Y" }
+stock       = { kind = "block", margin = [20.0, 20.0, 5.0] }
+zero        = { method = "stock_top_corner", corner = "front_left" }
+
+  [[setup.toolpath]]
+  id   = "t5"
+  name = "3D pocket 1"
+  type = "pocket_3d"
+  tool = "fluut/starter#flat-6"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-12019.26" }, { face = "f-12019.67" }, { face = "f-12019.27" }, { face = "f-12019.39" }]
+
+  [[setup.toolpath]]
+  id   = "t1"
+  name = "2D pocket 1"
+  type = "pocket_2d"
+  tool = "fluut/starter#flat-6"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-12019.67" }]
+
+  [[setup.toolpath]]
+  id   = "t2"
+  name = "2D pocket 1 copy"
+  type = "pocket_2d"
+  tool = "fluut/starter#flat-6"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-12019.93" }]
+
+  [[setup.toolpath]]
+  id   = "t3"
+  name = "2D pocket 1 copy copy"
+  type = "pocket_2d"
+  tool = "fluut/starter#flat-6"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-12019.39" }]
+
+  [[setup.toolpath]]
+  id   = "t4"
+  name = "2D pocket 1 copy copy copy"
+  type = "pocket_2d"
+  tool = "fluut/starter#flat-6"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-12019.44" }]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_faces"
+id    = "f-12019.67"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [-44.299706, 165.828054, -15, 44.637234, 310.5, -15, 1.396594, 233.121913, -15, 773.35285]
+
+[[pick]]
+of    = "t2"
+field = "geometry.drive_faces"
+id    = "f-12019.93"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [-28, 323, -16, 28, 399, -16, 0, 362.02347, -16, 302.978237]
+
+[[pick]]
+of    = "t3"
+field = "geometry.drive_faces"
+id    = "f-12019.39"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [36.107057, 111.075081, -38, 140.121779, 221.386157, -38, 92.218865, 165.30599, -38, 319.964339]
+
+[[pick]]
+of    = "t4"
+field = "geometry.drive_faces"
+id    = "f-12019.44"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [66.675365, 63.759496, -38, 118.22044, 107.0998, -38, 92.330156, 85.197896, -38, 141.871526]
+
+[[pick]]
+of    = "t5"
+field = "geometry.drive_faces"
+id    = "f-12019.26"
+kind  = "cylinder"
+in    = "g1"
+dir   = [-0.984808, 0.173648, 0, -1]
+at    = [-5.736145, 174.282185, -21.35, 43.38037, 194.169291, -15, 17.742133, 184.243133, -16.27947, 131.251673, 31.995771, 181.457037, -15, 6.35]
+
+[[pick]]
+of    = "t5"
+field = "geometry.drive_faces"
+id    = "f-12019.27"
+kind  = "sphere"
+in    = "g1"
+dir   = [-1]
+at    = [-10.982698, 181.662233, -21.349308, -3.530813, 194.26575, -15, -6.623832, 188.266716, -17.021058, 39.896155, -4.633479, 187.915762, -15, 6.35]
+
+[[pick]]
+of    = "t5"
+field = "geometry.drive_faces"
+id    = "f-12019.39"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [36.107057, 111.075081, -38, 140.121779, 221.386157, -38, 92.218865, 165.30599, -38, 319.964339]
+
+[[pick]]
+of    = "t5"
+field = "geometry.drive_faces"
+id    = "f-12019.67"
+kind  = "plane"
+in    = "g1"
+dir   = [0, 0, 1]
+at    = [-44.299706, 165.828054, -15, 44.637234, 310.5, -15, 1.396594, 233.121913, -15, 773.35285]
