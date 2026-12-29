@@ -224,6 +224,14 @@ stock_out = stock_in minus swept
 Flat levels use CH-03 handling: the section is taken just above the flat, so the level cuts to
 the flat face's exact height without the section degenerating.
 
+**The section** of a body is put together from pieces, one per face the plane goes through. A piece ends
+where the plane crosses an edge of the body, and pieces are joined by that crossing, which the faces on
+both sides of the edge share, not by how near their ends are (#243, `section/join.rs`). Only ends
+without such a partner are joined by distance, the nearest first, over a gap of 0.001 to 0.05 mm that
+comes from how far the crossed edges stand off their faces. The tolerance that the file states counts
+for no more than 0.01 mm of it: files state anything. No piece longer than the gap is left out, but
+for a spur of up to 0.05 mm behind a crossing; a level that does not close is not cut, with a warning.
+
 **above(bodies, z)** is everything the bodies have above z, seen from above, not only their
 section at z or at the levels: a lip whose widest point lies between two levels would else be cut
 at the lower one (#124). It is the sections at z and at the levels above, joined with the outline
