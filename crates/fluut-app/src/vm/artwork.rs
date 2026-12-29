@@ -15,10 +15,10 @@ use super::setup::{GroupVm, OriginVm, RowVm, RowWidget, sheet};
 use crate::session::Snapshot;
 use crate::text::{data, help_text, tr, tr_args};
 use crate::vm::Selection;
-use fluut_core::artwork::{Lying, users};
+use fluut_core::artwork::{Lying, User, users};
 use fluut_model::FieldKind;
 use fluut_model::Sel;
-use fluut_model::project::{ArtworkKind, DisplayUnit, Placed, Project};
+use fluut_model::project::{ArtworkKind, DisplayUnit, Half, Placed, Project};
 use select::{ArtworkSel, What};
 use std::sync::Arc;
 
@@ -75,8 +75,11 @@ pub fn name_of(p: &Project, id: &str) -> String {
 /// The names of the toolpaths that pick artwork `id`, once each.
 fn cutters(p: &Project, id: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for (_, t) in users(p, id) {
-        let name = data(&t.name);
+    for u in users(p, id) {
+        let name = data(match u {
+            User::Toolpath(_, t) => &t.name,
+            User::Inlay(i) => i.title(),
+        });
         if !out.contains(&name) {
             out.push(name);
         }
@@ -141,15 +144,16 @@ pub fn rows_nowhere(s: &Snapshot, sel: &Selection) -> Vec<ArtworkRow> {
     left.map(|a| row(s, None, &a.id, sel)).collect()
 }
 
-/// A toolpath that cuts the artwork.
+/// A toolpath or an inlay that cuts the artwork.
 #[derive(Clone, PartialEq, Debug)]
 pub struct UserVm {
-    pub toolpath: String,
+    /// What a click on it selects.
+    pub item: Selection,
     pub label: String,
 }
 
 /// The toolpaths that cut any of the artwork `ids`, once each: what they cut
-/// of it, and on which Sheet they are.
+/// of it, and on which Sheet they are. Then the inlays in its shape.
 pub fn users_of(s: &Snapshot, ids: &[String]) -> Vec<UserVm> {
     let mut out: Vec<UserVm> = Vec::new();
     let all = s.project.setups.iter();
@@ -172,8 +176,18 @@ pub fn users_of(s: &Snapshot, ids: &[String]) -> Vec<UserVm> {
             ("what", what.as_str()),
         ];
         out.push(UserVm {
-            toolpath: t.id.clone(),
+            item: Selection::Toolpath(t.id.clone()),
             label: tr_args("artwork-user", &args),
+        });
+    }
+    let inlays = s.project.inlays.iter().filter(|i| ids.contains(&i.artwork));
+    for i in inlays {
+        // The half that the user can see where the artwork lies comes first.
+        let on = |h: &Half| i.half(*h).setup.is_some();
+        let half = Half::ALL.into_iter().find(on).unwrap_or(Half::Pocket);
+        out.push(UserVm {
+            item: Selection::half(&i.id, half),
+            label: tr_args("artwork-user-inlay", &[("name", &data(i.title()))]),
         });
     }
     out

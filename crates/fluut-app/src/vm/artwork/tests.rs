@@ -272,9 +272,10 @@ fn the_inspector_says_what_it_is_and_where_it_lies() {
     let users: Vec<_> = v
         .users
         .iter()
-        .map(|u| (u.toolpath.as_str(), u.label.as_str()))
+        .map(|u| (u.item.clone(), u.label.as_str()))
         .collect();
-    assert_eq!(users, [("t3", "Cut out on Front: whole artwork")]);
+    let t3 = Selection::Toolpath("t3".into());
+    assert_eq!(users, [(t3, "Cut out on Front: whole artwork")]);
     // Every control has a text that explains it.
     for k in [
         "anchor", "at.0", "at.1", "turn", "size.0", "size.1", KEEP, "mirror", "room",

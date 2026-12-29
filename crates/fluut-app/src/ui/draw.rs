@@ -13,6 +13,7 @@ use crate::plane::{Map2, P2};
 use crate::scene::SetupScene;
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
+use crate::vm::Selection;
 use crate::vm::artwork::draw::{
     Drawn, Step, Tool, dragged_shape, path_shape, set_setting, setting_rows, start_shape,
 };
@@ -22,7 +23,7 @@ use crate::vm::setup::{RowVm, RowWidget};
 use crate::vm::view2d::Steps;
 use eframe::egui::{self, Align2, Key, Modifiers, PointerButton, Pos2, Shape, Stroke, Vec2};
 use fluut_core::artwork::{shape_box, shape_lines};
-use fluut_model::project::{ArtworkKind, DisplayUnit};
+use fluut_model::project::{ArtworkKind, DisplayUnit, Half};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// About how wide the window of the typed sizes is, points.
@@ -68,19 +69,26 @@ impl Drawing {
     }
 }
 
-/// The ids of all artwork: what a new one is not among.
-pub(super) fn artwork_ids(s: &Snapshot) -> (u64, BTreeSet<String>) {
+/// The ids of all artwork and inlays: what a new one is not among.
+pub(super) fn taken_ids(s: &Snapshot) -> (u64, BTreeSet<String>) {
     let ids = s.project.artwork.iter().map(|a| a.id.clone());
-    (s.edits, ids.collect())
+    let inlays = s.project.inlays.iter().map(|i| i.id.clone());
+    (s.edits, ids.chain(inlays).collect())
 }
 
-/// Selects the artwork that an edit added.
+/// Selects the artwork that an edit added, or the pocket of the inlay.
 pub(super) fn select_new(jobs: &Jobs, state: &mut UiState) {
     let (Some((edits, had)), Some(s)) = (&state.select_new, &jobs.snapshot) else {
         return;
     };
     if s.edits <= *edits {
         return;
+    }
+    let inlay = s.project.inlays.iter().find(|i| !had.contains(&i.id));
+    if let Some(i) = inlay {
+        let item = Selection::half(&i.id, Half::Pocket);
+        state.select_new = None;
+        return state.select(item);
     }
     let new: BTreeSet<String> = (s.project.artwork.iter())
         .map(|a| a.id.clone())
@@ -97,7 +105,7 @@ pub(super) fn select_new(jobs: &Jobs, state: &mut UiState) {
 /// Sends the shape, moved from the frame of the scene to the sheet.
 fn send(jobs: &mut Jobs, state: &mut UiState, sheet: &str, corner: P2, mut drawn: Drawn) {
     drawn.centre = [drawn.centre[0] - corner[0], drawn.centre[1] - corner[1]];
-    state.select_new = jobs.snapshot.as_ref().map(|s| artwork_ids(s));
+    state.select_new = jobs.snapshot.as_ref().map(|s| taken_ids(s));
     jobs.edit(Edit::Change(Change::Draw {
         sheet: sheet.to_owned(),
         drawn: Box::new(drawn),

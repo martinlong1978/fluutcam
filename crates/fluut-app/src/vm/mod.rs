@@ -12,6 +12,7 @@ pub mod entry;
 pub mod form_history;
 pub mod guide;
 pub mod handles;
+pub mod inlay;
 pub mod inspector;
 pub mod library_posts;
 pub mod library_tools;
@@ -38,6 +39,8 @@ pub mod unsaved;
 pub mod view2d;
 pub mod visible;
 
+use fluut_model::project::{Half, half_id, half_of, plan_id};
+
 /// What is selected in the browser or the viewport.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub enum Selection {
@@ -45,6 +48,11 @@ pub enum Selection {
     None,
     Setup(String),
     Toolpath(String),
+    /// A half of a V inlay, on its Sheet or on none (D19 §4.6).
+    Half {
+        inlay: String,
+        half: Half,
+    },
     /// A face picked in the viewport, by id (`f-<stem>.<i>`).
     Face {
         setup: String,
@@ -63,6 +71,34 @@ pub enum Selection {
     Model,
     /// A tool library the project refers to, by its place in the list.
     ToolLibrary(usize),
+}
+
+impl Selection {
+    /// The row of the toolpath `id`: for a part of a toolpath with several
+    /// tools that toolpath, and for one of an inlay the half that it cuts.
+    pub fn of_toolpath(id: &str) -> Selection {
+        match half_of(id) {
+            Some((inlay, half)) => Selection::half(inlay, half),
+            None => Selection::Toolpath(plan_id(id).to_owned()),
+        }
+    }
+
+    pub fn half(inlay: &str, half: Half) -> Selection {
+        Selection::Half {
+            inlay: inlay.to_owned(),
+            half,
+        }
+    }
+
+    /// The id of the selected row of a list of toolpaths: that of a toolpath,
+    /// or [`half_id`].
+    pub fn row_id(&self) -> Option<String> {
+        match self {
+            Selection::Toolpath(id) => Some(id.clone()),
+            Selection::Half { inlay, half } => Some(half_id(inlay, *half)),
+            _ => None,
+        }
+    }
 }
 
 /// How the viewport shows the model, besides the camera (D13 §2

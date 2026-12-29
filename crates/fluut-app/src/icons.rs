@@ -49,6 +49,7 @@ pub fn raster_size(points: f32, pixels_per_point: f32) -> u32 {
 mod tests {
     use super::*;
     use crate::vm::ribbon::Command;
+    use fluut_model::project::Half;
     use std::path::Path;
 
     fn dir() -> std::path::PathBuf {
@@ -70,7 +71,8 @@ mod tests {
 
     #[test]
     fn every_master_is_used() {
-        let used: Vec<_> = Command::all().iter().map(|c| c.icon()).collect();
+        let mut used: Vec<_> = Command::all().iter().map(|c| c.icon()).collect();
+        used.extend(Half::ALL.map(crate::vm::tree::half_icon));
         for n in NAMES {
             assert!(used.contains(&n), "{n}.svg is not used");
         }

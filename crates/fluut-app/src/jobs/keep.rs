@@ -102,6 +102,23 @@ fn make(now: &mut Snapshot, e: &Edit) -> Option<ModelEdit> {
             let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
             fluut_core::artwork::import::remove_edit(&now.project, &ids).ok()?
         }
+        Edit::MakeInlays {
+            sheet,
+            artworks,
+            plugs,
+        } => {
+            let p = &now.project;
+            let taken = p.ids().map(str::to_owned).collect();
+            fluut_core::ops::inlays_edit(p, &now.tools, taken, &sheet, &artworks, &plugs)
+                .ok()?
+                .0
+        }
+        Edit::CopyInlay { inlay, name } => {
+            let taken = now.project.ids().map(str::to_owned).collect();
+            fluut_core::ops::copy_inlay_edit(&now.project, &taken, &inlay, &name)
+                .ok()?
+                .0
+        }
         // Not known here: the worker finds the picks to confirm in the
         // model. After a crash the user is asked to confirm them again.
         Edit::ConfirmPicks { .. } => return None,

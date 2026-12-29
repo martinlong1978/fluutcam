@@ -28,9 +28,11 @@ use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
 };
+pub use inlay::{DEPTHS, InlayGroup, InlayRow, InlayVm};
 use std::path::Path;
 pub use tools::{ToolEntryVm, ToolListVm};
 
+mod inlay;
 mod tools;
 
 /// How a field is edited.
@@ -171,6 +173,8 @@ pub enum InspectorVm {
     Empty(String),
     Setup(SetupVm),
     Toolpath(ToolpathVm),
+    /// Either half of an inlay: the values are of both (#147).
+    Inlay(InlayVm),
     Body(BodyVm),
     Artwork(ArtworkVm),
     /// More than one.
@@ -534,6 +538,9 @@ impl InspectorVm {
                 }
                 None => empty(),
             },
+            Selection::Half { inlay, half } => {
+                InlayVm::new(s, inlay, *half).map_or_else(empty, InspectorVm::Inlay)
+            }
             Selection::Setup(id)
             | Selection::Face { setup: id, .. }
             | Selection::Edge { setup: id, .. } => {

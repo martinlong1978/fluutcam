@@ -30,6 +30,23 @@ const TOL: f64 = 0.01;
 /// What still counts as the surface of a sheet, mm.
 const FLUSH: f64 = 0.02;
 
+/// A place of a cross-section, in mm below the surface of the pocket's sheet.
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub struct SectionPoint {
+    /// Along the section.
+    pub at: f64,
+    /// Where the wood of the pocket's sheet begins.
+    pub pocket: f64,
+    /// Where the wood of the plug ends.
+    pub plug: f64,
+}
+
+impl SectionPoint {
+    pub fn gap(&self) -> f64 {
+        self.pocket - self.plug
+    }
+}
+
 /// How two halves are at a place.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Contact {
@@ -52,6 +69,9 @@ pub struct InlayFit {
     /// The gap in depth at each place, row by row along X, mm. Below 0 the
     /// halves overlap. NaN where nothing is compared.
     pub gaps: Vec<f32>,
+    /// How deep the pocket is at the same places, mm; NaN where nothing is
+    /// compared.
+    pub floors: Vec<f32>,
     /// Tangent of the half angle of the V tool: times this, a gap in depth is
     /// one across a wall.
     pub tan: f64,
@@ -80,6 +100,43 @@ impl InlayFit {
         }
         let g = self.gaps[k[1] as usize * self.size[0] + k[0] as usize];
         (!g.is_nan()).then_some(f64::from(g))
+    }
+
+    /// The joint cut through along X (`along` 0) or along Y (1), at `across` on
+    /// the other axis: a line for each stretch where the halves are compared.
+    pub fn section(&self, along: usize, across: f64) -> Vec<Vec<SectionPoint>> {
+        let other = 1 - along;
+        let k = ((across - self.origin[other]) / self.step).round();
+        let mut out = vec![Vec::new()];
+        if !(k >= 0.0 && k < self.size[other] as f64) {
+            return Vec::new();
+        }
+        for i in 0..self.size[along] {
+            let (x, y) = if along == 0 {
+                (i, k as usize)
+            } else {
+                (k as usize, i)
+            };
+            let n = y * self.size[0] + x;
+            let (pocket, gap) = (f64::from(self.floors[n]), f64::from(self.gaps[n]));
+            if gap.is_nan() {
+                out.push(Vec::new());
+            } else if let Some(l) = out.last_mut() {
+                l.push(SectionPoint {
+                    at: self.origin[along] + i as f64 * self.step,
+                    pocket,
+                    plug: pocket - gap,
+                });
+            }
+        }
+        out.retain(|l| !l.is_empty());
+        out
+    }
+
+    /// The first and the last place along an axis, mm.
+    pub fn range(&self, axis: usize) -> [f64; 2] {
+        let last = self.size[axis].saturating_sub(1) as f64;
+        [self.origin[axis], self.origin[axis] + last * self.step]
     }
 
     /// What a gap in depth means, with the error of the simulation.
@@ -174,6 +231,7 @@ fn compare(
         step,
         size,
         gaps: vec![f32::NAN; size[0] * size[1]],
+        floors: vec![f32::NAN; size[0] * size[1]],
         tan: fit.tan,
         error: 0.0,
         overlap: 0.0,
@@ -201,6 +259,7 @@ fn compare(
                 };
                 let gap = down - (fit.face() - off);
                 out.gaps[j * size[0] + i] = gap as f32;
+                out.floors[j * size[0] + i] = down as f32;
                 let across = gap * fit.tan;
                 if -across > out.overlap {
                     (out.overlap, out.overlap_at) = (-across, Some(q));
@@ -421,6 +480,26 @@ mod tests {
         assert_eq!(at(15.0, 15.0), Contact::Gap);
         assert_eq!(at(-6.0, 15.0), Contact::Gap);
         assert!(f.at([-8.6, 15.0]).is_none());
+    }
+
+    #[test]
+    fn a_section_has_the_pocket_and_the_plug() {
+        let f = square(0.0);
+        for along in [0, 1] {
+            let [l] = &f.section(along, 15.0)[..] else {
+                panic!("one line");
+            };
+            let [a, b] = f.range(along);
+            assert!(l[0].at >= a && l[l.len() - 1].at <= b && b - a > 40.0);
+            let at = |x: f64| *l.iter().find(|p| (p.at - x).abs() < 0.13).unwrap();
+            // Over the floor, on a wall, and beside the inlay.
+            assert!((at(15.0).pocket - 5.0).abs() < 1e-3);
+            assert!((at(15.0).gap() - 0.5).abs() < 1e-3);
+            assert!(at(3.0).gap().abs() < 1e-3);
+            assert!(at(-4.0).pocket.abs() < 1e-3);
+            assert!((at(-4.0).plug + 1.0).abs() < 1e-3);
+        }
+        assert!(f.section(0, 100.0).is_empty());
     }
 
     #[test]

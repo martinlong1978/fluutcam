@@ -12,7 +12,7 @@ use crate::session::Snapshot;
 use crate::vm::Selection;
 use crate::vm::inspector::value_edit;
 use crate::vm::setup::{setup_axis_change, setup_pick_change};
-use fluut_model::project::{AxisDir, AxisPick, Orientation, StockSpec};
+use fluut_model::project::{AxisDir, AxisPick, Half, Orientation, StockSpec, half_id};
 use fluut_model::setup::resolve_setup;
 use fluut_model::{PValue, Params, Sel, ToolpathTypeId};
 
@@ -556,6 +556,15 @@ pub fn highlight(
         for x in a.picks() {
             indices(scene, &x, &mut h);
         }
+    } else if let Selection::Half { inlay, half } = sel
+        && let Some(i) = s.project.inlay(inlay)
+    {
+        // On the Sheet of the other half none of these curves is.
+        let artwork = match half {
+            Half::Pocket => i.artwork.clone(),
+            Half::Plug => half_id(inlay, *half),
+        };
+        indices(scene, &Sel::artwork(&artwork, None), &mut h);
     } else if let Selection::Toolpath(id) = sel
         && let Some((_, t)) = s.project.toolpath(id)
     {

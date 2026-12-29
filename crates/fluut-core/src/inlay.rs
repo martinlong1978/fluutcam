@@ -25,7 +25,7 @@ use fluut_cam::strategy::{Fit, InlayCut, Step, artwork_region};
 use fluut_model::Diagnostic;
 use fluut_model::params::{Num, PValue, ParamMap, Sel, ToolpathTypeId};
 use fluut_model::project::{
-    Artwork, Half, Inlay, PART, Placed, Project, SetupKind, Toolpath, half_id,
+    Artwork, FLAT_TOOLS, Half, Inlay, PART, Placed, Project, SetupKind, Toolpath, half_id,
 };
 use fluut_model::resolve::resolve;
 use fluut_model::setup::resolve_setup;
@@ -443,6 +443,18 @@ fn carve(i: &Inlay, id: &str, artwork: String, deep: Option<f64>) -> Toolpath {
         if let Some(v) = v {
             set(&mut tp, path, Some(PValue::Num(v)));
         }
+    }
+    tp
+}
+
+/// The values of `i` as those of a V-carving with tools that clear its flat
+/// areas, with the id of the inlay: what a window shows and edits them as.
+pub fn as_vcarving(i: &Inlay) -> Toolpath {
+    let mut tp = carve(i, &i.id, i.artwork.clone(), i.pocket_depth.map(|d| d.v));
+    tp.name.clone_from(&i.name);
+    if !i.clear_tools.is_empty() {
+        let list = PValue::Tables(i.clear_tools.clone());
+        set(&mut tp, FLAT_TOOLS, Some(list));
     }
     tp
 }

@@ -22,9 +22,9 @@ use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
 use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::edit::why_not_centre;
-use fluut_core::artwork::users;
+use fluut_core::artwork::{User, users};
 use fluut_model::ToolpathTypeId;
-use fluut_model::project::{SetupKind, TOOL_LIST, Toolpath, tool_list_field};
+use fluut_model::project::{Row, SetupKind, TOOL_LIST, Toolpath, half_id, rows, tool_list_field};
 
 /// A workflow stage: one ribbon tab (D13 §2).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
@@ -210,6 +210,12 @@ pub enum Command {
     OneTool,
     /// Remove the selected Setup or toolpath.
     Delete,
+    /// Makes a V inlay of the selected artwork (#147).
+    AddInlay,
+    /// From one half of an inlay to the other.
+    OtherHalf,
+    /// The two halves of an inlay as they go together.
+    ShowFit,
     /// Open the Machines window at the machine of the selected Setup.
     EditMachine,
     /// Update the linked models from their files.
@@ -274,6 +280,8 @@ pub enum Target {
     Body,
     Setup,
     Toolpath,
+    /// A half of an inlay.
+    Inlay,
     /// A face picked in the viewport.
     Face,
     /// An edge picked in the viewport.
@@ -287,11 +295,12 @@ pub enum Target {
 }
 
 impl Target {
-    pub const ALL: [Target; 9] = [
+    pub const ALL: [Target; 10] = [
         Target::Model,
         Target::Body,
         Target::Setup,
         Target::Toolpath,
+        Target::Inlay,
         Target::Face,
         Target::Edge,
         Target::ToolLibrary,
@@ -304,6 +313,7 @@ impl Target {
             Selection::None => Target::Background,
             Selection::Setup(_) => Target::Setup,
             Selection::Toolpath(_) => Target::Toolpath,
+            Selection::Half { .. } => Target::Inlay,
             Selection::Face { .. } => Target::Face,
             Selection::Body(_) => Target::Body,
             Selection::Edge { .. } => Target::Edge,
@@ -368,6 +378,9 @@ impl Command {
             Command::AddTool,
             Command::OneTool,
             Command::Delete,
+            Command::AddInlay,
+            Command::OtherHalf,
+            Command::ShowFit,
             Command::EditMachine,
             Command::UpdateLinked,
             Command::ConfirmPicks,
@@ -424,19 +437,32 @@ impl Command {
             | Command::WorkZero
             | Command::AddFixtureMenu
             | Command::AddFixture(_) => &[T::Setup, T::Face, T::Edge, T::Background],
-            Command::Rename | Command::MoveUp | Command::MoveDown | Command::Delete => {
-                &[T::Setup, T::Toolpath, T::Artwork]
-            }
-            Command::Duplicate => &[T::Setup, T::Toolpath, T::Artwork],
+            Command::Rename
+            | Command::MoveUp
+            | Command::MoveDown
+            | Command::Delete
+            | Command::Duplicate => &[T::Setup, T::Toolpath, T::Inlay, T::Artwork],
             Command::ConfirmPicks => &[T::Setup, T::Toolpath],
-            Command::ToggleEnabled | Command::AddTool | Command::OneTool => &[T::Toolpath],
+            Command::ToggleEnabled | Command::AddTool | Command::OneTool => {
+                &[T::Toolpath, T::Inlay]
+            }
+            Command::OtherHalf | Command::ShowFit => &[T::Inlay],
+            Command::AddInlay => &[T::Setup, T::Artwork, T::Background],
             Command::AddToolpath(_) | Command::AddToolpathMenu => {
                 &[T::Setup, T::Face, T::Edge, T::Artwork, T::Background]
             }
-            Command::CalculateSelected => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Artwork],
+            Command::CalculateSelected => &[
+                T::Setup,
+                T::Toolpath,
+                T::Inlay,
+                T::Face,
+                T::Edge,
+                T::Artwork,
+            ],
             Command::Simulate => &[
                 T::Setup,
                 T::Toolpath,
+                T::Inlay,
                 T::Face,
                 T::Edge,
                 T::Artwork,
@@ -559,6 +585,9 @@ impl Command {
             Command::AddTool => "toolpath.add_tool",
             Command::OneTool => "toolpath.one_tool",
             Command::Delete => "selection.delete",
+            Command::AddInlay => "toolpath.add_inlay",
+            Command::OtherHalf => "inlay.other_half",
+            Command::ShowFit => "inlay.show_fit",
             Command::EditMachine => "setup.edit_machine",
             Command::UpdateLinked => "model.update_linked",
             Command::ConfirmPicks => "selection.confirm_picks",
@@ -653,6 +682,9 @@ impl Command {
             Command::AddTool => "ribbon-add-tool",
             Command::OneTool => "ribbon-one-tool",
             Command::Delete => "ribbon-delete",
+            Command::AddInlay => "ribbon-v-inlay",
+            Command::OtherHalf => "ribbon-other-half",
+            Command::ShowFit => "ribbon-show-fit",
             Command::EditMachine => "ribbon-edit-machine",
             Command::UpdateLinked => "ribbon-update-linked",
             Command::ConfirmPicks => "ribbon-confirm-picks",
@@ -759,6 +791,9 @@ impl Command {
             Command::AddTool => "add-tool",
             Command::OneTool => "one-tool",
             Command::Delete => "delete",
+            Command::AddInlay => "tp-inlay",
+            Command::OtherHalf => "other-half",
+            Command::ShowFit => "fit-section",
             Command::EditMachine => "edit-machine",
             Command::UpdateLinked => "reload-model",
             Command::ConfirmPicks => "confirm-picks",
@@ -851,6 +886,7 @@ impl Command {
                 | Command::MachineAxes
                 | Command::AddTool
                 | Command::OneTool
+                | Command::OtherHalf
                 | Command::ShowStock
                 | Command::Timeline
                 | Command::Grid
@@ -1172,6 +1208,11 @@ pub(crate) fn current_setup(s: &Snapshot, selection: &Selection) -> Option<Strin
         | Selection::Face { setup: id, .. }
         | Selection::Edge { setup: id, .. } => Some(id.clone()),
         Selection::Toolpath(t) => s.project.toolpath(t).map(|(st, _)| st.id.clone()),
+        // One that is on no Sheet is shown where the other one lies.
+        Selection::Half { inlay, half } => (s.project.inlay(inlay)).and_then(|i| {
+            let on = |h| i.half(h).setup.clone();
+            on(*half).or_else(|| on(half.other()))
+        }),
         Selection::Artwork(a) => a.sheet.clone(),
         Selection::None | Selection::Body(_) | Selection::Model | Selection::ToolLibrary(_) => None,
     };
@@ -1189,16 +1230,32 @@ fn selected_toolpaths(s: &Snapshot, selection: &Selection) -> Vec<String> {
             .project
             .toolpath(t)
             .map_or_else(Vec::new, |(_, tp)| vec![tp.id.clone()]),
-        Selection::Artwork(a) => {
-            let setup = a.sheet.as_deref().and_then(|id| s.project.setup(id));
-            let cut: Vec<&str> = (a.artworks().into_iter())
-                .flat_map(|id| users(&s.project, id))
-                .map(|(_, t)| t.id.as_str())
-                .collect();
-            let all = setup.map_or(&[][..], |st| &st.toolpaths).iter();
-            all.map(|t| t.id.clone())
-                .filter(|t| cut.contains(&t.as_str()))
+        Selection::Half { inlay, half } => {
+            let id = half_id(inlay, *half);
+            s.parts
+                .contains_key(&id)
+                .then_some(id)
+                .into_iter()
                 .collect()
+        }
+        Selection::Artwork(a) => {
+            let Some(sheet) = a.sheet.as_deref() else {
+                return Vec::new();
+            };
+            let artworks = a.artworks();
+            let cut: Vec<User> = (artworks.iter())
+                .flat_map(|id| users(&s.project, id))
+                .collect();
+            let all = rows(&s.project, sheet).into_iter();
+            all.filter(|r| match r {
+                Row::Toolpath(t) => {
+                    let same = |u: &User| matches!(u, User::Toolpath(_, x) if x.id == t.id);
+                    cut.iter().any(same)
+                }
+                Row::Half(i, _) => cut.contains(&User::Inlay(i)),
+            })
+            .map(|r| r.id())
+            .collect()
         }
         Selection::Setup(id)
         | Selection::Face { setup: id, .. }
@@ -1299,6 +1356,16 @@ impl RibbonVm {
                 vm.artwork = on.iter().map(|x| x.artwork.clone()).collect();
                 vm.not_centred = why_not_centre(s, &st.id, &vm.artwork);
             }
+            if let Selection::Half { inlay, half } = cx.selection
+                && let Some(i) = s.project.inlay(inlay)
+            {
+                vm.toolpath_on = Some(i.half(*half).enabled);
+                vm.tools = Some(if i.clear_tools.is_empty() {
+                    ToolsOf::One
+                } else {
+                    ToolsOf::List
+                });
+            }
             if let Selection::Toolpath(id) = cx.selection {
                 let t = s.project.toolpath(id).map(|(_, t)| t);
                 vm.toolpath_on = t.map(Toolpath::is_enabled);
@@ -1387,10 +1454,7 @@ impl RibbonVm {
                 let mut g: Vec<_> = Category::ALL
                     .into_iter()
                     .filter(|c| self.setup_kind.is_none_or(|k| c.allowed_in(k)))
-                    .map(|c| {
-                        let types = c.types().iter().copied();
-                        (GroupId::Gallery(c), types.map(C::AddToolpath).collect())
-                    })
+                    .map(|c| (GroupId::Gallery(c), self.gallery(c)))
                     .collect();
                 g.push((GroupId::Calculate, vec![C::CalculateSelected, C::Calculate]));
                 g.extend(self.show_group());
@@ -1400,12 +1464,20 @@ impl RibbonVm {
                 ));
                 let mut selected = Self::selected_group();
                 selected.extend([C::AddTool, C::OneTool]);
+                // An inlay is made on a Sheet, and there is no other way there.
+                if self.on_sheet() {
+                    selected.push(C::OtherHalf);
+                }
                 g.push((GroupId::Selected, selected));
                 g
             }
             Stage::Simulate => {
+                let mut simulation = vec![C::Simulate];
+                if self.on_sheet() {
+                    simulation.push(C::ShowFit);
+                }
                 let mut g = vec![
-                    (GroupId::Simulation, vec![C::Simulate]),
+                    (GroupId::Simulation, simulation),
                     (
                         GroupId::Playback,
                         vec![C::PlayPause, C::StepBack, C::StepForward],
@@ -1440,6 +1512,19 @@ impl RibbonVm {
         groups.push((GroupId::Edit, vec![C::Undo, C::Redo, C::History]));
         groups.push((GroupId::Job, vec![C::Cancel]));
         groups
+    }
+
+    /// The commands that add a toolpath of a gallery: **V inlay** is behind
+    /// V-carving where it is offered.
+    fn gallery(&self, c: Category) -> Vec<Command> {
+        let mut out = Vec::new();
+        for t in c.types() {
+            out.push(Command::AddToolpath(*t));
+            if *t == ToolpathTypeId::Engrave && self.offered(Command::AddInlay) {
+                out.push(Command::AddInlay);
+            }
+        }
+        out
     }
 
     /// How the toolpaths are drawn: only a rotary Setup's toolpaths have a
@@ -1579,6 +1664,9 @@ impl RibbonVm {
             Command::Draw(_) => Some("ribbon-draw-tooltip"),
             Command::AddTool => Some("ribbon-add-tool-tooltip"),
             Command::OneTool => Some("ribbon-one-tool-tooltip"),
+            Command::AddInlay => Some("ribbon-v-inlay-tooltip"),
+            Command::OtherHalf => Some("ribbon-other-half-tooltip"),
+            Command::ShowFit => Some("ribbon-show-fit-tooltip"),
             _ => None,
         };
         if let Some(id) = more {
@@ -1610,8 +1698,9 @@ impl RibbonVm {
         if self.enabled(c) {
             return None;
         }
-        let row = matches!(self.selection, Selection::Setup(_) | Selection::Toolpath(_));
-        let toolpath = matches!(self.selection, Selection::Toolpath(_));
+        let half = matches!(self.selection, Selection::Half { .. });
+        let toolpath = half || matches!(self.selection, Selection::Toolpath(_));
+        let row = toolpath || matches!(self.selection, Selection::Setup(_));
         let no_setup = self.setup.is_none();
         let artwork = self.open.then(|| self.why_not_artwork(c)).flatten();
         let specific = match c {
@@ -1653,6 +1742,12 @@ impl RibbonVm {
             Command::MoveUp | Command::MoveDown if !self.busy => Some("why-move-based-on"),
             Command::Delete if !self.can_delete => Some("why-delete-based-on"),
             Command::UpdateLinked if !self.has_links => Some("why-no-links"),
+            Command::SaveAsTemplate if half => Some("why-template-inlay"),
+            Command::OtherHalf | Command::ShowFit => Some("why-no-inlay"),
+            Command::AddInlay if !self.on_sheet() => Some("why-not-a-sheet"),
+            Command::MoveUp | Command::MoveDown if half && self.place.is_none() => {
+                Some("why-half-nowhere")
+            }
             Command::ConfirmPicks if !row => Some("why-no-row"),
             Command::ConfirmPicks if self.unproven.is_empty() => Some("why-no-unproven"),
             Command::ConfirmPicks if !self.can_confirm() => Some("why-picks-gone"),
@@ -1711,6 +1806,8 @@ impl RibbonVm {
                 | Command::ToggleEnabled
                 | Command::AddTool
                 | Command::OneTool
+                | Command::OtherHalf
+                | Command::ShowFit
                 | Command::ToggleBody
                 | Command::IsolateBody
                 | Command::ShowAllBodies
@@ -1786,11 +1883,7 @@ impl RibbonVm {
                     .into_iter()
                     .filter(|g| kind.is_none_or(|k| g.allowed_in(k)))
                     .map(|g| {
-                        let items = g
-                            .types()
-                            .iter()
-                            .map(|t| entry(Command::AddToolpath(*t)))
-                            .collect();
+                        let items = self.gallery(g).into_iter().map(entry).collect();
                         MenuItemVm {
                             label: g.label(),
                             tooltip: String::new(),
@@ -1855,6 +1948,14 @@ impl RibbonVm {
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::MachineAxes],
                 vec![C::ConfirmPicks],
+                vec![C::Delete],
+            ],
+            Target::Inlay => vec![
+                vec![C::CalculateSelected, C::Simulate, C::ShowFit],
+                vec![C::OtherHalf],
+                vec![C::AddTool, C::OneTool],
+                vec![C::Rename, C::Duplicate, C::ToggleEnabled],
+                vec![C::MoveUp, C::MoveDown],
                 vec![C::Delete],
             ],
             Target::Artwork => vec![
@@ -1943,7 +2044,8 @@ impl RibbonVm {
             | Command::FlatView
             | Command::Grid
             | Command::Snap
-            | Command::Draw(_) => self.on_sheet(),
+            | Command::Draw(_)
+            | Command::AddInlay => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
             // Only some types can have several tools.
             Command::AddTool | Command::OneTool => self.tools != Some(ToolsOf::OnlyOne),
@@ -2023,6 +2125,13 @@ impl RibbonVm {
                 // An edit, not a job.
                 self.open && !self.artwork.is_empty()
             }
+            // An edit too.
+            Command::Duplicate if matches!(self.selection, Selection::Half { .. }) => self.open,
+            Command::OtherHalf | Command::ShowFit => {
+                self.open && matches!(self.selection, Selection::Half { .. })
+            }
+            // An edit: its window says what is missing.
+            Command::AddInlay => self.open && self.on_sheet(),
             Command::Duplicate => ready && self.is_row(),
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,

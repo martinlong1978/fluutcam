@@ -177,7 +177,9 @@ fn a_plan_fails_with_one_of_its_parts() {
 #[test]
 fn a_disabled_plan_has_disabled_parts() {
     let mut j = planned(TWO);
-    j.edit(Edit::Model(crate::vm::tree::enable_edit("t1", false)));
+    j.edit(Edit::Model(
+        crate::vm::tree::enable_edit(&crate::vm::Selection::of_toolpath("t1"), false).unwrap(),
+    ));
     let s = j.wait_snapshot().unwrap();
     for id in ["t1", "t1~1", "t1~2"] {
         assert_eq!(s.status(id), ToolpathStatus::Disabled, "{id}");

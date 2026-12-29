@@ -49,7 +49,7 @@ pub fn size(s: &Snapshot, x: &Placed) -> Option<[f64; 2]> {
 }
 
 /// A whole number is written as one.
-pub(super) fn num(v: f64) -> Num {
+pub(in crate::vm) fn num(v: f64) -> Num {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         Num::int(v as i64)
     } else {
@@ -129,7 +129,7 @@ fn set(
 }
 
 /// Width and length of the sheet `id`, mm.
-fn size_of(s: &Snapshot, id: &str) -> Option<[f64; 2]> {
+pub(in crate::vm) fn size_of(s: &Snapshot, id: &str) -> Option<[f64; 2]> {
     let size = resolve_setup(&s.project, id).ok()?.sheet?.mm()?;
     Some([size[0], size[1]])
 }

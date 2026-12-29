@@ -243,7 +243,9 @@ impl Program {
                     rapid += x.rapid_length;
                 }
                 p.index.insert(tp.id.clone(), i);
-                p.index.entry(plan_id(&tp.id).to_owned()).or_insert(i);
+                if let Some(row) = Selection::of_toolpath(&tp.id).row_id() {
+                    p.index.entry(row).or_insert(i);
+                }
                 p.clips.push(Clip {
                     toolpath: tp.id.clone(),
                     name: data(&tp.name),
@@ -522,10 +524,7 @@ impl Scrub {
             t: to.t,
         });
         if sim.is_none() {
-            self.selection = match s.setup_of_inlay(&clip.toolpath) {
-                Some(on) => Selection::Setup(on.to_owned()),
-                None => Selection::Toolpath(plan_id(&clip.toolpath).to_owned()),
-            };
+            self.selection = Selection::of_toolpath(&clip.toolpath);
         } else if current_setup(s, &self.selection).as_ref() != Some(setup) {
             self.selection = Selection::Setup(setup.clone());
         }
@@ -564,9 +563,9 @@ pub fn playhead(
         g.clips.contains(&clip).then_some(Spot { clip, t })
     });
     match selection {
-        Selection::Toolpath(id) => {
-            let clip = p.clip_of(id)?;
-            let on = |x: &Spot| plan_id(&p.clips[x.clip].toolpath) == id;
+        Selection::Toolpath(_) | Selection::Half { .. } => {
+            let on = |x: &Spot| Selection::of_toolpath(&p.clips[x.clip].toolpath) == *selection;
+            let clip = p.clip_of(&selection.row_id()?)?;
             Some(put.filter(on).unwrap_or(start(clip)))
         }
         _ => put.or_else(|| (!g.clips.is_empty()).then(|| start(g.clips.start))),

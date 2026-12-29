@@ -41,7 +41,7 @@ use fluut_geom::{Aabb3, Point3};
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
-use fluut_model::project::{SetupKind, Toolpath, half_of, plan_id};
+use fluut_model::project::{Half, SetupKind, Toolpath, half_id, half_of, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::ToolStore;
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
@@ -150,7 +150,8 @@ pub struct Snapshot {
     /// Every artwork of the project in short, by id. Not the ones whose file
     /// is not loaded.
     pub artwork: BTreeMap<String, Arc<Summary>>,
-    /// Per Sheet: its artwork where it lies, the hidden too.
+    /// Per Sheet: its artwork where it lies, the hidden too, and the plugs of
+    /// inlays, `i1~plug`.
     pub lying: BTreeMap<String, Vec<Arc<Lying>>>,
     /// Every body of the model, in the model frame: what picking whole
     /// bodies shows. `None` while no geometry is imported.
@@ -437,16 +438,6 @@ impl Snapshot {
     /// (#147).
     pub fn runs(&self, setup: &str) -> &[Toolpath] {
         self.runs.get(setup).map_or(&[], Vec::as_slice)
-    }
-
-    /// The Setup with the toolpath `id` of an inlay, or with a half of the
-    /// inlay `id`.
-    pub fn setup_of_inlay(&self, id: &str) -> Option<&str> {
-        self.project.inlay(plan_id(id))?;
-        let of = |t: &Toolpath| t.id == id || plan_id(&t.id) == id;
-        let mut all = self.runs.iter();
-        all.find(|(_, made)| made.iter().any(of))
-            .map(|(s, _)| s.as_str())
     }
 
     /// What the view draws of a toolpath, and whether it is out of date.
@@ -1323,6 +1314,18 @@ impl Worker {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
                 st.session.remove_artwork(&ids).err().map(|e| e.0)
             }
+            Edit::MakeInlays {
+                sheet,
+                artworks,
+                plugs,
+            } => {
+                let made = st.session.make_inlays(&sheet, &artworks, &plugs);
+                made.err().map(|d| d.message)
+            }
+            Edit::CopyInlay { inlay, name } => {
+                let made = st.session.duplicate_inlay(&inlay, &name);
+                made.err().map(|d| d.message)
+            }
             Edit::ReloadToolLibraries => {
                 st.session.reload_tool_libraries();
                 None
@@ -1358,10 +1361,7 @@ impl Worker {
             .flat_map(|s| s.toolpaths.iter())
             .filter(|t| match targets {
                 CalcTargets::All => true,
-                // A toolpath of an inlay is named by its own id.
-                CalcTargets::Toolpaths(ids) => {
-                    ids.iter().any(|x| *x == t.id || x == plan_id(&t.id))
-                }
+                CalcTargets::Toolpaths(ids) => ids.iter().any(|x| divided.is_of(&t.id, x)),
             })
             .map(|t| t.id.clone())
             .collect();
@@ -1765,9 +1765,11 @@ impl State {
             .collect()
     }
 
-    fn setup_bodies(&self, s: &ResolvedSetup) -> Vec<SetupBody> {
+    fn setup_bodies(&self, divided: &Divided, s: &ResolvedSetup) -> Vec<SetupBody> {
         if s.kind == SetupKind::Sheet {
-            let mut on = self.session.setup_bodies(s).unwrap_or_default();
+            // The plugs of inlays too: they are drawn mirrored, as they lie.
+            let on = self.session.drawn_on(divided, s);
+            let mut on: Vec<SetupBody> = on.iter().flat_map(|a| a.bodies.clone()).collect();
             // Hidden artwork still cuts, but it is not drawn.
             let placed = self.session.project.setup(&s.id);
             on.retain(|b| {
@@ -1795,6 +1797,7 @@ impl State {
 
     fn snapshot(&mut self, revision: u64) -> Snapshot {
         let graph = self.session.graph();
+        let divided = self.session.divided();
         let project = self.session.project.clone();
         // Setup scenes, rebuilt only when the hash of the Setup changes, or
         // of the artwork on a Sheet.
@@ -1809,7 +1812,8 @@ impl State {
             if self.scenes.get(&s.id).is_none_or(|(h, _)| *h != hash) {
                 let fixtures = rs.as_ref().map(|r| r.fixtures.clone()).unwrap_or_default();
                 let on_sheet = rs.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet);
-                let frame = rs.and_then(|rs| SetupFrame::new(&rs, self.setup_bodies(&rs)));
+                let frame =
+                    rs.and_then(|rs| SetupFrame::new(&rs, self.setup_bodies(&divided, &rs)));
                 let scene = match frame {
                     Ok(fr) => {
                         self.frame_errors.remove(&s.id);
@@ -1835,11 +1839,11 @@ impl State {
                 p.advance();
             }
         }
-        let artwork = self.artwork();
         let lying = (resolved.iter().flatten())
             .filter(|r| r.kind == SetupKind::Sheet)
-            .map(|r| (r.id.clone(), self.session.artwork_on(r)))
+            .map(|r| (r.id.clone(), self.session.drawn_on(&divided, r)))
             .collect();
+        let artwork = self.artwork();
         let all_bodies = self.model_scene();
         // The scenes are made: what is left of the snapshot is quick.
         if let Some(p) = self.progress.take() {
@@ -1890,6 +1894,15 @@ impl State {
             let made = divided.parts_of(&t.id);
             if t.tool_list().is_some() && made.iter().any(|p| p.id != t.id) {
                 parts.insert(t.id.clone(), made.into_iter().cloned().collect());
+            }
+        }
+        // A half of an inlay is always in parts.
+        for i in &project.inlays {
+            for id in Half::ALL.map(|h| half_id(&i.id, h)) {
+                let made: Vec<Toolpath> = divided.parts_of(&id).into_iter().cloned().collect();
+                if !made.is_empty() {
+                    parts.insert(id, made);
+                }
             }
         }
         let runs: BTreeMap<String, Vec<Toolpath>> = (divided.project().setups.iter())

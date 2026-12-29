@@ -1217,7 +1217,7 @@ fn inlays_are_made_of_artwork_on_a_sheet() {
     let mut s = c.open("made");
     let before = s.project.clone();
     let ids = s
-        .make_inlays("s1", &["a1"], &PlugSheet::On("s2".into()))
+        .make_inlays("s1", &["a1".into()], &PlugSheet::On("s2".into()))
         .unwrap();
     assert_eq!(ids, ["i2"]);
     let i = s.project.inlay("i2").unwrap().clone();
@@ -1230,7 +1230,7 @@ fn inlays_are_made_of_artwork_on_a_sheet() {
     s.undo().unwrap();
     assert_eq!(s.project, before);
 
-    s.make_inlays("s1", &["a1"], &PlugSheet::New("Wood".into()))
+    s.make_inlays("s1", &["a1".into()], &PlugSheet::New("Wood".into()))
         .unwrap();
     let new = s.project.setups.last().unwrap();
     assert_eq!((new.name.as_str(), new.artwork.len()), ("Wood", 0));
@@ -1243,7 +1243,7 @@ fn inlays_are_made_of_artwork_on_a_sheet() {
     assert_eq!(s.project, before);
 
     let code = |s: &mut Session, sheet: &str, a: &str, on: &str| {
-        let made = s.make_inlays(sheet, &[a], &PlugSheet::On(on.into()));
+        let made = s.make_inlays(sheet, &[a.into()], &PlugSheet::On(on.into()));
         made.unwrap_err().code
     };
     assert_eq!(code(&mut s, "s1", "a9", "s2"), "inlay.artwork.unplaced");

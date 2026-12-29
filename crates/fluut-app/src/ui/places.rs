@@ -11,7 +11,6 @@ use crate::session::Snapshot;
 use crate::text::tr;
 use crate::vm::Selection;
 use eframe::egui::{self, Pos2, Stroke, Vec2};
-use fluut_model::project::{half_of, plan_id};
 
 /// The text of a message as a link to `places`. A click selects the toolpath
 /// and goes to the first place, or the one after that shown now.
@@ -28,12 +27,10 @@ pub(super) fn link(
         let now = shown.and_then(|p| places.iter().position(|q| q == p));
         let next = now.map_or(0, |i| (i + 1) % places.len());
         if let Some(p) = places.get(next) {
-            let plan = Selection::Toolpath(plan_id(toolpath).to_owned());
-            if half_of(toolpath).is_some() {
-                state.select_toolpath(toolpath);
+            let row = Selection::of_toolpath(toolpath);
             // A tool of it that is chosen stays so.
-            } else if state.selection != plan {
-                state.select(plan);
+            if state.selection != row {
+                state.select(row);
             }
             state.place = Some(*p);
             state.go_to = Some(*p);
@@ -44,10 +41,10 @@ pub(super) fn link(
 
 /// The places of the messages of the selected toolpath.
 fn of_selection(s: &Snapshot, state: &UiState) -> Vec<[f64; 3]> {
-    let Selection::Toolpath(id) = &state.selection else {
+    let Some(id) = state.selection.row_id() else {
         return Vec::new();
     };
-    let all = s.diagnostics(id).iter();
+    let all = s.diagnostics(&id).iter();
     all.flat_map(|d| d.places.iter().copied()).collect()
 }
 

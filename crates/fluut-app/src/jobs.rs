@@ -134,6 +134,14 @@ pub enum Edit {
     /// Takes artwork out of the project, with its drawings where nothing else
     /// shows them. What picks it stays, with an error.
     RemoveArtwork(Vec<String>),
+    /// Makes an inlay of each of the `artworks` on the Sheet `sheet`.
+    MakeInlays {
+        sheet: String,
+        artworks: Vec<String>,
+        plugs: fluut_core::ops::PlugSheet,
+    },
+    /// Copies an inlay, both halves of it.
+    CopyInlay { inlay: String, name: String },
     /// Reads the project's tool library files again (a library file was
     /// written or changed); not a change to the project, so no undo step.
     ReloadToolLibraries,

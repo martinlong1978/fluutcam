@@ -48,6 +48,7 @@ pub fn show(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, dialogs: &m
         }
         InspectorVm::Setup(s) => setup(ui, (jobs, state, dialogs), &s, &p),
         InspectorVm::Toolpath(t) => toolpath(ui, (jobs, state, dialogs), &t, &p),
+        InspectorVm::Inlay(i) => super::inlay::inspector(ui, (jobs, state, dialogs), &i, &p),
         InspectorVm::Body(b) => body(ui, (jobs, state, dialogs), &b, &p),
         InspectorVm::Artwork(a) => artwork::inspector(ui, (jobs, state, dialogs), &a, &p),
         InspectorVm::Artworks(a) => artwork::several(ui, (jobs, state, dialogs), &a, &p),

@@ -908,9 +908,9 @@ fn toggling_a_toolpath_says_what_it_will_do() {
     let sel = Selection::Toolpath("t2".into());
     let r = vm_with(&j, Stage::Toolpaths, &sel);
     assert_eq!(r.item(Command::ToggleEnabled).label, "Disable");
-    j.edit(crate::jobs::Edit::Model(crate::vm::tree::enable_edit(
-        "t2", false,
-    )));
+    j.edit(crate::jobs::Edit::Model(
+        crate::vm::tree::enable_edit(&Selection::of_toolpath("t2"), false).unwrap(),
+    ));
     j.wait_snapshot();
     let r = vm_with(&j, Stage::Toolpaths, &sel);
     assert_eq!(r.item(Command::ToggleEnabled).label, "Enable");

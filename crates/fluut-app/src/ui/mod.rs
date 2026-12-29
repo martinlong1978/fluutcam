@@ -21,6 +21,7 @@ mod handles;
 mod help;
 mod history;
 mod icons;
+mod inlay;
 mod inspector;
 mod library_posts;
 mod library_tools;
@@ -66,7 +67,7 @@ use eframe::egui::{self, Color32, CornerRadius, Stroke};
 use eframe::egui_wgpu;
 use egui_dock::{DockArea, DockState, NodeIndex, TabViewer};
 use fluut_core::fluut_sim::Step;
-use fluut_model::project::{DisplayUnit, plan_id};
+use fluut_model::project::{DisplayUnit, half_of};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -202,6 +203,8 @@ pub struct UiState {
     pub open_external: fn(&std::ffi::OsStr) -> std::io::Result<()>,
     /// Width and height of artwork keep their proportions while one is typed.
     pub keep_size: bool,
+    /// The windows about inlays (#147).
+    pub inlay: inlay::InlayUi,
     /// Artwork that toolpaths use, to be deleted when the user says so.
     pub delete_artwork: Option<artwork::Deleting>,
     /// A drawing that was read, until the user says how it comes in.
@@ -282,6 +285,7 @@ impl Default for UiState {
             crash: Default::default(),
             open_external: crate::desktop::open,
             keep_size: true,
+            inlay: Default::default(),
             delete_artwork: None,
             placing: None,
             display: Default::default(),
@@ -305,19 +309,19 @@ impl UiState {
         self.part = None;
     }
 
-    /// Selects the toolpath `id`; for the id of a part, the toolpath and that
-    /// part of it.
+    /// Selects the toolpath `id`, or the half of an inlay; for the id of a
+    /// part, that part of it too.
     pub fn select_toolpath(&mut self, id: &str) {
-        let plan = plan_id(id);
-        self.select(Selection::Toolpath(plan.to_owned()));
-        self.part = (plan != id).then(|| id.to_owned());
+        let item = Selection::of_toolpath(id);
+        let whole = item.row_id().as_deref() == Some(id);
+        self.select(item);
+        self.part = (!whole).then(|| id.to_owned());
     }
 
     /// The part of the selected toolpath that is chosen.
     pub fn part(&self) -> Option<&str> {
         let part = self.part.as_deref()?;
-        let of = Selection::Toolpath(plan_id(part).to_owned());
-        (self.selection == of).then_some(part)
+        (self.selection == Selection::of_toolpath(part)).then_some(part)
     }
 }
 
@@ -452,19 +456,6 @@ impl FluutApp {
         self.jobs.edit(e);
     }
 
-    /// An inlay has no row of its own yet (#147): one of its toolpaths that
-    /// a click took selects the Sheet that it is on.
-    fn select_sheet_of_inlay(&mut self) {
-        let (Some(s), Selection::Toolpath(id)) = (&self.jobs.snapshot, &self.ui.selection) else {
-            return;
-        };
-        let id = self.ui.part.as_deref().unwrap_or(id);
-        if let Some(on) = s.setup_of_inlay(id) {
-            let on = Selection::Setup(on.to_owned());
-            self.ui.select(on);
-        }
-    }
-
     /// Keeps the selection valid after the document changes.
     fn on_snapshot(&mut self) {
         let Some(s) = self.jobs.snapshot.clone() else {
@@ -482,6 +473,7 @@ impl FluutApp {
             | Selection::Face { setup: id, .. }
             | Selection::Edge { setup: id, .. } => s.project.setup(id).is_some(),
             Selection::Toolpath(id) => s.project.toolpath(id).is_some(),
+            Selection::Half { inlay, .. } => s.project.inlay(inlay).is_some(),
             Selection::Body(id) => crate::vm::bodies::all(&s).contains(id),
             Selection::Artwork(a) => {
                 let kept = a.kept(&s);
@@ -515,7 +507,6 @@ impl FluutApp {
         if self.jobs.poll() {
             self.on_snapshot();
         }
-        self.select_sheet_of_inlay();
         // What an add operation made becomes the selection.
         match self.jobs.created.take() {
             Some(Created::Setup(id)) => self.ui.selection = Selection::Setup(id),
@@ -663,6 +654,7 @@ impl FluutApp {
         project::units_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         place::prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
         artwork::delete_prompt(ui.ctx(), &mut self.jobs, &mut self.ui);
+        inlay::show(ui.ctx(), &mut self.jobs, &mut self.ui);
         project::unsaved_prompt(ui.ctx(), &mut self.jobs, &mut self.ui, &mut self.dialogs);
         project::recovery_prompt(ui.ctx(), &mut self.jobs, &self.ui);
         project::lock_prompt(ui.ctx(), &mut self.jobs, &self.ui);
@@ -710,6 +702,7 @@ impl FluutApp {
             || ui.new_project.is_some()
             || ui.link_offer.is_some()
             || ui.delete_artwork.is_some()
+            || ui.inlay.asks()
             || ui.built_in_ui.asks()
             || ui.placing.is_some()
             || self.jobs.recovery.is_some()
@@ -996,8 +989,7 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState) {
         .map(|d| ("", String::new(), d))
         .collect();
     for st in &s.project.setups {
-        let own = |t: &&fluut_model::project::Toolpath| s.setup_of_inlay(&t.id).is_none();
-        let of_inlays = s.runs(&st.id).iter().filter(|t| !own(t));
+        let of_inlays = s.runs(&st.id).iter().filter(|t| half_of(&t.id).is_some());
         for t in st.toolpaths.iter().chain(of_inlays) {
             // A message on one tool of several has the name of that part.
             let of =
