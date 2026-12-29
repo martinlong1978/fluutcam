@@ -35,7 +35,7 @@ pub const COVER_ERROR: f64 = 2.0 * super::TIDY;
 const ROUNDS: usize = 64;
 /// Rounds after which edges are also put through every point they pass
 /// within half a grid step of ([`near_points`]); sooner when a round adds
-/// more edges than the one before it.
+/// many edges, and more than the one before it.
 const PLAIN_ROUNDS: usize = 4;
 
 type P = (i64, i64);
@@ -121,7 +121,7 @@ impl Cover {
             let before = edges.len();
             edges = merged(cut);
             let now = edges.len().saturating_sub(before);
-            near |= now > added || round + 1 >= PLAIN_ROUNDS;
+            near |= (now > added && 4 * now > before) || round + 1 >= PLAIN_ROUNDS;
             added = now;
             round += 1;
             if round > ROUNDS {
@@ -263,15 +263,19 @@ fn near_points(edges: &[Edge], ix: &StaticAABB2DIndex<i64>, cuts: &mut [Vec<P>])
         .collect();
     pts.sort_unstable();
     pts.dedup();
-    for p in pts {
-        for k in ix.query(p.0, p.1, p.0, p.1) {
+    let passed = |&p: &P| -> Vec<(usize, P)> {
+        let mut by = ix.query(p.0, p.1, p.0, p.1);
+        by.retain(|&k| {
             let (a, b, _) = edges[k];
             // Half the square's width across the edge, times its length.
             let half = i128::from(b.0 - a.0).abs() + i128::from(b.1 - a.1).abs();
-            if p != a && p != b && 2 * orient(a, b, p).abs() <= half {
-                cuts[k].push(p);
-            }
-        }
+            p != a && p != b && 2 * orient(a, b, p).abs() <= half
+        });
+        by.into_iter().map(|k| (k, p)).collect()
+    };
+    let found: Vec<Vec<(usize, P)>> = pts.par_iter().map(passed).collect();
+    for (k, p) in found.into_iter().flatten() {
+        cuts[k].push(p);
     }
 }
 

@@ -234,7 +234,11 @@ windings (`region/cover.rs`), since the outlines of many small pieces touch and 
 way. Planes are exact; curved faces are cut into cells whose distance from the face is bounded by
 the second derivatives. The outline may be off by about a third of the machining tolerance in all, and
 R grows by the exact bound, so the error only leaves more. Where no face reaches more than a tenth
-of the machining tolerance beyond the sections, the sections are used as they are. The tool counts
+of the machining tolerance beyond the sections, the sections are used as they are. A round edge that
+runs out on a wall has the same outline as the wall, each within the tolerance, so the union is full
+of slits; those up to 2 µm wide are filled. Lines and arcs are then fitted to the polygons, and where
+two of them would cross, the edges of the polygon stay (#237): a loop that crosses itself cannot be
+grown. The tool counts
 as a cylinder of radius R from its tip up, which is on the safe side for ball and bull nose tools.
 What lies under an overhang is left: a 3-axis tool cannot reach it.
 
