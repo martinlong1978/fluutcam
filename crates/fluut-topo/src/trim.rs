@@ -28,10 +28,16 @@
 
 use crate::brep::BrepBody;
 use crate::pcurve;
-use fluut_geom::{Aabb3, Point2, Point3, Surface};
+use fluut_geom::{Aabb3, Curve3, Point2, Point3, Surface};
 
-/// Samples per coedge in a loop polyline.
-pub const SAMPLES: usize = 16;
+/// Samples per coedge in a loop polyline, before more are added where the
+/// polyline stands off the edge.
+const SAMPLES: usize = 16;
+/// How often the part between two samples is halved at most.
+const HALVINGS: u32 = 10;
+/// How far, in mm, the polylines that [`outer_loop`] judges may stand off
+/// the edges.
+const JUDGE_CHORD: f64 = 0.1;
 
 /// A loop as a polyline in its face's `(u, v)` plane.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,8 +64,10 @@ pub enum Outer {
 }
 
 /// Polyline of loop `l` of face `face`, or `None` if a coedge with an edge
-/// curve has no p-curve.
-pub fn loop_polyline(b: &BrepBody, face: u32, l: u32) -> Option<UvLoop> {
+/// curve has no p-curve. The edges stand off it by at most `chord` mm, both
+/// from its straight sides in space and from the surface under its sides in
+/// `(u, v)`, also where one edge runs round the whole face (#235).
+pub fn loop_polyline(b: &BrepBody, face: u32, l: u32, chord: f64) -> Option<UvLoop> {
     let s = &b.surfaces[b.faces[face as usize].surface as usize];
     let per = pcurve::shift_periods(s, b.tol_model);
     let mut pieces: Vec<Vec<Point2>> = Vec::new();
@@ -74,22 +82,51 @@ pub fn loop_polyline(b: &BrepBody, face: u32, l: u32) -> Option<UvLoop> {
         }
         let pc = b.pcurves.get(c as usize)?.as_ref()?;
         let mut piece: Vec<Point2> = Vec::with_capacity(SAMPLES + 1);
-        for i in 0..=SAMPLES {
-            let f = i as f64 / SAMPLES as f64;
+        // The next point, moved by whole periods to go on from `prev`.
+        let mut next = |f: f64, prev: Option<Point2>| {
             let q = pc.eval(e.range.at(if ce.forward { f } else { 1.0 - f }));
-            if let Some(prev) = piece.last() {
+            if let Some(prev) = prev {
                 let (du, dv) = (q.x() + off.0 - prev.x(), q.y() + off.1 - prev.y());
                 off.0 -= whole_periods(du, per.0);
                 off.1 -= whole_periods(dv, per.1);
             }
-            piece.push(Point2::new(q.x() + off.0, q.y() + off.1));
+            Point2::new(q.x() + off.0, q.y() + off.1)
+        };
+        let straight = matches!(
+            (s, &b.curves[e.curve? as usize]),
+            (Surface::Plane { .. }, Curve3::Line { .. })
+        );
+        let mut at = 0.0;
+        piece.push(next(at, None));
+        for i in 1..=SAMPLES {
+            let mut ends = vec![(i as f64 / SAMPLES as f64, HALVINGS)];
+            while let Some((to, left)) = ends.pop() {
+                let from = piece[piece.len() - 1];
+                let quarters = [0.25, 0.5, 0.75, 1.0].map(|x| at + (to - at) * x);
+                let mut q = [from; 4];
+                if !straight && left > 0 {
+                    let mut prev = from;
+                    for (q, &f) in q.iter_mut().zip(&quarters) {
+                        *q = next(f, Some(prev));
+                        prev = *q;
+                    }
+                    if stands_off(s, per, from, &q, chord) {
+                        ends.extend([(to, left - 1), (quarters[1], left - 1)]);
+                        continue;
+                    }
+                } else {
+                    q[3] = next(to, Some(from));
+                }
+                piece.push(q[3]);
+                at = to;
+            }
         }
         pieces.push(piece);
     }
     let n = pieces.len();
     let mut wraps = false;
     for i in 0..n {
-        let a = *pieces[i].last().expect("SAMPLES + 1 points");
+        let a = *pieces[i].last().expect("SAMPLES points or more");
         let z = pieces[(i + 1) % n][0];
         wraps |= wrap_gap(s, per, a, z, b.tol_model);
     }
@@ -100,6 +137,41 @@ pub fn loop_polyline(b: &BrepBody, face: u32, l: u32) -> Option<UvLoop> {
         }
     }
     Some(UvLoop { points, wraps })
+}
+
+/// Whether the edge through `q` (at a quarter, a half, three quarters and the
+/// end of a part that starts at `from`) is farther than `chord` from the
+/// straight line of the part: from the one in space, which a triangle has as
+/// its side, or from the surface under the one in `(u, v)`.
+fn stands_off(
+    s: &Surface,
+    per: (Option<f64>, Option<f64>),
+    from: Point2,
+    q: &[Point2; 4],
+    chord: f64,
+) -> bool {
+    let at = |p: Point2| eval_in_domain(s, per, p.x(), p.y());
+    let d = q[3] - from;
+    let len2 = d.dot(d);
+    let start = at(from);
+    let side = at(q[3]) - start;
+    let side2 = side.dot(side);
+    [0.25, 0.5, 0.75].into_iter().zip(q).any(|(x, &m)| {
+        let p = at(m);
+        let t = if side2 > 0.0 {
+            ((p - start).dot(side) / side2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if (start + side * t).distance(p) > chord {
+            return true;
+        }
+        let under = |t: f64| at(from + d * t).distance(p);
+        // The nearest place in (u, v) serves when the speed along the curve
+        // changes; both are at least the true distance.
+        under(x) > chord
+            && !(len2 > 0.0 && under(((m - from).dot(d) / len2).clamp(0.0, 1.0)) <= chord)
+    })
 }
 
 /// `d` rounded to whole periods `p` if it exceeds half of one, else 0.
@@ -193,7 +265,7 @@ pub fn outer_loop(b: &BrepBody, face: u32) -> Outer {
     let Some(polys) = f
         .loops
         .iter()
-        .map(|&l| loop_polyline(b, face, l))
+        .map(|&l| loop_polyline(b, face, l, JUDGE_CHORD))
         .collect::<Option<Vec<_>>>()
     else {
         return Outer::Undecided;
