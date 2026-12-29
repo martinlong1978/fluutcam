@@ -15,6 +15,7 @@ mod built_in;
 mod crash;
 pub mod data_folder;
 mod draw;
+mod fit;
 mod flat;
 mod guide;
 mod handles;

@@ -9,6 +9,7 @@ pub mod bodies;
 pub mod built_in;
 pub mod crash;
 pub mod entry;
+pub mod fit;
 pub mod form_history;
 pub mod guide;
 pub mod handles;

@@ -261,7 +261,7 @@ pub(crate) fn num_text(v: f64, kind: FieldKind, unit: DisplayUnit) -> String {
     fmt_num(v / display(kind, unit).1)
 }
 
-fn num_with_unit(v: f64, kind: FieldKind, unit: DisplayUnit) -> String {
+pub(crate) fn num_with_unit(v: f64, kind: FieldKind, unit: DisplayUnit) -> String {
     match display(kind, unit).0 {
         Some("°") => format!("{}°", num_text(v, kind, unit)),
         Some(u) => format!("{} {u}", num_text(v, kind, unit)),

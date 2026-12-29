@@ -54,7 +54,7 @@ mod sizes;
 mod table;
 mod travel;
 
-pub use inlay_fit::{Contact, InlayFit};
+pub use inlay_fit::{Contact, InlayFit, SectionPoint};
 pub use inlays::INLAY_CHECKS;
 pub use program::{PROGRAM_CHECKS, SetupCheck, SimState, is_machine_risk, machine_risks};
 

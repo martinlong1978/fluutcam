@@ -193,7 +193,7 @@ impl Frame {
             // The outline of a plug is no artwork of the project.
             let plug = half_of(id).and_then(|(i, _)| s.project.inlay(i));
             let x = match plug {
-                Some(i) => Some(plug_place(i)).filter(|_| i.plug.setup.as_deref() == Some(sheet)),
+                Some(i) => (i.plug.setup.as_deref() == Some(sheet)).then(|| plug_place(i)),
                 None => setup.placed(id).filter(|x| !x.hidden).cloned(),
             };
             let l = lying.iter().find(|l| l.artwork == *id);

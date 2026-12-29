@@ -36,12 +36,12 @@ use fluut_core::session::{INLAY_CHECKS, MACHINE_CHECKS, PROGRAM_CHECKS};
 use fluut_core::{
     Divided, JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
 };
-use fluut_core::{SimResult, SimSettings, SimState};
+use fluut_core::{InlayFit, SimResult, SimSettings, SimState};
 use fluut_geom::{Aabb3, Point3};
 use fluut_model::PValue;
 use fluut_model::library::DefKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
-use fluut_model::project::{Half, SetupKind, Toolpath, half_id, half_of, plan_id};
+use fluut_model::project::{Half, Inlay, SetupKind, Toolpath, half_id, half_of, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::ToolStore;
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
@@ -95,6 +95,10 @@ pub struct LinkView {
     pub material: Option<String>,
     pub part_number: Option<String>,
 }
+
+/// An inlay and the simulations of the Sheets of its pocket and its plug.
+type FitOf = (Inlay, [Arc<SimResult>; 2]);
+pub type FitResult = Result<Arc<InlayFit>, Vec<Diagnostic>>;
 
 /// The document and its results as of one moment. Immutable; the worker
 /// sends a new one after every change.
@@ -175,6 +179,9 @@ pub struct Snapshot {
     pub times_worked: usize,
     /// Current simulations, by Setup id.
     pub sims: BTreeMap<String, Arc<SimView>>,
+    /// The two halves of each inlay put together, by its id, once both have a
+    /// current simulation (D19 §7.1); or what is wrong.
+    pub fits: BTreeMap<String, FitResult>,
     /// The project differs from its file (the title shows `*`).
     pub dirty: bool,
     /// Opened read-only: another FluutCAM has the project open, so Save
@@ -553,6 +560,9 @@ struct State {
     posts: LibraryPosts,
     /// Views of the simulations, with the result they show.
     sim_views: BTreeMap<String, Arc<SimView>>,
+    /// How the halves of inlays fit, with the inlay and the simulations that
+    /// it was worked out from.
+    fits: BTreeMap<String, (FitOf, FitResult)>,
     /// The stock shown per Setup, with the result it plays.
     players: BTreeMap<String, (Arc<SimResult>, Player)>,
     /// Where to show how far the scenes are, while a job waits for them.
@@ -1709,6 +1719,7 @@ impl State {
             sim_settings: SimSettings::default(),
             posts: LibraryPosts::default(),
             sim_views: BTreeMap::new(),
+            fits: BTreeMap::new(),
             players: BTreeMap::new(),
         }
     }
@@ -2100,6 +2111,31 @@ impl State {
             };
             sims.insert(s.id.clone(), view);
         }
+        let mut fits = BTreeMap::new();
+        for i in &project.inlays {
+            let sim = |h: Half| {
+                let on = i.half(h).setup.as_ref()?;
+                sims.get(on).map(|v: &Arc<SimView>| v.result.clone())
+            };
+            let (Some(a), Some(b)) = (sim(Half::Pocket), sim(Half::Plug)) else {
+                self.fits.remove(&i.id);
+                continue;
+            };
+            let same = |((of, [x, y]), _): &&(FitOf, FitResult)| {
+                of == i && Arc::ptr_eq(x, &a) && Arc::ptr_eq(y, &b)
+            };
+            let fit = match self.fits.get(&i.id).filter(same) {
+                Some((_, fit)) => fit.clone(),
+                None => {
+                    let fit = self.session.inlay_fit(&i.id, &self.sim_settings);
+                    let fit = fit.map(Arc::new);
+                    let from = (i.clone(), [a, b]);
+                    self.fits.insert(i.id.clone(), (from, fit.clone()));
+                    fit
+                }
+            };
+            fits.insert(i.id.clone(), fit);
+        }
         let setup_notes = (resolved.iter().flatten())
             .map(|r| (r.id.clone(), self.session.setup_notes(r)))
             .collect();
@@ -2163,6 +2199,7 @@ impl State {
             times,
             times_worked: self.session.times_worked_out(),
             sims,
+            fits,
             dirty: self.session.is_dirty(),
             read_only: self.session.is_read_only(),
             can_undo: self.session.can_undo(),

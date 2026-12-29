@@ -23,10 +23,12 @@ use fluut_model::edit::{Edit as ModelEdit, InlayEdit};
 use fluut_model::project::Half;
 
 /// The state of these windows.
-#[derive(Clone, PartialEq, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct InlayUi {
     make: Option<Making>,
     remove: Option<Removing>,
+    /// **Show fit**.
+    pub(super) fit: Option<super::fit::FitWindow>,
 }
 
 impl InlayUi {
@@ -113,6 +115,7 @@ pub(super) fn delete(jobs: &Jobs, state: &mut UiState, item: &Selection) {
 }
 
 pub(super) fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
+    super::fit::show(ctx, jobs, state);
     make_window(ctx, jobs, state);
     remove_prompt(ctx, jobs, state);
 }

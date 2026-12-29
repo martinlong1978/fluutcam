@@ -46,8 +46,8 @@ use fluut_app::vm::artwork::select::ArtworkSel;
 use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
 use fluut_app::vm::section::{SectionPlane, model_bounds};
-use fluut_model::edit::Edit as ModelEdit;
-use fluut_model::project::DisplayUnit;
+use fluut_model::edit::{Edit as ModelEdit, InlayEdit};
+use fluut_model::project::{DisplayUnit, Half};
 use fluut_model::{Num, PValue, ToolpathTypeId};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder, RgbaImage};
@@ -1216,6 +1216,40 @@ enabled = false
             r.app().show_tab(Tab::Simulation);
             r.app().view.camera.distance *= 0.62;
             r.h.run_steps(3);
+        },
+    },
+    Shot {
+        name: "inlay-plug",
+        shows: "A V inlay before anything is calculated: a row for each half in the Browser, the plug mirrored on its Sheet in the 2D view, and the values of the pair in the inspector",
+        crop: None,
+        run: |r| {
+            r.open_sample("inlay");
+            if r.h.query_by_label("Don't save").is_some() {
+                r.click("Don't save");
+                r.settle();
+            }
+            // A turn shows that the plug is mirrored.
+            let turn = InlayEdit::set_half("i1", Half::Plug, "turn", Some("14"));
+            r.edit(Edit::Model(ModelEdit::Inlay(turn)));
+            r.click("TOOLPATHS");
+            let plug = Selection::half("i1", Half::Plug);
+            r.app().ui.select(plug);
+            r.app().ui.inspector_tab = 0;
+            r.h.run_steps(20);
+        },
+    },
+    Shot {
+        name: "inlay-fit",
+        shows: "Show fit: the joint of a V inlay cut through, with the plug in the pocket, the glue gap under it and the gap between the sheets, and the gaps in numbers",
+        crop: Some((300, 150, 680, 600)),
+        run: |r| {
+            r.click("SIMULATE");
+            r.click("Show fit");
+            r.click("Simulate both halves");
+            for _ in 0..3 {
+                r.settle();
+            }
+            r.h.get_by_label("The joint cut through");
         },
     },
     Shot {

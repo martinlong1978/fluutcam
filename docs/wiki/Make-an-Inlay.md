@@ -4,20 +4,51 @@ A **V inlay** is a shape in one material that fits into a sheet of another. A V 
 
 You give one artwork and one set of numbers. FluutCAM calculates both halves from them and keeps them in step: when you change the drawing, a depth or the V tool, both are out of date.
 
-> **What works now.** You make an inlay in the project file or with a [script](Scripting#inlays), and calculate, simulate and post it from the [command line](Command-Line). The window opens, calculates, simulates, posts and saves a project with an inlay and does not change the inlay, but it does not show it yet: there is no row in the Browser, no place to change its values and no picture of the plug before it is calculated. Do not look for a command for it in the ribbon.
+## In the window
+
+![A V inlay in the window: a row for each half in the Browser, the plug on its Sheet, and the values of the pair](images/inlay-plug.png)
+
+1. **Draw or import the shape**: [Draw shapes](Draw-Shapes) or [Place artwork](Place-Artwork). Put it on the Sheet that gets the pocket, where the pocket has to be. Each line must end where it starts.
+2. **Add a second Sheet** for the plug (**Setup › Sheet**), with the size and thickness of the other material. It needs no artwork. You can leave this out: step 3 offers a new Sheet like the one of the pocket.
+3. **Make the inlay.** Select the artwork and choose **V inlay**: it is in the ribbon under **Toolpaths**, beside **V-carving**, in the menu of the artwork, and in the command palette. With one other Sheet in the project the inlay is made at once. Otherwise a window opens. It says what is missing, follows what you select, and asks which Sheet the plug is cut from. Each selected artwork becomes an inlay, and **Undo** takes all of it back in one step, a new Sheet too.
+4. **Type the depth of the pocket** in the inspector. It is the only value that you must give. The others are in [The numbers](#the-numbers).
+5. **Put the plug in its place.** It is drawn on its Sheet, mirrored, before anything is calculated. In the [2D view](2D-View) click it and drag it, or turn it with its handle. **Place on the sheet** in the inspector has the same values as numbers. The plug always has the size of the pocket, so it has no handles for a size.
+6. **Calculate, then look at the fit**: [Show fit](#show-fit) simulates both halves and puts them together.
+
+### The two halves
+
+Each half is a row on its own Sheet: **Star: Pocket** and **Star: Plug**, with their own icons. When you select one, the other is marked too, and **Other half** in its menu goes there.
+
+- The inspector shows **the same values** from both halves. What belongs to one half only (its Sheet, whether it is in the program, the place of the plug) is under **The pocket only** and **The plug only**.
+- **Move** a row to set when the half is cut: up and down, or by dragging it. Drag it to another Sheet to cut it there.
+- **Rename** gives the inlay another name, so both rows get it. **Duplicate** copies the pair. **Disable** leaves one half out of the program.
+- **Delete** asks what you mean: both halves, or only take this one off its Sheet. A half on no Sheet is in the Browser under **Model**. Choose a Sheet for it in the inspector.
+- When you delete artwork that an inlay has its shape from, FluutCAM names the inlay and asks first.
+
+### Show fit
+
+![Show fit: the joint cut through, with the pocket, the plug, the glue gap and the numbers](images/inlay-fit.png)
+
+**Show fit** is under **Simulate** in the ribbon and in the menu of each half. **Simulate both halves** does what is still to do. Then the window shows the plug in the pocket, as they will be glued:
+
+- **The joint cut through**: the pocket below, the plug above it, and the glue gap between them. The dashed line is the surface of the sheet with the pocket. What overlaps is red. Depths are drawn larger than widths; the picture says by how much. Point at a place to read the gap there.
+- **The joint from above** shows where the cut is. Click or drag there, or use the slider. **Cut along X** and **Cut along Y** turn the cut.
+- **The smallest and the largest gap**: over the floor (the glue gap), between the two sheets, and at the walls. A number below 0 is an overlap. The simulation has an error of its own, which stands below: only an overlap larger than that counts.
+
+When you change a value, a tool or the drawing, the window says that the fit is out of date until you simulate again. It never shows a fit for old values.
 
 ## The numbers
 
 ![Cross-section of a V inlay](images/v-inlay.svg)
 
-| Key | Meaning |
-|---|---|
-| `pocket_depth` | How deep the pocket is. There is no usual value, so you must give it. It must be less than the thickness of the sheet |
-| `glue_gap` | The space between the floor of the pocket and the face of the plug, for the glue. 0.5 mm if you leave it out |
-| `surface_gap` | The space that stays between the two sheets when they are glued together, so that you can saw them apart. 1 mm if you leave it out |
-| `border` | How far the sheet is cleared round the plug. 10 mm if you leave it out |
-| `tool` | The V tool. One for both halves |
-| `clear_tools` | End mills that clear the floors, the largest first. Without one the V tool does it, which takes longer |
+| In the inspector | Key | Meaning |
+|---|---|---|
+| **Depth of the pocket** | `pocket_depth` | How deep the pocket is. There is no usual value, so you must give it. It must be less than the thickness of the sheet |
+| **Glue gap** | `glue_gap` | The space between the floor of the pocket and the face of the plug, for the glue. 0.5 mm if you leave it out |
+| **Gap between sheets** | `surface_gap` | The space that stays between the two sheets when they are glued together, so that you can saw them apart. 1 mm if you leave it out |
+| **Cleared border** | `border` | How far the sheet is cleared round the plug. 10 mm if you leave it out |
+| **Tools of both halves** | `tool` | The V tool. One for both halves |
+| **Tools of both halves** | `clear_tools` | End mills that clear the floors, the largest first. Without one the V tool does it, which takes longer |
 
 The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep: 5.5 mm for a pocket of 5 mm with the usual gaps.
 
@@ -25,43 +56,44 @@ The plug is cut `pocket_depth` − `glue_gap` + `surface_gap` deep: 5.5 mm for a
 
 **A V tool with a flat tip** cannot cut a sharp inside corner. FluutCAM rounds the inside corners in both halves by the radius of the tip, and takes the ridges off the plug that would not fit. What is narrower than the tip is in neither half. The messages name these places.
 
-## From a drawing to the finished inlay
+## From the program to the finished inlay
 
-1. **Draw or import the shape** in the window: [Draw shapes](Draw-Shapes) or [Place artwork](Place-Artwork). Put it on the Sheet that gets the pocket, where the pocket has to be.
-2. **Add a second Sheet** for the plug, with the size and thickness of the other material. It needs no artwork.
-3. **Save and close the project**, and add the inlay to the file with a text editor. The ids of the artwork, the Sheets and the tools are in the same file:
-
-   ```toml
-   [[inlay]]
-   id           = "i1"
-   name         = "Star"
-   kind         = "v"
-   artwork      = "a1"
-   tool         = "fluut/starter#vbit-60"
-   pocket_depth = 5
-   glue_gap     = 0.5
-   surface_gap  = 1
-   border       = 10
-   clear_tools  = ["fluut/starter#flat-6"]
-   pocket       = { setup = "s1" }
-   plug         = { setup = "s2", anchor = "centre", at = [0, 0], turn = 0 }
-   ```
-
-   `anchor`, `at` and `turn` put the plug on its sheet as they do for [artwork](Setups-Stock-and-Zero#artwork-on-a-sheet). FluutCAM mirrors it for you. Or let a script do steps 1 to 3 (below).
-4. **Calculate and simulate.** `fluut sim inlay.fluut` lists the toolpaths of both halves, simulates both Sheets, and puts the two results together as they will be glued:
+1. **Check the fit** with [Show fit](#show-fit), or on the command line. `fluut sim inlay.fluut` lists the toolpaths of both halves, simulates both Sheets, and puts the two results together as they will be glued:
 
    ```
    i1 "Star": the halves fit; glue gap 0.41 to 0.50 mm; between the sheets 0.95 to 1.00 mm; widest gap in a wall 0.11 mm; the simulation is exact to 0.20 mm
    ```
 
    If the halves do not fit, it says where, and the command ends with status 1. Read the warnings too: they name shapes that are too narrow.
-5. **Post.** Make a program for each sheet, or one with a stop:
+2. **Post.** Make a program for each sheet, or one with a stop:
    - A script makes a program for one Sheet: `p.post(lid, "lid.ngc", …)`.
-   - The window and `fluut post` make one program for all Setups. For that, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, and write `after = "t1"` with its id into `plug`, so that the plug comes after it. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `setup.sheet.change`.
-6. **Cut both sheets.** Set the work zero on the top of each sheet with care: an error of the height goes into the glue gap.
-7. **Cut the plug out of its sheet**, through the floor that was cleared round it. Nothing of the sheet outside the border may stay on: it is as high as the plug, and would lie on the sheet with the pocket before the plug is in.
-8. **Glue.** Put glue on the walls and the floor of the pocket. Turn the plug over, press it in, and clamp it. The two sheets do not touch: the surface gap stays between them.
-9. **Take off what stands out** when the glue is dry: saw along the surface gap, then plane or sand, or use a **Face** toolpath.
+   - The window and `fluut post` make one program for all Setups. For that, put a [Manual NC](Toolpath-manual-nc) toolpath of the kind **Stop** at the start of the second Sheet, above the plug. Without the stop the program would cut the plug into the sheet that has the pocket, so posting stops with `setup.sheet.change`.
+3. **Cut both sheets.** Set the work zero on the top of each sheet with care: an error of the height goes into the glue gap.
+4. **Cut the plug out of its sheet**, through the floor that was cleared round it. Nothing of the sheet outside the border may stay on: it is as high as the plug, and would lie on the sheet with the pocket before the plug is in.
+5. **Glue.** Put glue on the walls and the floor of the pocket. Turn the plug over, press it in, and clamp it. The two sheets do not touch: the surface gap stays between them.
+6. **Take off what stands out** when the glue is dry: saw along the surface gap, then plane or sand, or use a **Face** toolpath.
+
+## In the project file
+
+The window writes this into the project, and you can edit it there while the project is closed:
+
+```toml
+[[inlay]]
+id           = "i1"
+name         = "Star"
+kind         = "v"
+artwork      = "a1"
+tool         = "fluut/starter#vbit-60"
+pocket_depth = 5
+glue_gap     = 0.5
+surface_gap  = 1
+border       = 10
+clear_tools  = ["fluut/starter#flat-6"]
+pocket       = { setup = "s1" }
+plug         = { setup = "s2", after = "t1", anchor = "centre", at = [0, 0], turn = 0 }
+```
+
+`anchor`, `at` and `turn` put the plug on its sheet as they do for [artwork](Setups-Stock-and-Zero#artwork-on-a-sheet). `after` names the toolpath that a half comes after.
 
 ## With a script
 
@@ -106,7 +138,7 @@ Run it with `fluut run inlay.rhai lid.fluut -- lid.ngc contrast.ngc`. See [Scrip
 
 ## The order
 
-The toolpaths of a half come at the start of its Sheet, or after the toolpath that `after` names. Face the sheet first, and write `after` with the id of the Face toolpath.
+The toolpaths of a half are cut where its row is on the Sheet. A new inlay comes after the toolpaths that are there. If you face the sheet, the **Face** toolpath has to be above the half. In the file, `after` names the toolpath before the half; without it the half is the first.
 
 ## When something is wrong
 

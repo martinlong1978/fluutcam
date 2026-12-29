@@ -899,7 +899,8 @@ pub fn inlays_edit(
         };
         let id = next_id(&taken, "i");
         taken.insert(id.clone());
-        let mut i = Inlay::new(&id, &crate::artwork::title(art), a, &tool);
+        // Without a name it shows its id.
+        let mut i = Inlay::new(&id, &art.name, a, &tool);
         i.pocket = HalfSpec::on(Some(sheet));
         i.plug = HalfSpec::on(Some(&plug_on));
         if artworks.len() > 1 {

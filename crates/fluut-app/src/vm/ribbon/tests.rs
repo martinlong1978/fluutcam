@@ -125,6 +125,9 @@ fn ids_are_pinned_and_unique() {
         (Command::AddTool, "toolpath.add_tool"),
         (Command::OneTool, "toolpath.one_tool"),
         (Command::Delete, "selection.delete"),
+        (Command::AddInlay, "toolpath.add_inlay"),
+        (Command::OtherHalf, "inlay.other_half"),
+        (Command::ShowFit, "inlay.show_fit"),
         (Command::EditMachine, "setup.edit_machine"),
         (Command::UpdateLinked, "model.update_linked"),
         (Command::ConfirmPicks, "selection.confirm_picks"),
@@ -341,13 +344,15 @@ fn stages_hold_their_commands() {
 
 #[test]
 fn every_command_is_on_a_stage() {
-    let j = Jobs::start(|| {});
+    // Some commands are there on a Sheet only.
+    let (none, sheet) = (Jobs::start(|| {}), opened("sheet"));
+    let on = Selection::Setup("s1".into());
     // A command in a menu of the ribbon is on its stage too.
     let shown: BTreeSet<_> = Stage::ALL
         .into_iter()
-        .flat_map(|s| {
-            vm(&j, s)
-                .all_commands()
+        .flat_map(|s| [vm(&none, s), vm_with(&sheet, s, &on)])
+        .flat_map(|r| {
+            r.all_commands()
                 .into_iter()
                 .map(Command::id)
                 .collect::<Vec<_>>()
@@ -839,6 +844,7 @@ fn every_command_acting_on_a_selection_is_on_its_context_menu() {
                 | Command::FlatView
                 | Command::Grid
                 | Command::Snap
+                | Command::AddInlay
                 | Command::Draw(_) => kind == SetupKind::Sheet,
                 _ => true,
             };
@@ -1580,4 +1586,45 @@ fn the_draw_commands_are_in_the_ribbon_and_the_menu_of_a_sheet() {
     assert!(!at.item(Command::Draw(Tool::Circle)).enabled);
     let why = at.why_not(Command::Draw(Tool::Circle));
     assert_eq!(why, Some(crate::text::tr("why-not-a-sheet")));
+}
+
+/// What acts on a half of an inlay is on its menu and in the ribbon (#147).
+#[test]
+fn every_command_for_an_inlay_is_on_its_menu() {
+    use fluut_model::project::Half;
+    let j = opened("inlay");
+    let half = Selection::half("i1", Half::Plug);
+    assert_eq!(Target::of(&half), Target::Inlay);
+    let r = vm_with(&j, Stage::Model, &half);
+    let in_ribbon: BTreeSet<_> = Stage::ALL
+        .into_iter()
+        .flat_map(|s| vm_with(&j, s, &half).all_commands())
+        .map(Command::id)
+        .collect();
+    for c in Command::all() {
+        let acts = c.targets().contains(&Target::Inlay);
+        let on_menu = |viewport| r.context_commands(Target::Inlay, viewport).contains(&c);
+        assert_eq!(on_menu(false), acts, "{}", c.id());
+        // The viewport adds how it looks.
+        assert!(on_menu(true) || !acts, "{}", c.id());
+        assert!(!acts || in_ribbon.contains(c.id()), "{}", c.id());
+        assert!(
+            !acts || r.enabled(c) || r.why_not(c).is_some(),
+            "{}",
+            c.id()
+        );
+    }
+    for c in [Command::OtherHalf, Command::ShowFit, Command::Delete] {
+        assert!(r.enabled(c), "{}", c.id());
+    }
+    // Without a half, or without a Sheet, they say why not.
+    let on = Selection::Setup("s1".into());
+    let sheet = vm_with(&j, Stage::Model, &on);
+    assert!(sheet.enabled(Command::AddInlay));
+    for c in [Command::OtherHalf, Command::ShowFit] {
+        assert!(!sheet.enabled(c) && sheet.why_not(c).is_some());
+    }
+    let block = opened("block");
+    let r = vm_with(&block, Stage::Toolpaths, &on);
+    assert!(!r.enabled(Command::AddInlay) && r.why_not(Command::AddInlay).is_some());
 }

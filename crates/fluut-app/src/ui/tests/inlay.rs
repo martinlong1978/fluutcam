@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! A project with an inlay in the window (#147). The window cannot edit an
-//! inlay yet, but it calculates, simulates, posts and saves it, shows its
-//! toolpaths and messages, and never changes it.
+//! V inlays in the window (#147): made from artwork, a row for each half, one
+//! inspector for both, the plug in the 2D view, and how the halves fit.
 
+use super::artwork::change;
+use super::editing::{click_menu, enter};
+use super::inspector_menu::from_more;
+use super::view2d::{at, drag};
 use super::*;
 use crate::jobs::{CalcTargets, PostRequest};
 use crate::session::ToolpathStatus;
+use crate::vm::artwork::drag::Grip;
+use crate::vm::artwork::select::ArtworkSel;
+use crate::vm::fit::{FitState, FitVm};
+use crate::vm::inspector::InspectorVm;
 use crate::vm::ribbon::current_setup;
 use crate::vm::timeline::Program;
+use egui::accesskit::Role;
+use egui::{Key, Modifiers, PointerButton};
 use fluut_model::edit::Edit;
+use fluut_model::project::{Half, Inlay};
 
 const PARTS: [&str; 5] = ["i1~pocket~1", "i1~pocket~2", "t1", "i1~plug~1", "i1~plug~2"];
 
@@ -27,6 +37,60 @@ fn opened(p: PathBuf) -> Harness<'static, State> {
     h.step();
     open(&mut h, p);
     h.run_steps(2);
+    h
+}
+
+fn pocket() -> Selection {
+    Selection::half("i1", Half::Pocket)
+}
+
+fn plug() -> Selection {
+    Selection::half("i1", Half::Plug)
+}
+
+fn star() -> Selection {
+    ArtworkSel::whole(Some("s1"), "a1").into()
+}
+
+fn select(h: &mut Harness<'static, State>, x: Selection) {
+    app(h).ui.select(x);
+    h.run_steps(3);
+}
+
+/// The only inlay.
+fn inlay(h: &mut Harness<'static, State>) -> Inlay {
+    let s = snapshot(h);
+    assert_eq!(s.project.inlays.len(), 1);
+    s.project.inlays[0].clone()
+}
+
+fn undo(h: &mut Harness<'static, State>) {
+    change(h, "Undo", |h| {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z)
+    });
+    h.run_steps(2);
+}
+
+fn redo(h: &mut Harness<'static, State>) {
+    change(h, "Redo", |h| app(h).jobs.redo());
+    h.run_steps(2);
+}
+
+/// A command from the menu of the inspector, which has the same list as the
+/// menu of the row.
+fn more(h: &mut Harness<'static, State>, label: &str) {
+    change(h, label, |h| from_more(h, label));
+    h.run_steps(3);
+}
+
+/// The reference project without its inlay.
+fn plain(name: &str) -> Harness<'static, State> {
+    let (p, _d) = copy(name, |s| {
+        let (a, b) = (s.find("[[inlay]]").unwrap(), s.find("[[setup]]").unwrap());
+        format!("{}{}", &s[..a], &s[b..])
+    });
+    let mut h = opened(p);
+    assert!(snapshot(&mut h).project.inlays.is_empty());
     h
 }
 
@@ -88,19 +152,20 @@ fn a_project_with_an_inlay_works_in_every_stage() {
     assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
 }
 
-/// An inlay has no row yet: a click on one of its toolpaths, in the view, on
-/// the timeline or in a message, selects the Sheet that it is on.
+/// A click on a toolpath of an inlay, in the view, on the timeline or in a
+/// message, selects the half that it cuts, and that tool of it.
 #[test]
-fn a_toolpath_of_an_inlay_selects_its_sheet() {
+fn a_toolpath_of_an_inlay_selects_its_half() {
     let (p, _d) = copy("inlay_select", |s| s);
     let mut h = opened(p);
     app(&mut h).ui.select_toolpath("i1~plug~2");
     h.run_steps(3);
-    assert_eq!(app(&mut h).ui.selection, Selection::Setup("s2".into()));
+    assert_eq!(app(&mut h).ui.selection, plug());
+    assert_eq!(app(&mut h).ui.part(), Some("i1~plug~2"));
     app(&mut h).ui.select_toolpath("i1~pocket~1");
     h.run_steps(3);
     let sel = app(&mut h).ui.selection.clone();
-    assert_eq!(sel, Selection::Setup("s1".into()));
+    assert_eq!(sel, pocket());
     let s = snapshot(&mut h);
     assert_eq!(current_setup(&s, &sel).as_deref(), Some("s1"));
 }
@@ -164,4 +229,421 @@ fn the_messages_of_an_inlay_are_shown() {
     });
     settle(&mut h);
     assert!(!out.exists());
+}
+
+#[test]
+fn an_inlay_is_made_of_selected_artwork_in_one_step() {
+    let mut h = plain("inlay_make");
+    stage(&mut h, "TOOLPATHS");
+    select(&mut h, star());
+    // With one other Sheet nothing is asked.
+    change(&mut h, "V inlay", |h| h.get_by_label("V inlay").click());
+    h.run_steps(3);
+    let i = inlay(&mut h);
+    assert_eq!((i.artwork.as_str(), i.name.as_str()), ("a1", "Star"));
+    assert_eq!(i.pocket.setup.as_deref(), Some("s1"));
+    assert_eq!(i.plug.setup.as_deref(), Some("s2"));
+    assert_eq!(i.tool, "fluut/starter#vbit-60");
+    // The pocket is selected, and the inspector asks for its depth.
+    assert_eq!(app(&mut h).ui.selection, pocket());
+    assert!(h.query_all_by_label_contains("give the depth").count() > 0);
+    enter(&mut h, "Depth of the pocket", "4");
+    h.run_steps(2);
+    assert_eq!(inlay(&mut h).pocket_depth.map(|d| d.v), Some(4.0));
+    assert_eq!(h.query_all_by_label_contains("give the depth").count(), 0);
+    undo(&mut h);
+    undo(&mut h);
+    assert!(snapshot(&mut h).project.inlays.is_empty());
+    assert_eq!(app(&mut h).ui.selection, Selection::Setup("s1".into()));
+    redo(&mut h);
+    assert_eq!(inlay(&mut h).pocket_depth, None);
+}
+
+/// What is missing is said, and the window follows what is selected next.
+#[test]
+fn the_window_says_what_an_inlay_misses() {
+    let mut h = plain("inlay_missing");
+    stage(&mut h, "TOOLPATHS");
+    select(&mut h, Selection::Setup("s1".into()));
+    h.get_by_label("V inlay").click();
+    h.run_steps(3);
+    h.get_by_label_contains("No artwork is selected");
+    assert!(!enabled(&h, "Make the inlay"));
+    select(&mut h, star());
+    h.get_by_label("The pocket has the shape of Star.");
+    h.get_by_label_contains("A new Sheet with the size").click();
+    h.run_steps(2);
+    change(&mut h, "Make", |h| h.get_by_label("Make the inlay").click());
+    h.run_steps(3);
+    let s = snapshot(&mut h);
+    let new = s.project.setups.last().unwrap();
+    assert_eq!((s.project.setups.len(), new.name.as_str()), (3, "Lid plug"));
+    assert_eq!(new.sheet, s.project.setup("s1").unwrap().sheet);
+    assert_eq!(inlay(&mut h).plug.setup.as_ref(), Some(&new.id));
+    assert!(h.query_by_label("Make the inlay").is_none());
+    // The Sheet goes with it.
+    undo(&mut h);
+    let s = snapshot(&mut h);
+    assert_eq!((s.project.setups.len(), s.project.inlays.len()), (2, 0));
+    // An open line has no inside.
+    let (p, _d) = copy("inlay_open", |s| {
+        let (a, b) = (s.find("[[artwork]]").unwrap(), s.find("[[setup]]").unwrap());
+        let line = "[[artwork]]\nid = \"a1\"\nname = \"Star\"\nkind = \"curves\"\n\n\
+                    [[artwork.curve]]\nid = \"c1\"\npath = \"M 0 0 L 30 0 L 30 20\"\n\n";
+        format!("{}{line}{}", &s[..a], &s[b..])
+    });
+    let mut h = opened(p);
+    stage(&mut h, "TOOLPATHS");
+    select(&mut h, star());
+    h.get_by_label("V inlay").click();
+    h.run_steps(3);
+    h.get_by_label_contains("Star has no closed shape");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_label("Make the inlay").is_none());
+}
+
+#[test]
+fn each_half_has_a_row_on_its_own_sheet() {
+    let (p, _d) = copy("inlay_rows", |s| s);
+    let mut h = opened(p);
+    let row = |h: &Harness<'static, State>, l: &str| {
+        h.query_all_by_role_and_label(Role::Button, l)
+            .next()
+            .map(|n| n.rect().top())
+    };
+    let top = |h: &Harness<'static, State>, l: &str| row(h, l).unwrap_or_else(|| panic!("{l}"));
+    assert!(top(&h, "Star: Pocket") < top(&h, "Contrast"));
+    assert!(top(&h, "Star: Plug") > top(&h, "Change the sheet"));
+    h.get_by_role_and_label(Role::Button, "Star: Pocket")
+        .click();
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, pocket());
+    // Back and forth.
+    from_more(&mut h, "Other half");
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, plug());
+    let s = snapshot(&mut h);
+    assert_eq!(current_setup(&s, &plug()).as_deref(), Some("s2"));
+    from_more(&mut h, "Other half");
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, pocket());
+    // The menu of a row has it too.
+    h.get_by_role_and_label(Role::Button, "Star: Plug")
+        .click_secondary();
+    h.run_steps(3);
+    click_menu(&mut h, "Other half");
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, pocket());
+}
+
+#[test]
+fn a_row_of_a_half_is_moved_renamed_copied_and_switched_off() {
+    let (p, _d) = copy("inlay_row_edits", |s| s);
+    let mut h = opened(p);
+    let rows = |h: &mut Harness<'static, State>| -> Vec<String> {
+        let s = snapshot(h);
+        let all = fluut_model::project::rows(&s.project, "s2");
+        all.iter().map(fluut_model::project::Row::id).collect()
+    };
+    select(&mut h, plug());
+    more(&mut h, "Move up");
+    assert_eq!(rows(&mut h), ["i1~plug", "t1"]);
+    undo(&mut h);
+    assert_eq!(rows(&mut h), ["t1", "i1~plug"]);
+    redo(&mut h);
+    assert_eq!(rows(&mut h), ["i1~plug", "t1"]);
+    // The name is of the inlay, so both rows get it.
+    h.key_press(Key::F2);
+    h.run_steps(3);
+    app(&mut h).ui.renaming.as_mut().unwrap().text = "Badge".into();
+    change(&mut h, "Rename", |h| h.key_press(Key::Enter));
+    h.run_steps(2);
+    for l in ["Badge: Pocket", "Badge: Plug"] {
+        assert!(h.query_all_by_label(l).count() > 0, "{l}");
+    }
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).name, "Star");
+    // One half is switched off alone.
+    let on = app(&mut h).ui.selection.clone();
+    let a = app(&mut h);
+    let vm = ribbon::vm_for(&a.jobs, &a.ui, &on);
+    let toggle = vm.label(Command::ToggleEnabled);
+    more(&mut h, &toggle);
+    let i = inlay(&mut h);
+    assert!(i.pocket.enabled && !i.plug.enabled);
+    undo(&mut h);
+    // A copy has both halves, and its pocket is selected.
+    more(&mut h, "Duplicate");
+    let s = snapshot(&mut h);
+    let names: Vec<&str> = s.project.inlays.iter().map(|i| &*i.name).collect();
+    assert_eq!(names, ["Star", "Star copy"]);
+    let copy = Selection::half("i2", Half::Pocket);
+    assert_eq!(app(&mut h).ui.selection, copy);
+    undo(&mut h);
+    inlay(&mut h);
+}
+
+#[test]
+fn removing_a_half_asks_about_the_inlay() {
+    let (p, _d) = copy("inlay_remove", |s| s);
+    let mut h = opened(p);
+    let delete = |h: &mut Harness<'static, State>| {
+        select(h, plug());
+        h.key_press(Key::Delete);
+        h.run_steps(3);
+        h.get_by_label("Delete both halves");
+    };
+    delete(&mut h);
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(h.query_by_label("Delete both halves").is_none());
+    inlay(&mut h);
+    // Off its Sheet, the plug is under Model.
+    delete(&mut h);
+    change(&mut h, "take off", |h| {
+        h.get_by_label("Only take the plug off").click();
+    });
+    h.run_steps(3);
+    let i = inlay(&mut h);
+    assert_eq!(
+        (i.plug.setup, i.pocket.setup.as_deref()),
+        (None, Some("s1"))
+    );
+    h.get_by_label("Halves of inlays on no Sheet");
+    assert!(h.query_all_by_label("Star: Plug").count() > 0);
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).plug.setup.as_deref(), Some("s2"));
+    delete(&mut h);
+    change(&mut h, "both", |h| h.key_press(Key::Enter));
+    h.run_steps(3);
+    assert!(snapshot(&mut h).project.inlays.is_empty());
+    undo(&mut h);
+    inlay(&mut h);
+    redo(&mut h);
+    assert!(snapshot(&mut h).project.inlays.is_empty());
+}
+
+#[test]
+fn both_halves_show_the_same_values() {
+    let (p, _d) = copy("inlay_values", |s| s);
+    let mut h = opened(p);
+    let vm = |h: &mut Harness<'static, State>, x: Selection| {
+        let s = snapshot(h);
+        match InspectorVm::new(Some(&s), &x, "") {
+            InspectorVm::Inlay(i) => i,
+            other => panic!("{other:?}"),
+        }
+    };
+    let (a, b) = (vm(&mut h, pocket()), vm(&mut h, plug()));
+    assert_eq!(a.groups, b.groups);
+    assert_eq!((&a.values, &a.tool), (&b.values, &b.tool));
+    for g in &a.groups {
+        for r in &g.rows {
+            let help = &r.row.help;
+            assert!(
+                help.as_ref().is_some_and(|t| !t.is_empty()),
+                "{}",
+                r.row.key
+            );
+        }
+    }
+    // D19: a glue gap, and no value that is called a fit.
+    let keys = |k: &str| a.row(k).is_some();
+    assert!(keys("glue_gap") && !keys("fit"));
+    // Typed in one half, it is in both, one step each.
+    select(&mut h, plug());
+    enter(&mut h, "Glue gap", "0.8");
+    enter(&mut h, "X", "3+1");
+    let i = inlay(&mut h);
+    assert_eq!((i.glue_gap.v, i.plug.at[0].v), (0.8, 4.0));
+    assert_eq!(
+        vm(&mut h, pocket()).row("glue_gap").unwrap().row.value,
+        "0.8"
+    );
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).plug.at[0].v, 0.0);
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).glue_gap.v, 0.5);
+    redo(&mut h);
+    assert_eq!(inlay(&mut h).glue_gap.v, 0.8);
+    // What the engine finds wrong is on the row.
+    enter(&mut h, "Depth of the pocket", "8.8");
+    let v = vm(&mut h, pocket());
+    let wrong = &v.row("pocket_depth").unwrap().diagnostics;
+    assert!(
+        wrong
+            .iter()
+            .any(|d| d.error && d.code == "inlay.sheet.thin")
+    );
+    h.run_steps(2);
+    assert!(
+        h.query_all_by_label_contains("nothing would be left under it")
+            .count()
+            > 0
+    );
+}
+
+/// With inches the same lengths are typed and shown in inches.
+#[test]
+fn an_inlay_has_the_units_of_the_project() {
+    let (p, _d) = copy("inlay_inch", |s| s.replace("= \"mm\"", "= \"inch\""));
+    let mut h = opened(p);
+    select(&mut h, pocket());
+    enter(&mut h, "Glue gap", "0.02");
+    assert!((inlay(&mut h).glue_gap.v - 0.508).abs() < 1e-9);
+}
+
+#[test]
+fn the_tools_that_clear_the_floors_are_a_list() {
+    let (p, _d) = copy("inlay_tools", |s| s);
+    let mut h = opened(p);
+    select(&mut h, pocket());
+    more(&mut h, "Add tool");
+    assert_eq!(inlay(&mut h).clear_tools.len(), 2);
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).clear_tools.len(), 1);
+    enter_tool(&mut h);
+    let set = inlay(&mut h).clear_tools[0].get("stepover").cloned();
+    assert_eq!(set.and_then(|v| v.num()), Some(1.5));
+    undo(&mut h);
+    more(&mut h, "Use one tool");
+    assert!(inlay(&mut h).clear_tools.is_empty());
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).clear_tools.len(), 1);
+}
+
+/// Types a stepover for the first clearing tool.
+fn enter_tool(h: &mut Harness<'static, State>) {
+    let s = snapshot(h);
+    let act = crate::vm::tool_list::typed(&s, "i1", 0, "stepover", "1.5").unwrap();
+    change(h, "stepover", |h| {
+        let app = app(h);
+        crate::ui::tools::act(&mut app.jobs, &mut app.ui, "i1", act);
+    });
+}
+
+/// Before anything is calculated the plug lies mirrored on its Sheet; it is
+/// selected and moved there, and it keeps its size.
+#[test]
+fn the_plug_is_drawn_selected_and_moved_in_the_2d_view() {
+    let (p, _d) = copy("inlay_2d", |s| s.replace("turn = 0", "turn = 10"));
+    let mut h = opened(p);
+    select(&mut h, Selection::Setup("s2".into()));
+    app(&mut h).ui.view2d.snap = false;
+    h.run_steps(3);
+    let s = snapshot(&mut h);
+    let scene = &s.scenes["s2"];
+    let piece = |x: &crate::scene::SetupScene| x.plane.pieces[0].clone();
+    assert_eq!(piece(scene).artwork, "i1~plug");
+    assert_eq!(s.lying["s2"][0].artwork, "i1~plug");
+    let b = piece(scene).bounds();
+    let middle = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    let sheet = scene.plane.sheet.unwrap();
+    let centre = [(sheet[0] + sheet[2]) / 2.0, (sheet[1] + sheet[3]) / 2.0];
+    assert!((middle[0] - centre[0]).abs() < 1e-3 && (middle[1] - centre[1]).abs() < 1e-3);
+    // A line of it is taken, not a place in the frame.
+    let [a, c] = crate::plane::lines_of(scene, 0).next().unwrap();
+    let on = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0].map(|v| v as f32);
+    let q = at(&mut h, on);
+    let to = at(&mut h, [on[0] + 12.0, on[1] - 6.0]);
+    change(&mut h, "the drag", |h| {
+        drag(h, PointerButton::Primary, Modifiers::NONE, q, to - q);
+    });
+    h.run_steps(3);
+    assert_eq!(app(&mut h).ui.selection, plug());
+    let i = inlay(&mut h);
+    let [x, y] = i.plug.at.map(|v| v.v);
+    assert!((x - 12.0).abs() < 0.6 && (y + 6.0).abs() < 0.6, "{x} {y}");
+    // It turns, and it has no handles for a size.
+    let grips: Vec<Grip> = app(&mut h).view.arrange.marks.iter().map(|m| m.0).collect();
+    assert_eq!(grips, [Grip::Turn]);
+    undo(&mut h);
+    assert_eq!(inlay(&mut h).plug.at.map(|v| v.v), [0.0; 2]);
+    // The pocket's artwork is not touched.
+    assert_eq!(
+        snapshot(&mut h).project.setup("s1").unwrap().artwork[0].at[0].v,
+        0.0
+    );
+}
+
+#[test]
+fn artwork_of_an_inlay_is_not_removed_without_a_question() {
+    let (p, _d) = copy("inlay_artwork", |s| s);
+    let mut h = opened(p);
+    select(&mut h, star());
+    h.get_by_label("V inlay Star");
+    h.key_press(Key::Delete);
+    h.run_steps(3);
+    h.get_by_label("• V inlay Star");
+    assert_eq!(snapshot(&mut h).project.artwork.len(), 1);
+    change(&mut h, "Delete", |h| h.key_press(Key::Enter));
+    assert!(snapshot(&mut h).project.artwork.is_empty());
+    inlay(&mut h);
+    undo(&mut h);
+    assert_eq!(snapshot(&mut h).project.artwork.len(), 1);
+}
+
+#[test]
+fn the_fit_is_shown_and_is_out_of_date_after_a_change() {
+    let (p, _d) = copy("inlay_fit", |s| s);
+    let mut h = opened(p);
+    select(&mut h, pocket());
+    from_more(&mut h, "Show fit");
+    h.run_steps(3);
+    h.get_by_label("Both halves have to be simulated first.");
+    h.get_by_label("Simulate both halves").click();
+    h.run_steps(3);
+    wait_for(&mut h, "the fit", |h| {
+        h.query_by_label("The halves fit.").is_some()
+    });
+    settle(&mut h);
+    let s = snapshot(&mut h);
+    let vm = FitVm::new(&s, "i1", false).unwrap();
+    let FitState::Ready(f) = &vm.state else {
+        panic!("{:?}", vm.state);
+    };
+    // Both gaps are those that are typed.
+    for (g, want) in [(f.glue_gap, 0.5), (f.surface_gap, 1.0)] {
+        let [a, b] = g.unwrap();
+        assert!(a > want - 0.2 && b < want + 0.1, "{a} {b}");
+    }
+    assert_eq!(vm.rows.len(), 3);
+    h.get_by_label("The joint cut through");
+    // The place moves, and the section turns to the other axis.
+    let window = |h: &mut Harness<'static, State>| {
+        let w = app(h).ui.inlay.fit.clone().unwrap();
+        (w.along, w.across.unwrap())
+    };
+    let (along, middle) = window(&mut h);
+    assert_eq!(along, 0);
+    let map = h.get_by_label("The joint from above").rect();
+    let q = map.center() + egui::vec2(0.0, map.height() / 4.0);
+    drag(
+        &mut h,
+        PointerButton::Primary,
+        Modifiers::NONE,
+        q,
+        egui::vec2(0.0, 4.0),
+    );
+    h.run_steps(2);
+    assert!(window(&mut h).1 < middle - 5.0);
+    h.get_by_label("Cut along Y").click();
+    h.run_steps(2);
+    assert_eq!(window(&mut h).0, 1);
+    // A new value: nothing old is shown for it.
+    select(&mut h, pocket());
+    enter(&mut h, "Glue gap", "0.8");
+    h.run_steps(3);
+    assert!(h.query_by_label("The halves fit.").is_none());
+    h.get_by_label_contains("Out of date");
+    undo(&mut h);
+    h.run_steps(3);
+    // The window goes with the inlay.
+    let e = fluut_model::edit::InlayEdit::Remove("i1".into());
+    change(&mut h, "remove", |h| {
+        app(h).edit(crate::jobs::Edit::Model(Edit::Inlay(e)));
+    });
+    h.run_steps(3);
+    assert!(app(&mut h).ui.inlay.fit.is_none());
 }

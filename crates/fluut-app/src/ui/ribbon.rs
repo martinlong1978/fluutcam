@@ -805,7 +805,11 @@ pub(super) fn run(
                 super::inlay::add(jobs, state, sheet);
             }
         }
-        Command::ShowFit => {}
+        Command::ShowFit => {
+            if let Selection::Half { inlay, .. } = &vm.selection {
+                state.inlay.fit = Some(super::fit::FitWindow::new(inlay));
+            }
+        }
         Command::OtherHalf => {
             if let Selection::Half { inlay, half } = &vm.selection {
                 let to = Selection::half(inlay, half.other());

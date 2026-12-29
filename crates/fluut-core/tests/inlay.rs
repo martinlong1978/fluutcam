@@ -1221,7 +1221,10 @@ fn inlays_are_made_of_artwork_on_a_sheet() {
         .unwrap();
     assert_eq!(ids, ["i2"]);
     let i = s.project.inlay("i2").unwrap().clone();
-    assert_eq!(i.artwork, "a1");
+    assert_eq!(
+        (&i.artwork, &i.name),
+        (&"a1".into(), &s.project.artwork("a1").unwrap().name)
+    );
     assert_eq!(i.pocket.setup.as_deref(), Some("s1"));
     assert_eq!(i.plug.setup.as_deref(), Some("s2"));
     assert_eq!(i.pocket_depth, None);
