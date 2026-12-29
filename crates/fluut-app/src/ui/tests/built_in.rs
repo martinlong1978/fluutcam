@@ -34,7 +34,7 @@ fn name(s: &crate::session::Snapshot) -> String {
 
 #[test]
 fn a_changed_file_counts_in_the_open_window() {
-    let (mut h, _, user) = opened_with_user("built-in-watch");
+    let (mut h, _, user) = opened_with_user("builtin_watch");
     // Written when the program started.
     let file = user.join(POST);
     let original = std::fs::read_to_string(&file).unwrap();
