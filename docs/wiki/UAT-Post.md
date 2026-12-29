@@ -1095,14 +1095,14 @@ Tests of **Posts** on the Library tab (UAT-PST-74 to 80). Work on a copy of `fli
 - **Expected:** The list has the built-in posts ([Machines and posts](Machines-and-Posts#built-in-posts): `fluut/centroid`, `fluut/fluidnc`, `fluut/gcode`, `fluut/grbl`, `fluut/grblhal` and so on, the 4-axis ones too) and the project's post, each with its id and layer (`· Built-in`, `· Project`), its version (for example "Version 1.10"), "Axes: X Y Z" (and "Axes: X Y Z A" for the rotary posts) and the amber word **untested** for the posts no one has run. Mixins (`fluut/mixin/…`) are not listed.
 - [ ] Pass
 
-### UAT-PST-75 A built-in post is read-only and copied
+### UAT-PST-75 A built-in post is changed and copied
 
 - **Preconditions:** UAT-PST-74 done.
 - **Steps:**
   1. Click "RS-274/NGC G-code". Look for **Delete post**, **Open in text editor** and the box for the name.
-  2. Click **Make a copy to edit**.
+  2. Click **Make a copy**.
   3. Open the copy in a text editor.
-- **Expected:** Step 1: the details say "Built-in posts cannot be changed. Make a copy to change it."; there is no **Delete post**, **Open in text editor** or name box. Step 2: the note says "Made user/gcode-copy in posts/gcode-copy.post.toml."; the file is in the project's `posts` folder; "Copy of RS-274/NGC G-code" (`user/gcode-copy@1 · Project`) is in the list, selected, with version 1.0. **Make a copy in the user folder** puts the copy in `userdata/posts`. Step 3: the file has the built-in post's text with the new id, name and version, and its `[tested]` table says `by = "none"`; the Post stage's list now offers the copy too.
+- **Expected:** Step 1: there is **Open in text editor** and a name box, and no **Delete post**. Step 2: the note says "Made user/gcode-copy in posts/gcode-copy.post.toml."; the file is in the project's `posts` folder; "Copy of RS-274/NGC G-code" (`user/gcode-copy@1 · Project`) is in the list, selected, with version 1.0. **Make a copy in the user folder** puts the copy in `userdata/posts`. Step 3: the file has the built-in post's text with the new id, name and version, and its `[tested]` table says `by = "none"`; the Post stage's list now offers the copy too.
 - [ ] Pass
 
 ### UAT-PST-76 Copy between the project and the user folder

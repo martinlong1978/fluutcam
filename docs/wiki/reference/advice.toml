@@ -361,11 +361,11 @@ text = "The index angle of the Setup is beyond the limits of the rotary axis. Ch
 
 [[advice]]
 match = "setup.travel.missing"
-text = "The machine definition has no travel for the axes in the message, so the program is not compared with it there and the machine can run into its end stop. Enter the travel in the Machines window: the lowest and the highest machine position of each axis. A built-in machine must be copied first."
+text = "The machine definition has no travel for the axes in the message, so the program is not compared with it there and the machine can run into its end stop. Enter the travel in the Machines window: the lowest and the highest machine position of each axis. A built-in machine can be changed where it is, or copied first."
 
 [[advice]]
 match = "setup.travel.limits_missing"
-text = "The definition of the machine says that the rotary axis is not continuous, but not how far it turns, so no angle of the program is compared with its limits. Enter the lowest and the highest angle in the Machines window. If the axis turns without end, mark it as continuous there. A built-in machine must be copied first."
+text = "The definition of the machine says that the rotary axis is not continuous, but not how far it turns, so no angle of the program is compared with its limits. Enter the lowest and the highest angle in the Machines window. If the axis turns without end, mark it as continuous there. A built-in machine can be changed where it is, or copied first."
 
 [[advice]]
 match = "setup.travel.zero"
@@ -441,11 +441,11 @@ text = "FluutCAM turns the part only about a rotary axis parallel to X, and its 
 
 [[advice]]
 match = "def.builtin.broken"
-text = "You changed a file in the `built-in` folder of the user folder, and it cannot be used. The message names the file, the line and the mistake. Nothing that uses the definition calculates or posts until you correct the file; FluutCAM does not use its original instead. To get the original back, delete the file and start FluutCAM again (see Machines and posts, The built-in definitions as files)."
+text = "You changed a file in the `built-in` folder of the user folder, and it cannot be used. The message names the file, the line and the mistake. Nothing that uses the definition calculates or posts until you correct the file; FluutCAM does not use its original instead. To get the original back, use **Reset to original** in the window, or delete the file and start FluutCAM again (see Machines and posts, The built-in definitions as files)."
 
 [[advice]]
 match = "def.builtin.newer"
-text = "You changed a file in the `built-in` folder of the user folder, and this version of FluutCAM has a newer original of it. Your file is still used. Compare the two: the new original may correct an error. See Machines and posts, The built-in definitions as files."
+text = "You changed a file in the `built-in` folder of the user folder, and this version of FluutCAM has a newer original of it. Your file is still used. Compare the two with **Show differences**: the new original may correct an error. See Machines and posts, The built-in definitions as files."
 
 [[advice]]
 match = "def.builtin.unknown_file"

@@ -95,6 +95,8 @@ Find your problem in the list. [Diagnostics](Diagnostics) has the full list of m
 
 **The G-code has `M0 (Change to T1: ...)` lines.** That is the Grbl post: it has no tool changer, so it stops and asks you to fit the tool. This is by design.
 
+**I changed a built-in post, machine or tool and something is wrong now.** Open its window ([Posts, Machines](Machines-and-Posts) or [Tools](Tools)): **Show differences** lists what you changed, and **Reset to original** puts the shipped one back. A file with an error is marked **Error**, and Messages names the line. See [Reset, compare and newer originals](Machines-and-Posts#reset-compare-and-newer-originals).
+
 **My controller does not understand the program.** Check the post. `fluut/gcode` is plain RS-274; LinuxCNC and Grbl add their own words. For another controller, extend `fluut/gcode` with your own post ([Machines and posts](Machines-and-Posts)). The built-in posts write millimetres only.
 
 ## Installing

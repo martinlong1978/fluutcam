@@ -292,14 +292,14 @@ fn the_window_follows_the_selection_and_asks_before_dropping_changes() {
     let rows = rows(&e);
     let mut w = ToolsWindow::default();
     w.show();
-    w.sync(&rows, &e);
+    w.sync(&rows, &e, &Default::default());
     // The first library is selected, with no tool.
     let first = rows[0].key.clone();
     assert_eq!(w.selected.as_ref().unwrap().library, first);
     assert!(w.editor.is_none());
     let shop = named(&rows, "shop/bits", LayerKind::Project).key.clone();
     w.select(&shop, Some("flat-6"));
-    w.sync(&rows, &e);
+    w.sync(&rows, &e, &Default::default());
     let ed = w.editor.as_mut().unwrap();
     ed.edit(ToolField::Name, |f| f.name = "changed".into());
     w.select(&shop, Some("ball-3"));
@@ -320,11 +320,11 @@ fn the_window_follows_the_selection_and_asks_before_dropping_changes() {
     // A tool that is gone shows its library.
     w.show();
     w.select(&shop, Some("flat-6"));
-    w.sync(&rows, &e);
+    w.sync(&rows, &e, &Default::default());
     delete_tool(named(&rows, "shop/bits", LayerKind::Project), "flat-6").unwrap();
     let e2 = entries(&p, &u);
     let rows2 = self::rows(&e2);
-    w.sync(&rows2, &e2);
+    w.sync(&rows2, &e2, &Default::default());
     assert_eq!(w.selected.as_ref().unwrap().tool, None);
 }
 

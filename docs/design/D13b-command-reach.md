@@ -26,6 +26,7 @@ This page lists every command and where it can be reached. `Y` means reachable; 
 | Machine | Machines window | None | No | Machine combo in the Setup editor |
 | Fixture | Not selectable (#56): a row block of its Setup's inspector | - | - | The Fixtures group of the Setup |
 | Viewport background | Right-click empty space | - | Menu | - |
+| Built-in definition | Row in the Machines, Posts or Tools window (#226) | None | No | The pane of the window |
 
 ## 2. Commands, as audited
 
@@ -183,3 +184,16 @@ Left as follow-ups (features, not wiring): add a toolpath from a picked face; se
   remove, choose and the four values of a tool are fields of the list in the inspector, not commands.
 - **Open application data (#228).** `Command::OpenDataFolder` (**Open application data**) acts on no object: the Library stage, the palette and the Settings window, beside the folder's path.
 - **Still open:** fixtures as objects (select, drag, a menu of their own), which waits for #56.
+
+## Definitions that FluutCAM ships (#226)
+
+The Machines, Posts and Tools windows are dialogs, not in the Browser, so their commands are in the pane of the selected definition and on the menu of its row, from one list (`vm::built_in::commands`). The ribbon has no button for them, since they act on a row of a window.
+
+| Command | Pane | Row menu | Difference view |
+|---|---|---|---|
+| Show differences | Y | Y | - |
+| Take the new original (newer original only) | Y | Y | Y |
+| Keep mine (newer original only) | Y | Y | Y |
+| Reset to original | Y | Y | Y |
+| Show in folder (every definition that is a file) | Y | Y | Y |
+

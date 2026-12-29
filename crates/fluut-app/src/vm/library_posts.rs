@@ -5,9 +5,9 @@
 //! supports and the untested badge the post list shows (#88). No `egui`
 //! here.
 //!
-//! - Built-in posts are read-only here; the user can change their files in
-//!   the user folder (#226), and what a changed file says is shown. A copy goes to the project's `posts/`
-//!   folder or the user folder, as in the Machines window
+//! - A built-in post is changed in its file in the user folder (#226): it is
+//!   opened in the text editor, or renamed. A copy goes to the project's
+//!   `posts/` folder or the user folder, as in the Machines window
 //!   ([`super::machines::Destination`]).
 //! - A post of the project or the user folder can be renamed (its display
 //!   name; the id stays, so machines that name it still find it), deleted,
@@ -17,9 +17,8 @@
 //!   the file where it names one. A file that cannot be read at all is a
 //!   row of its own.
 
-use super::machines::{
-    Destination, Made, destinations_from, exact, same_file, slug, store_upto, write_atomic,
-};
+use super::built_in::{Target, WriteError};
+use super::machines::{Destination, Made, destinations_from, exact, same_file, slug, store_upto};
 use crate::posts::{badge, choice};
 use crate::text::{data, tr, tr_args};
 use fluut_model::library::{Entry, LayerKind};
@@ -61,6 +60,11 @@ pub struct PostRow {
 }
 
 impl PostRow {
+    /// A part of posts, and no post: it is not copied.
+    pub fn is_mixin(&self) -> bool {
+        self.layer == LayerKind::BuiltIn && self.id.contains("/mixin/")
+    }
+
     /// The post file can be changed.
     pub fn editable(&self) -> bool {
         self.layer != LayerKind::BuiltIn && self.file.is_some()
@@ -103,9 +107,13 @@ pub fn rows(
         .filter_map(|e| {
             let store = store_upto(defs, e.layer);
             let r = exact(&e.def.id, e.def.version);
+            let builtin = e.layer == LayerKind::BuiltIn;
+            let mixin = e.def.id.contains("/mixin/");
             let loaded = choice(&store, &r);
-            // The mixins load only inside a post.
-            if loaded.is_err() && e.def.id.contains("/mixin/") {
+            // The mixins load only inside a post. A changed built-in one has
+            // a row, so that it can be looked at and reset (#226).
+            let changed_mixin = mixin && builtin && e.def.changed.is_some();
+            if loaded.is_err() && mixin && !changed_mixin {
                 return None;
             }
             let name = e
@@ -116,7 +124,6 @@ pub fn rows(
                 .filter(|n| !n.is_empty())
                 .unwrap_or(&e.def.id)
                 .to_owned();
-            let builtin = e.layer == LayerKind::BuiltIn;
             let (axes, extension, untested, problems) = match loaded {
                 Ok(c) => {
                     let mut axes: Vec<String> = ["X", "Y", "Z"].map(str::to_owned).to_vec();
@@ -124,6 +131,12 @@ pub fn rows(
                     let one = std::slice::from_ref(&c);
                     let untested = badge(one, &c.id);
                     (axes, c.extension, untested, Vec::new())
+                }
+                // A mixin without an error is no post, and is not refused.
+                Err(_) if changed_mixin => {
+                    let error = e.def.changed.as_ref().and_then(|c| c.error.as_deref());
+                    let problems = error.map(lines).unwrap_or_default();
+                    (Vec::new(), String::new(), None, problems)
                 }
                 Err(why) => (Vec::new(), String::new(), None, lines(&why)),
             };
@@ -191,7 +204,7 @@ pub fn rows(
 /// Where a copy of `from` can go.
 pub fn destinations(from: &PostRow) -> Vec<Destination> {
     // A file that does not load cannot be copied as a post.
-    if from.problems.is_empty() {
+    if from.problems.is_empty() && !from.is_mixin() {
         destinations_from(from.layer)
     } else {
         Vec::new()
@@ -272,14 +285,21 @@ fn editable_file(row: &PostRow) -> Result<&PathBuf, String> {
 /// Gives the post a new display name. The name is trimmed and may not be
 /// empty.
 pub fn rename(row: &PostRow, name: &str) -> Result<(), String> {
-    let file = editable_file(row)?;
+    rename_in(&Target::File(editable_file(row)?.clone()), name)
+}
+
+/// [`rename`] of the post at `target`.
+pub fn rename_in(target: &Target, name: &str) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(tr("posts-name-empty"));
     }
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    let text = target.read()?;
     let new = post_file::set_name(&text, name)?;
-    write_atomic(file, &new).map_err(|e| e.to_string())
+    target.write(&text, &new).map_err(|e| match e {
+        WriteError::Changed => tr("built-in-changed-outside"),
+        WriteError::Failed(why) => why,
+    })
 }
 
 /// Deletes the post's file.

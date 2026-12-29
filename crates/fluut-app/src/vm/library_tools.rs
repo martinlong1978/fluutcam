@@ -4,7 +4,8 @@
 //! library the project can use, grouped by library, with where each comes
 //! from, and the form that edits one tool. No `egui` here.
 //!
-//! - Built-in libraries are read-only. A copy goes to the project's `tools/`
+//! - A built-in library is changed in its file in the user folder (#226),
+//!   when there is one that can be written to. A copy goes to the project's `tools/`
 //!   folder or the user folder, as in the Machines window
 //!   ([`super::machines::Destination`]).
 //! - A library of the project or the user folder is edited in place: a tool's
@@ -15,10 +16,12 @@
 //!   Machines window); saving, adding and deleting write the file and reload
 //!   the tool libraries.
 
+use super::built_in::{BuiltIns, Opened, Target, WriteError};
 use super::fmt_num;
 use super::form_history::History;
-use super::machines::{Destination, Made, destinations_from, same_file, slug, write_atomic};
+use super::machines::{Destination, Made, destinations_from, same_file, slug};
 use crate::text::{data, tr, tr_args};
+use fluut_core::builtins::{BuiltinFile, Kind};
 use fluut_model::ChangedFile;
 use fluut_model::library::{LayerKind, ToolEntry};
 use fluut_model::tool_file;
@@ -135,6 +138,30 @@ pub fn rows(entries: &[ToolEntry]) -> Vec<LibraryRow> {
         .collect();
     v.sort_by(|a, b| (a.layer, &a.id, &a.version).cmp(&(b.layer, &b.id, &b.version)));
     v
+}
+
+/// A row for each built-in library whose file has an error: the library has
+/// none of them, and they have to be found to be repaired or reset (#226).
+pub fn add_broken(rows: &mut Vec<LibraryRow>, files: &[BuiltinFile]) {
+    let broken = files
+        .iter()
+        .filter(|f| f.kind == Kind::Tools && f.problem.is_some());
+    for f in broken {
+        rows.push(LibraryRow {
+            key: f.id.clone(),
+            id: f.id.clone(),
+            version: String::new(),
+            reference: f.id.clone(),
+            name: data(&f.id),
+            layer: LayerKind::BuiltIn,
+            overridden: false,
+            file: None,
+            changed: None,
+            extends: None,
+            tools: Vec::new(),
+        });
+    }
+    rows.sort_by(|a, b| (a.layer, &a.id, &a.version).cmp(&(b.layer, &b.id, &b.version)));
 }
 
 /// The id of the text that names a shape.
@@ -561,6 +588,8 @@ pub struct ToolEditor {
     /// load the new values.
     pub changed: bool,
     history: History<ToolForm, ToolField>,
+    /// Set for a tool of a built-in library that can be changed (#226).
+    pub built_in: Option<Opened>,
 }
 
 impl ToolEditor {
@@ -579,11 +608,27 @@ impl ToolEditor {
             base: t.clone(),
             changed: false,
             history: History::default(),
+            built_in: None,
         })
     }
 
     pub fn read_only(&self) -> bool {
-        self.file.is_none()
+        self.file.is_none() && self.built_in.is_none()
+    }
+
+    /// Drops the changes made here and not saved.
+    pub fn discard_changes(&mut self) {
+        self.form = self.saved.clone();
+        self.history = History::default();
+        self.changed = false;
+    }
+
+    /// What a save writes to.
+    fn target(&self) -> Option<Target> {
+        match &self.built_in {
+            Some(o) => Some(o.target.clone()),
+            None => self.file.clone().map(Target::File),
+        }
     }
 
     /// Changes the form; changes typed in one text field one after another
@@ -626,8 +671,8 @@ impl ToolEditor {
 
     /// Shows the tool as its file has it now, without the changes made here.
     pub fn reload(&mut self) -> Result<(), SaveError> {
-        let file = self.file.as_ref().ok_or(SaveError::ReadOnly)?;
-        let text = std::fs::read_to_string(file).map_err(|e| SaveError::Failed(e.to_string()))?;
+        let target = self.target().ok_or(SaveError::ReadOnly)?;
+        let text = target.read().map_err(SaveError::Failed)?;
         let lib = ToolLibrary::parse(&text).map_err(SaveError::Failed)?.0;
         let t = lib
             .tool(&self.tool)
@@ -637,18 +682,21 @@ impl ToolEditor {
         self.base = t.clone();
         self.changed = false;
         self.history = History::default();
+        if let Some(o) = self.built_in.as_mut() {
+            o.text = text;
+        }
         Ok(())
     }
 
     /// Writes the form into the library's file, if the file still has the
     /// tool that was opened: the library can be behind its file (#154).
     pub fn save(&mut self) -> Result<PathBuf, SaveError> {
-        let Some(file) = self.file.clone() else {
+        let Some(target) = self.target() else {
             return Err(SaveError::ReadOnly);
         };
         let tool = self.form.tool(&self.base).map_err(SaveError::Invalid)?;
         let fail = |e: &dyn std::fmt::Display| SaveError::Failed(e.to_string());
-        let text = std::fs::read_to_string(&file).map_err(|e| fail(&e))?;
+        let text = target.read().map_err(SaveError::Failed)?;
         let now = ToolLibrary::parse(&text).map_err(|e| fail(&e))?.0;
         self.changed = now.tool(&tool.id).is_some_and(|t| *t != self.base);
         if self.changed {
@@ -657,11 +705,20 @@ impl ToolEditor {
         let new = tool_file::write_tool(&text, &tool).map_err(|e| fail(&e))?;
         // The library must read what is written.
         let read = ToolLibrary::parse(&new).map_err(|e| fail(&e))?.0;
-        write_atomic(&file, &new).map_err(|e| fail(&e))?;
+        target.write(&text, &new).map_err(|e| match e {
+            WriteError::Changed => {
+                self.changed = true;
+                SaveError::Changed
+            }
+            WriteError::Failed(why) => SaveError::Failed(why),
+        })?;
+        if let Some(o) = self.built_in.as_mut() {
+            o.text = new;
+        }
         self.saved = self.form.clone();
         self.base = read.tool(&tool.id).cloned().unwrap_or(tool);
         self.history.end_typing();
-        Ok(file)
+        Ok(target.path().to_path_buf())
     }
 }
 
@@ -774,23 +831,38 @@ fn editable_file(row: &LibraryRow) -> Result<&PathBuf, String> {
 
 /// Adds a new tool to the library `row`; returns its id.
 pub fn add_tool(row: &LibraryRow) -> Result<String, String> {
-    let file = editable_file(row)?;
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    add_tool_to(&Target::File(editable_file(row)?.clone()))
+}
+
+/// Adds a new tool to the library at `target`; returns its id.
+pub fn add_tool_to(target: &Target) -> Result<String, String> {
+    let text = target.read()?;
     // From the file: the row is behind while a job runs (#131).
     let tool = new_tool(&ToolLibrary::parse(&text)?.0.tools);
     let new = tool_file::add_tool(&text, &tool)?;
-    ToolLibrary::parse(&new)?;
-    write_atomic(file, &new).map_err(|e| e.to_string())?;
+    write_library(target, &text, &new)?;
     Ok(tool.id)
 }
 
 /// Removes tool `id` from the library `row`.
 pub fn delete_tool(row: &LibraryRow, id: &str) -> Result<(), String> {
-    let file = editable_file(row)?;
-    let text = std::fs::read_to_string(file).map_err(|e| e.to_string())?;
+    delete_tool_from(&Target::File(editable_file(row)?.clone()), id)
+}
+
+/// Removes tool `id` from the library at `target`.
+pub fn delete_tool_from(target: &Target, id: &str) -> Result<(), String> {
+    let text = target.read()?;
     let new = tool_file::remove_tool(&text, id)?;
-    ToolLibrary::parse(&new)?;
-    write_atomic(file, &new).map_err(|e| e.to_string())
+    write_library(target, &text, &new)
+}
+
+/// Writes `new` if it is a library.
+fn write_library(target: &Target, before: &str, new: &str) -> Result<(), String> {
+    ToolLibrary::parse(new)?;
+    target.write(before, new).map_err(|e| match e {
+        WriteError::Changed => tr("built-in-changed-outside"),
+        WriteError::Failed(why) => why,
+    })
 }
 
 /// What is shown: a library, or one of its tools.
@@ -832,7 +904,7 @@ impl ToolsWindow {
 
     /// Once per frame: follows pending selections, and opens the editor of
     /// the selected tool.
-    pub fn sync(&mut self, rows: &[LibraryRow], entries: &[ToolEntry]) {
+    pub fn sync(&mut self, rows: &[LibraryRow], entries: &[ToolEntry], built_ins: &BuiltIns) {
         if let Some(f) = &self.select_file
             && let Some(row) = rows
                 .iter()
@@ -884,9 +956,30 @@ impl ToolsWindow {
             self.editor = None;
             return;
         }
+        let builtin = row.layer == LayerKind::BuiltIn;
+        let file = builtin.then(|| built_ins.file(&row.id)).flatten();
+        // A form without changes follows a file that says something new.
+        if let Some(e) = &self.editor
+            && let Some(o) = &e.built_in
+            && let Some(f) = file
+            && o.follows(f.text())
+            && !e.is_dirty()
+        {
+            self.editor = None;
+        }
         match &self.editor {
             Some(e) if e.library == sel.library && e.tool == tool => {}
-            _ => self.editor = ToolEditor::open(row, &tool, entries),
+            _ => {
+                self.editor = ToolEditor::open(row, &tool, entries);
+                if let (Some(e), Some(f)) = (self.editor.as_mut(), file) {
+                    let target = built_ins.target(&row.id);
+                    e.built_in = target.map(|t| Opened::new(t, f.text()));
+                }
+            }
+        }
+        // What the snapshot says now, to tell the next change from it.
+        if let (Some(o), Some(f)) = (self.editor.as_mut().and_then(|e| e.built_in.as_mut()), file) {
+            o.seen = f.text().to_owned();
         }
     }
 

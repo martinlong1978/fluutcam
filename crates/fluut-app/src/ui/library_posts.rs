@@ -5,14 +5,15 @@
 //! (**Posts**). What it shows and does is in [`crate::vm::library_posts`];
 //! this file paints it.
 //!
-//! A post is edited as text in the system's own editor
+//! A post, a built-in one too (#226), is edited as text in the system's own editor
 //! ([`crate::desktop::open`]); there is no editor here, and no path field.
 
-use super::UiState;
+use super::{UiState, built_in};
 use crate::brand::{self, c};
 use crate::jobs::{Edit, Jobs};
 use crate::text::{data, tr, tr_args};
-use crate::vm::library_posts::{PostRow, copy_in, delete, destinations, rename, rows};
+use crate::vm::built_in::{BuiltInCommand, BuiltIns, Target};
+use crate::vm::library_posts::{PostRow, copy_in, delete, destinations, rename_in, rows};
 use crate::vm::machines::Destination;
 use eframe::egui::{self, RichText};
 use fluut_model::library::LayerKind;
@@ -66,6 +67,29 @@ struct Asked {
     edit: Option<usize>,
     reload: bool,
     close: bool,
+    /// A command of a shipped definition, and the row.
+    command: Option<(usize, BuiltInCommand)>,
+}
+
+/// The file of a post that is one: the user's, the project's or the built-in
+/// one.
+fn path_of<'a>(row: &'a PostRow, built_ins: &'a BuiltIns) -> Option<&'a Path> {
+    match &row.file {
+        Some(f) => Some(f),
+        None => built_ins.file(&row.id).map(|f| f.path.as_path()),
+    }
+}
+
+/// What a change of the post `row` is written to, if it can be changed.
+fn target(row: &PostRow, built_ins: &BuiltIns) -> Option<Target> {
+    if row.layer == LayerKind::BuiltIn {
+        built_ins.target(&row.id)
+    } else {
+        row.file
+            .clone()
+            .filter(|_| row.editable())
+            .map(Target::File)
+    }
 }
 
 /// The copy buttons of a post, in its pane and on its menu.
@@ -74,7 +98,7 @@ fn copy_buttons(ui: &mut egui::Ui, index: usize, row: &PostRow, user: bool, aske
         for to in destinations(row) {
             let builtin = row.layer == LayerKind::BuiltIn;
             let (label, help) = match (to, builtin) {
-                (Destination::Project, true) => ("posts-make-copy", "posts-read-only"),
+                (Destination::Project, true) => ("posts-make-copy", "built-in-copy-hint-post"),
                 (Destination::User, true) => ("posts-make-user-copy", "posts-copy-to-user-help"),
                 (Destination::Project, false) => {
                     ("posts-copy-to-project", "posts-copy-to-project-help")
@@ -99,6 +123,7 @@ fn list(
     rows: &[PostRow],
     selected: Option<&str>,
     user: bool,
+    built_ins: &BuiltIns,
     asked: &mut Asked,
 ) {
     egui::ScrollArea::vertical()
@@ -108,6 +133,8 @@ fn list(
         .show(ui, |ui| {
             for (index, r) in rows.iter().enumerate() {
                 let on = selected == Some(r.key.as_str());
+                let builtin = r.layer == LayerKind::BuiltIn;
+                let file = builtin.then(|| built_ins.file(&r.id)).flatten();
                 let item = ui
                     .selectable_label(on, RichText::new(&r.name).strong())
                     .on_hover_text(data(&r.reference));
@@ -117,15 +144,19 @@ fn list(
                 // The buttons of its pane (#72).
                 item.context_menu(|ui| {
                     copy_buttons(ui, index, r, user, asked);
-                    if r.editable() {
-                        if ui.button(tr("posts-edit-text")).clicked() {
-                            asked.edit = Some(index);
-                            ui.close();
-                        }
-                        if ui.button(tr("posts-delete")).clicked() {
-                            asked.ask_delete = Some(r.key.clone());
-                            ui.close();
-                        }
+                    if target(r, built_ins).is_some() && ui.button(tr("posts-edit-text")).clicked()
+                    {
+                        asked.edit = Some(index);
+                        ui.close();
+                    }
+                    if r.editable() && ui.button(tr("posts-delete")).clicked() {
+                        asked.ask_delete = Some(r.key.clone());
+                        ui.close();
+                    }
+                    let path = path_of(r, built_ins);
+                    if let Some(c) = built_in::command_buttons(ui, built_ins, file, path) {
+                        asked.command = Some((index, c));
+                        ui.close();
                     }
                 });
                 ui.label(
@@ -147,6 +178,7 @@ fn list(
                 if let Some(b) = &r.untested {
                     ui.label(RichText::new(b).small().color(c(brand::AMBER)));
                 }
+                built_in::marks(ui, file);
                 if r.overridden {
                     ui.label(RichText::new(tr("posts-overridden")).small().weak());
                 }
@@ -169,7 +201,7 @@ fn list(
             ui.add_enabled_ui(to == Destination::Project || user, |ui| {
                 ui.menu_button(tr(label), |ui| {
                     for (i, r) in rows.iter().enumerate() {
-                        let ok = r.problems.is_empty();
+                        let ok = r.problems.is_empty() && !r.is_mixin();
                         if ui.add_enabled(ok, egui::Button::new(&r.name)).clicked() {
                             asked.copy = Some((i, to));
                             ui.close();
@@ -187,6 +219,7 @@ fn detail(
     w: &mut crate::vm::library_posts::PostsWindow,
     rows: &[PostRow],
     user: bool,
+    built_ins: &BuiltIns,
     asked: &mut Asked,
 ) {
     let Some(index) = w
@@ -197,6 +230,9 @@ fn detail(
         return;
     };
     let row = &rows[index];
+    let builtin = row.layer == LayerKind::BuiltIn;
+    let file = builtin.then(|| built_ins.file(&row.id)).flatten();
+    let changeable = target(row, built_ins).is_some();
     egui::ScrollArea::vertical()
         .id_salt("post_detail")
         .max_height(BODY - FOOT)
@@ -207,9 +243,7 @@ fn detail(
                 Some(f) => {
                     ui.label(RichText::new(where_stored(row, f)).weak());
                 }
-                None => {
-                    ui.label(RichText::new(tr("posts-read-only")).color(c(brand::AMBER)));
-                }
+                None => built_in::notes(ui, built_ins, file, "built-in-copy-hint-post"),
             }
             if !row.version.is_empty() {
                 ui.label(tr_args("posts-version", &[("version", &row.version)]));
@@ -235,8 +269,17 @@ fn detail(
             }
             ui.add_space(6.0);
             copy_buttons(ui, index, row, user, asked);
+            let path = path_of(row, built_ins);
+            if let Some(c) = built_in::command_buttons(ui, built_ins, file, path) {
+                asked.command = Some((index, c));
+            }
             // A file that cannot be read has no name to change.
-            if row.editable() && !row.version.is_empty() {
+            let renamed = if builtin {
+                changeable && row.problems.is_empty() && !row.is_mixin()
+            } else {
+                row.editable() && !row.version.is_empty()
+            };
+            if renamed {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let named = ui.label(tr("posts-name")).id;
@@ -271,17 +314,16 @@ fn detail(
         return;
     }
     ui.horizontal_wrapped(|ui| {
-        if row.editable() {
-            if ui
+        if changeable
+            && ui
                 .button(tr("posts-edit-text"))
                 .on_hover_text(tr("posts-edit-text-help"))
                 .clicked()
-            {
-                asked.edit = Some(index);
-            }
-            if ui.button(tr("posts-delete")).clicked() {
-                w.delete = Some(row.key.clone());
-            }
+        {
+            asked.edit = Some(index);
+        }
+        if row.editable() && ui.button(tr("posts-delete")).clicked() {
+            w.delete = Some(row.key.clone());
         }
         if ui
             .button(tr("posts-reload"))
@@ -317,6 +359,7 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
         jobs.user_dir.as_deref(),
     );
     let user = jobs.user_dir.is_some();
+    let built_ins = built_in::view(jobs, state);
     state.library_posts.sync(&rows);
     let mut keep_open = true;
     let mut asked = Asked::default();
@@ -333,11 +376,12 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 ui.set_height(BODY);
                 ui.vertical(|ui| {
                     ui.set_width(270.0);
-                    list(ui, &rows, w.selected.as_deref(), user, &mut asked);
+                    let selected = w.selected.as_deref();
+                    list(ui, &rows, selected, user, &built_ins, &mut asked);
                 });
                 ui.separator();
                 ui.vertical(|ui| {
-                    detail(ui, w, &rows, user, &mut asked);
+                    detail(ui, w, &rows, user, &built_ins, &mut asked);
                 });
             });
             if let Some((err, text)) = &w.note {
@@ -345,14 +389,22 @@ pub fn show(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 ui.label(RichText::new(text).color(c(colour)));
             }
         });
-    apply(jobs, state, &rows, &dir, asked);
+    apply(jobs, state, &rows, &dir, &built_ins, asked);
     if !keep_open {
         state.library_posts.close();
+        built_in::look_again(state);
     }
 }
 
 /// Does what the frame asked for.
-fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[PostRow], dir: &Path, asked: Asked) {
+fn apply(
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    rows: &[PostRow],
+    dir: &Path,
+    built_ins: &BuiltIns,
+    asked: Asked,
+) {
     let w = &mut state.library_posts;
     if asked.cancel_delete {
         w.delete = None;
@@ -367,7 +419,11 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[PostRow], dir: &Path, ask
         && let Some(row) = rows.get(i)
     {
         let name = w.rename_text.trim().to_owned();
-        w.note = Some(match rename(row, &name) {
+        let renamed = match target(row, built_ins) {
+            Some(t) => rename_in(&t, &name),
+            None => Err(tr("posts-read-only")),
+        };
+        w.note = Some(match renamed {
             Ok(()) => {
                 jobs.edit(Edit::ReloadDefinitions);
                 (false, tr_args("posts-renamed", &[("name", &data(&name))]))
@@ -388,8 +444,17 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[PostRow], dir: &Path, ask
         });
     }
     if let Some(i) = asked.edit
-        && let Some(file) = rows.get(i).and_then(|r| r.file.clone())
+        && let Some(row) = rows.get(i)
+        && let Some(t) = target(row, built_ins)
     {
+        let file = t.path().to_path_buf();
+        // A built-in file that was deleted is written again to be edited.
+        if let Target::BuiltIn { builtins, id, .. } = &t
+            && !file.exists()
+            && let Err(e) = builtins.reset(id)
+        {
+            log::warn!("cannot write {}: {e}", file.display());
+        }
         // Tests do not start the desktop's opener; they read `opened`.
         #[cfg(not(test))]
         let opened = crate::desktop::open(file.as_os_str());
@@ -432,8 +497,16 @@ fn apply(jobs: &mut Jobs, state: &mut UiState, rows: &[PostRow], dir: &Path, ask
             }
         }
     }
+    if let Some((i, command)) = asked.command
+        && let Some(row) = rows.get(i)
+    {
+        let id = (row.layer == LayerKind::BuiltIn).then_some(row.id.as_str());
+        let path = path_of(row, built_ins);
+        built_in::run(command, jobs, state, built_ins, id, &row.name, path);
+    }
     if asked.close {
-        w.close();
+        state.library_posts.close();
+        built_in::look_again(state);
     }
 }
 

@@ -471,11 +471,11 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "machines-copy",
-        shows: "A copy of a built-in machine made with Make a copy to edit: a new file in the project's machines folder that extends the built-in machine",
+        shows: "A copy of a built-in machine made with Make a copy: a new file in the project's machines folder that extends the built-in machine",
         crop: None,
         run: |r| {
             r.click("Generic 3-axis router");
-            r.click("Make a copy to edit");
+            r.click("Make a copy");
             for _ in 0..4000 {
                 r.h.step();
                 let made = r.app().jobs.snapshot.as_ref().is_some_and(|s| {

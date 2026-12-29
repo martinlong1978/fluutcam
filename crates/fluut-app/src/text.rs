@@ -92,7 +92,12 @@ pub fn field_label_of(kind: &str, path: &str, m: &FieldMeta) -> String {
 /// Text of a diagnostic: its Fluent message when the catalog has one,
 /// otherwise the message `fluut-model` wrote (English, with values).
 pub fn diagnostic(d: &Diagnostic) -> String {
-    catalog().get_or(&d.fluent_id(), &d.message)
+    let text = catalog().get_or(&d.fluent_id(), &d.message);
+    if d.code.starts_with("def.builtin.") {
+        // The window has a command where the command line has a file to delete.
+        return text.replace(fluut_core::builtins::DELETE_REMEDY, &tr("built-in-remedy"));
+    }
+    text
 }
 
 /// The help of a setting (#24): message `id` as plain text, with the unit
