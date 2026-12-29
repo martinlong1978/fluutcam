@@ -3,6 +3,7 @@
 use super::*;
 use crate::brep::{Coedge, Edge, Face, Loop, Vertex};
 use crate::pcurve;
+use crate::synth::horned;
 use fluut_geom::{
     BSplineCurve3, BSplineSurface, Curve3, Frame, Interval, Point3, Surface, UnitVec3, Vec3,
 };
@@ -152,7 +153,7 @@ fn plane_with_two_holes_listed_first() {
     let f = bd.face(Surface::plane(up([0.0; 3])), &[&h1, &h2, &outer]);
     let (b, o) = bd.outer(f);
     assert_eq!(o, Outer::Contains(2));
-    let poly = loop_polyline(&b, 0, b.faces[0].loops[2]).unwrap();
+    let poly = loop_polyline(&b, 0, b.faces[0].loops[2], 0.1).unwrap();
     assert!(!poly.wraps);
     assert!(poly.points.len() >= 4);
 }
@@ -179,7 +180,7 @@ fn cylinder_hole_across_the_seam() {
     let f = bd.face(Surface::cylinder(f0, r).unwrap(), &[&hole, &outer]);
     let (b, o) = bd.outer(f);
     assert_eq!(o, Outer::Contains(1));
-    let poly = loop_polyline(&b, 0, b.faces[0].loops[1]).unwrap();
+    let poly = loop_polyline(&b, 0, b.faces[0].loops[1], 0.1).unwrap();
     assert!(!poly.wraps, "the seam closes the outer loop");
 }
 
@@ -198,7 +199,7 @@ fn cone_band_wraps() {
     let (b, o) = bd.outer(f);
     assert_eq!(o, Outer::Wraps(1));
     for &l in &b.faces[0].loops {
-        assert!(loop_polyline(&b, 0, l).unwrap().wraps);
+        assert!(loop_polyline(&b, 0, l, 0.1).unwrap().wraps);
     }
 }
 
@@ -231,7 +232,11 @@ fn sphere_widest_loop_is_not_outer() {
     assert_eq!(o, Outer::Wraps(1));
     let w = |l: u32| loop_width(&b, &b.loops[l as usize].coedges);
     assert!(w(b.faces[0].loops[0]) > 2.0 * w(b.faces[0].loops[1]));
-    assert!(!loop_polyline(&b, 0, b.faces[0].loops[0]).unwrap().wraps);
+    assert!(
+        !loop_polyline(&b, 0, b.faces[0].loops[0], 0.1)
+            .unwrap()
+            .wraps
+    );
 }
 
 /// A sphere lune between two meridians: the joints at the poles are free
@@ -251,7 +256,7 @@ fn lune_through_the_poles_is_closed() {
     );
     let (b, o) = bd.outer(f);
     assert_eq!(o, Outer::Contains(0));
-    let poly = loop_polyline(&b, 0, b.faces[0].loops[0]).unwrap();
+    let poly = loop_polyline(&b, 0, b.faces[0].loops[0], 0.1).unwrap();
     assert!(!poly.wraps);
 }
 
@@ -265,7 +270,7 @@ fn missing_pcurve_is_undecided() {
     assert_eq!(o, Outer::Contains(1));
     b.pcurves[0] = None;
     assert_eq!(outer_loop(&b, f), Outer::Undecided);
-    assert!(loop_polyline(&b, 0, b.faces[0].loops[0]).is_none());
+    assert!(loop_polyline(&b, 0, b.faces[0].loops[0], 0.1).is_none());
 }
 
 #[test]
@@ -323,8 +328,103 @@ fn closed_bspline_band_across_the_seam_wraps() {
     let f = bd.face(square_tube(), &[&[(lo, true)], &[(hi, false)]]);
     let (b, o) = bd.outer(f);
     for &l in &b.faces[0].loops {
-        let poly = loop_polyline(&b, 0, l).unwrap();
+        let poly = loop_polyline(&b, 0, l, 0.1).unwrap();
         assert!(poly.wraps, "{:?}", poly.points);
     }
     assert_eq!(o, Outer::Wraps(1));
+}
+
+/// The largest distance from the true edge to the polyline `poly` in the
+/// plane z = 0.
+fn off_polyline(c: &Curve3, range: Interval, poly: &[Point2]) -> f64 {
+    (0..=4000)
+        .map(|i| {
+            let p = c.eval(range.at(f64::from(i) / 4000.0));
+            let p = Point2::new(p.x(), p.y());
+            (0..poly.len())
+                .map(|k| {
+                    let (a, z) = (poly[k], poly[(k + 1) % poly.len()]);
+                    let d = z - a;
+                    let len2 = d.dot(d);
+                    let t = if len2 > 0.0 {
+                        ((p - a).dot(d) / len2).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    p.distance(a + d * t)
+                })
+                .fold(f64::MAX, f64::min)
+        })
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn a_long_edge_gets_as_many_points_as_it_needs() {
+    let mut bd = Build::new();
+    let c = horned();
+    let range = c.natural_range().unwrap();
+    let e = bd.edge(c.clone(), range.lo, range.hi);
+    let plane = Surface::Plane {
+        frame: up([0.0; 3]),
+    };
+    bd.face(plane, &[&[(e, true)]]);
+    let (b, _) = bd.outer(0);
+    for chord in [1.0, 0.1, 0.01] {
+        let poly = loop_polyline(&b, 0, 0, chord).unwrap();
+        let off = off_polyline(&c, range, &poly.points);
+        assert!(off <= chord, "{off} mm at {chord}");
+        // Not many more than the curve needs.
+        assert!(poly.points.len() < 1500, "{}", poly.points.len());
+    }
+}
+
+/// With 16 points for the whole border its bends were cut off, and a hole
+/// near one lay outside.
+#[test]
+fn a_hole_near_a_bend_of_a_long_border_is_inside() {
+    let mut bd = Build::new();
+    let c = horned();
+    let range = c.natural_range().unwrap();
+    let hole = reversed(bd.polygon(&square(752.0, 64.0, 6.0)));
+    let e = bd.edge(c, range.lo, range.hi);
+    let plane = Surface::Plane {
+        frame: up([0.0; 3]),
+    };
+    let f = bd.face(plane, &[&hole, &[(e, true)]]);
+    assert_eq!(bd.outer(f).1, Outer::Contains(1));
+}
+
+/// The end of a cylinder is a straight line in (u, v), but a circle in space:
+/// the sides between its points are sides of triangles.
+#[test]
+fn points_follow_an_edge_in_space_too() {
+    let mut bd = Build::new();
+    let r = 500.0;
+    let circle = |z: f64| Curve3::Circle {
+        frame: up([0.0, 0.0, z]),
+        radius: r,
+    };
+    let bottom = bd.edge(circle(0.0), 0.0, 3.0);
+    let top = bd.edge(circle(10.0), 0.0, 3.0);
+    let at = |a: f64, z: f64| [r * libm::cos(a), r * libm::sin(a), z];
+    let end = bd.line(at(3.0, 0.0), at(3.0, 10.0));
+    let start = bd.line(at(0.0, 0.0), at(0.0, 10.0));
+    let s = Surface::Cylinder {
+        frame: up([0.0; 3]),
+        r,
+    };
+    bd.face(
+        s,
+        &[&[(bottom, true), (end, true), (top, false), (start, false)]],
+    );
+    let (b, _) = bd.outer(0);
+    let poly = loop_polyline(&b, 0, 0, 0.1).unwrap().points;
+    let s = &b.surfaces[0];
+    for (i, p) in poly.iter().enumerate() {
+        let q = poly[(i + 1) % poly.len()];
+        let mid = s.eval((p.x() + q.x()) / 2.0, (p.y() + q.y()) / 2.0);
+        let (p, q) = (s.eval(p.x(), p.y()), s.eval(q.x(), q.y()));
+        let off = (p + (q - p) * 0.5).distance(mid);
+        assert!(off <= 0.1, "{off} mm at {i}");
+    }
 }

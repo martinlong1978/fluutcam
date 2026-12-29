@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Triangle meshes made in code, for tests and benchmarks: loose triangles
-//! as an STL file holds them, counter-clockwise seen from outside.
+//! Shapes made in code, for tests and benchmarks: loose triangles as an STL
+//! file holds them, counter-clockwise seen from outside, and a face with one
+//! long spline round it.
 
+use crate::brep::{BrepBody, Coedge, Edge, Face, Loop, Shell, Vertex};
 use crate::mesh::{MeshBody, adjacency, weld_points};
-use fluut_geom::Point3;
+use fluut_geom::{BSplineCurve3, Curve3, Frame, Point3, Surface, Vec3};
+use std::sync::Arc;
 
 pub type Tri = [Point3; 3];
 
@@ -204,4 +207,88 @@ pub fn stl(t: &[Tri]) -> Vec<u8> {
         out.extend([0u8; 2]);
     }
     out
+}
+
+/// The outline of a body with a narrow horn as one closed cubic spline of
+/// about 2.7 m, as a CAD program writes the border of a flat front.
+pub fn horned() -> Curve3 {
+    let poles: Vec<Point3> = [
+        [0.0, 0.0],
+        [400.0, -20.0],
+        [800.0, 0.0],
+        [820.0, 150.0],
+        [600.0, 200.0],
+        [560.0, 210.0],
+        [540.0, 240.0],
+        [560.0, 300.0],
+        [640.0, 380.0],
+        [650.0, 395.0],
+        [640.0, 402.0],
+        [600.0, 390.0],
+        [480.0, 320.0],
+        [420.0, 260.0],
+        [300.0, 250.0],
+        [100.0, 240.0],
+        [0.0, 200.0],
+        [-20.0, 100.0],
+        [0.0, 0.0],
+    ]
+    .map(|[x, y]| Point3::new(x, y, 0.0))
+    .to_vec();
+    let spans = poles.len() - 3;
+    let knots = [0.0; 3]
+        .into_iter()
+        .chain((0..=spans).map(|i| i as f64))
+        .chain([spans as f64; 3])
+        .collect();
+    Curve3::BSpline(Arc::new(
+        BSplineCurve3::new(3, knots, poles, None).expect("a valid spline"),
+    ))
+}
+
+/// The flat face inside [`horned`], with its p-curve.
+pub fn horned_face() -> BrepBody {
+    let c = horned();
+    let range = c.natural_range().expect("a spline has ends");
+    let p = c.eval(range.lo);
+    let frame = Frame::new(
+        Point3::new(0.0, 0.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.0),
+        Vec3::new(1.0, 0.0, 0.0),
+    );
+    let mut b = BrepBody {
+        name: "horned".into(),
+        tol_model: 1e-6,
+        surfaces: vec![Surface::Plane {
+            frame: frame.expect("a valid frame"),
+        }],
+        vertices: vec![Vertex { p }],
+        curves: vec![c],
+        edges: vec![Edge {
+            curve: Some(0),
+            range,
+            v0: 0,
+            v1: 0,
+        }],
+        coedges: vec![Coedge {
+            edge: 0,
+            forward: true,
+        }],
+        loops: vec![Loop {
+            outer: true,
+            coedges: vec![0],
+        }],
+        faces: vec![Face {
+            surface: 0,
+            same_sense: true,
+            loops: vec![0],
+        }],
+        shells: vec![Shell {
+            faces: vec![0],
+            closed: false,
+        }],
+        ..BrepBody::default()
+    };
+    crate::pcurve::compute(&mut b);
+    b
 }

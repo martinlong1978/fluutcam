@@ -729,7 +729,7 @@ fn on_face(b: &BrepBody, f: u32, p: Point3) -> bool {
     let polys: Option<Vec<trim::UvLoop>> = face
         .loops
         .iter()
-        .map(|&l| trim::loop_polyline(b, f, l))
+        .map(|&l| trim::loop_polyline(b, f, l, 0.01))
         .collect();
     let Some(polys) = polys.filter(|ps| ps.iter().any(|l| !l.points.is_empty())) else {
         return in_box;
