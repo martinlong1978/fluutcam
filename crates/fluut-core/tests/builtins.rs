@@ -575,3 +575,27 @@ fn an_unchanged_folder_gives_the_embedded_library() {
     b.start();
     assert_eq!(b.load().library, fluut_core::builtin_library());
 }
+
+#[test]
+fn a_folder_that_cannot_be_written_to_says_why() {
+    let user = user("writable");
+    let b = of(&user, "1.0.0", "one");
+    b.start();
+    assert_eq!(b.write_error(), None);
+    // Nothing of the check stays behind.
+    let names: Vec<_> = std::fs::read_dir(b.folder())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+
+    // A file where the folder should be.
+    let user = user_with_a_file_for_a_folder("not-writable");
+    assert!(of(&user, "1.0.0", "one").write_error().is_some());
+}
+
+fn user_with_a_file_for_a_folder(name: &str) -> PathBuf {
+    let user = user(name);
+    std::fs::write(user.join(FOLDER), "a file").unwrap();
+    user
+}

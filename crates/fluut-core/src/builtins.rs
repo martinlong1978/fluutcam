@@ -53,6 +53,10 @@ const FILE_TRIES: u32 = 5;
 /// How deep the folder is searched for files that are not shipped.
 const DEPTH: usize = 4;
 
+/// The way out that the messages of this module give. A program with a
+/// command for it says that instead.
+pub const DELETE_REMEDY: &str = "delete the file and start FluutCAM again";
+
 /// A definition with an error: what uses it is refused.
 pub const CODE_BROKEN: &str = "def.builtin.broken";
 /// A changed definition has a newer original.
@@ -361,6 +365,14 @@ impl Builtins {
         &self.dir
     }
 
+    /// Why nothing can be written to the folder, if nothing can; it is made
+    /// if it is not there.
+    pub fn write_error(&self) -> Option<String> {
+        let probe = self.dir.join(".probe");
+        let done = write_whole(&probe, "").and_then(|()| std::fs::remove_file(&probe));
+        done.err().map(|e| e.to_string())
+    }
+
     fn path(&self, name: &str) -> PathBuf {
         // One separator in messages, that of the system.
         name.split('/').fold(self.dir.clone(), |p, x| p.join(x))
@@ -595,7 +607,7 @@ impl Builtins {
                     format!(
                         "{p}. FluutCAM does not take its original in the place of a file that you \
                          changed: all that needs `{}` is refused until you correct the file. To \
-                         get the original back, delete the file and start FluutCAM again",
+                         get the original back, {DELETE_REMEDY}",
                         f.id
                     ),
                 ));
@@ -610,7 +622,7 @@ impl Builtins {
                     format!(
                         "{}: you changed this file, and this FluutCAM has a newer original of \
                          `{}`, which may correct an error. Your file stays and is used. To take \
-                         the new original, delete the file and start FluutCAM again",
+                         the new original, {DELETE_REMEDY}",
                         f.path.display(),
                         f.id
                     ),
