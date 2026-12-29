@@ -487,6 +487,15 @@ impl Detail {
     }
 }
 
+/// How far the border of a face may stand off its edges, in chords. Finer
+/// than the face, because the lines of the edges are drawn along it and the
+/// next face ends there too.
+const BORDER_CHORDS: f64 = 0.1;
+
+/// A triangle between points of the border that is narrower than this, in
+/// chords, is not drawn.
+const NO_WIDTH: f64 = 1e-3;
+
 /// Rounds of refinement of a face, and the most points it may add.
 const REFINE_ROUNDS: usize = 8;
 const REFINE_POINTS: usize = 20_000;
@@ -1044,7 +1053,7 @@ fn face_mesh(b: &BrepBody, fi: u32, pick: u32, detail: &Detail, mesh: &mut Mesh)
     let Some(loops) = face
         .loops
         .iter()
-        .map(|&l| loop_polyline(b, fi, l))
+        .map(|&l| loop_polyline(b, fi, l, detail.chord * BORDER_CHORDS))
         .collect::<Option<Vec<_>>>()
     else {
         return;
@@ -1250,6 +1259,7 @@ fn trim_triangles(
             }
         }
     }
+    let border = cdt.num_vertices();
     let near = NEAR_LOOP * cell[0].min(cell[1]);
     let segments: Vec<[P; 2]> = loops
         .iter()
@@ -1267,8 +1277,25 @@ fn trim_triangles(
             let _ = cdt.insert(q);
         }
     }
+    // The points of the loops were added first.
+    let on_loops = |t: &spade::handles::FaceHandle<'_, spade::handles::InnerTag, P, _, _, _>| {
+        t.vertices().iter().all(|v| v.index() < border)
+    };
+    // A border that is straight in (u, v) to the last digits has triangles
+    // with no width between its own points. Whether they are inside is up to
+    // rounding, and where the border bends in space their long side cuts
+    // straight across (#235).
+    let has_width = |[a, b, c]: &[P; 3]| {
+        let longest = [(a, b), (b, c), (c, a)]
+            .map(|(p, q)| libm::hypot(p.x - q.x, p.y - q.y))
+            .into_iter()
+            .fold(0.0, f64::max);
+        let area2 = ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs();
+        area2 > longest * chord * NO_WIDTH
+    };
     let inside = |cdt: &ConstrainedDelaunayTriangulation<P>| -> Vec<[P; 3]> {
         cdt.inner_faces()
+            .filter(|t| !on_loops(t) || has_width(&t.positions()))
             .map(|t| t.positions())
             .filter(|[a, b, c]| {
                 let (u, v) = back(P::new((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0));
@@ -1577,6 +1604,62 @@ mod tests {
             face_mesh(&b, 0, 0, &Detail::of(display_chord(&b), 0.0, 0), &mut m);
             let a = mesh_area(&m);
             assert!((a - 100.0).abs() < 0.5, "du {du}: area {a}");
+        }
+    }
+
+    /// #235: with a fixed number of points for each edge the corners of the
+    /// drawn border were centimetres off the edge, and triangles were
+    /// missing where it cut across itself.
+    #[test]
+    fn a_face_inside_one_long_spline_is_drawn_whole() {
+        let b = fluut_topo::synth::horned_face();
+        let (c, range) = (&b.curves[0], b.edges[0].range);
+        let edge: Vec<Point3> = (0..20_000)
+            .map(|i| c.eval(range.at(f64::from(i) / 20_000.0)))
+            .collect();
+        let exact = 0.5
+            * (0..edge.len())
+                .map(|i| {
+                    let (p, q) = (edge[i], edge[(i + 1) % edge.len()]);
+                    p.x() * q.y() - q.x() * p.y()
+                })
+                .sum::<f64>()
+                .abs();
+        for level in 0..LEVELS.len() {
+            let detail = Detail::of(display_chord(&b), 0.0, level);
+            let mut m = Mesh::default();
+            face_mesh(&b, 0, 0, &detail, &mut m);
+            // A strip along the 2.7 m of the edge.
+            let off = (mesh_area(&m) - exact).abs() / 2700.0;
+            assert!(off < 0.5 * detail.chord, "level {level}: {off} mm");
+        }
+    }
+
+    /// Seen in a STEP file (#235): a border that is straight in (u, v), but
+    /// not quite along an axis, so its points are on it only to the last
+    /// digits. On a rounding the triangles without width between them were
+    /// drawn as large flat ones, up to 69 mm off the surface.
+    #[test]
+    fn a_straight_border_has_no_triangles_without_width() {
+        let up = Vec3::new(0.0, 0.0, 1.0);
+        let origin = Point3::new(0.0, 0.0, 0.0);
+        let frame = fluut_geom::Frame::new(origin, up, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+        let tilt = 3e-8;
+        let mut border: Vec<Point2> = (0..=48)
+            .map(|i| f64::from(i) / 48.0)
+            .map(|f| Point2::new(-tilt * f, 38.0 - 10.0 * f))
+            .collect();
+        border.extend([Point2::new(1.0, 28.0), Point2::new(1.0, 38.0)]);
+        let tris = trim_triangles(
+            &Surface::Plane { frame },
+            &Region::Loops(vec![border]),
+            [-tilt, 28.0],
+            [1.0 + tilt, 10.0],
+            &Detail::of(0.1, 0.0, 0),
+        );
+        assert!(!tris.is_empty());
+        for t in tris {
+            assert!(t.iter().any(|p| p.0 > 1e-6), "{t:?}");
         }
     }
 
