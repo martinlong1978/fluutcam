@@ -6,14 +6,14 @@
 //! Each face's surface is cut by the plane `z` (D02 §5). The section curve
 //! is split where the face's edges cross the plane, and the pieces whose
 //! middle lies inside the face's trim are kept. The pieces of every face
-//! are projected onto XY as lines and arcs and joined end to end; the
-//! split points are the shared edge crossings, so the joins are exact.
+//! are projected onto XY as lines and arcs and joined end to end, each at the
+//! edge crossing it shares with the piece of the next face (`join.rs`).
 //! Closed chains nest into a region by the even–odd rule.
 //!
 //! A plane at the height of a horizontal face touches it everywhere
 //! (CH-03): callers take the section a little above such levels.
 
-use crate::chain::{Chain, Piece, chain_loops, project_curve};
+use crate::chain::{Piece, project_curve};
 use crate::cutter::trim::Trim;
 use crate::drive::nest;
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
@@ -24,11 +24,23 @@ use fluut_geom::{
     plane_section,
 };
 use fluut_topo::BrepBody;
+use join::{Part, closed_chains};
+
+mod join;
 
 /// The chord of the face trims, mm.
 const TRIM_CHORD: f64 = 1e-5;
 /// Edges crossed with a plane between two checks for a cancel.
 const EDGE_CHECK: u32 = 256;
+/// Ends of pieces that share no edge crossing are joined over this much at
+/// least, and never over more than [`GAP_MOST`], mm.
+const GAP_LEAST: f64 = 1e-3;
+const GAP_MOST: f64 = 0.05;
+/// The farthest that an edge may stand off its face, mm, and a crossing of it
+/// off the section of that face, which is farther where the face is nearly
+/// level.
+const OFF_FACE_MOST: f64 = 0.1;
+const OFF_CURVE_MOST: f64 = 1.0;
 
 /// One face, ready to be sectioned.
 #[derive(Debug)]
@@ -100,13 +112,18 @@ impl<'a> Sectioner<'a> {
                     )
                 })?;
                 let t = trim.uv_box();
-                let grow = |i: Interval| {
+                // Not past a whole turn: the section of a round face would go
+                // over itself at the seam (#243).
+                let grow = |i: Interval, turn: Option<f64>| {
                     let g = 1e-2 * i.length() + 1e-6;
+                    let g = turn.map_or(g, |t| g.min(0.5 * (t - i.length()).max(0.0)));
                     Interval {
                         lo: i.lo - g,
                         hi: i.hi + g,
                     }
                 };
+                let surface = body.surfaces[f.surface as usize].clone();
+                let turn = surface.periodicity();
                 let mut edges = Vec::new();
                 for &l in &f.loops {
                     for &c in &body.loops[l as usize].coedges {
@@ -117,8 +134,8 @@ impl<'a> Sectioner<'a> {
                 edges.dedup();
                 faces.push(SFace {
                     id: face_id(&b.id, body.pick_id(fi as u32)),
-                    surface: body.surfaces[f.surface as usize].clone(),
-                    uv: UvBox::new(grow(t.u), grow(t.v)),
+                    surface,
+                    uv: UvBox::new(grow(t.u, turn.0), grow(t.v, turn.1)),
                     trim,
                     edges,
                 });
@@ -140,34 +157,54 @@ impl<'a> Sectioner<'a> {
         let mut all = Vec::new();
         for b in &self.bodies {
             let tol = Tol::for_machining(b.body.tol_model.max(1e-6), self.tol);
-            let crossings: Vec<Vec<Point3>> = (0..b.body.edges.len() as u32)
-                .map(|e| {
-                    if e % EDGE_CHECK == 0 {
-                        check(self.monitor);
-                    }
-                    edge_crossings(b.body, e, z)
-                })
-                .collect();
-            // Pieces closer than this are joined; CAD edges can leave their
-            // faces by more than the model tolerance, up to about this much.
-            let join = (1e3 * b.body.tol_model).max(1e-5);
-            let mut pieces = Vec::new();
+            let mut crossings = Vec::with_capacity(b.body.edges.len());
+            let mut count = 0;
+            for e in 0..b.body.edges.len() as u32 {
+                if e % EDGE_CHECK == 0 {
+                    check(self.monitor);
+                }
+                let of: Vec<Crossing> = edge_crossings(b.body, e, z)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, p)| Crossing { p, node: count + i })
+                    .collect();
+                count += of.len();
+                crossings.push(of);
+            }
+            // Crossings at the same place of a curve are one.
+            let mut same = Same::new(count);
+            // How far the edges crossed stand off their faces.
+            let mut off = 0.0f64;
+            let mut parts = Vec::new();
+            let mut ids = Vec::new();
             for f in &b.faces {
                 check(self.monitor);
                 let s = plane_section(&f.surface, f.uv, &plane, &tol);
-                let curves: Vec<&SectionCurve> = s.curves.iter().filter(|c| !c.tangent).collect();
-                let cuts = cuts(&curves, f, &crossings, &tol, join);
+                let mut curves: Vec<&SectionCurve> =
+                    s.curves.iter().filter(|c| !c.tangent).collect();
+                without_copies(&mut curves, &tol);
+                let cuts = cuts(&curves, f, &crossings, &tol, &mut off);
                 for (c, cuts) in curves.iter().zip(cuts) {
-                    for (range, ends) in split(&c.curve, c.range, f, cuts, &tol) {
+                    for (range, ends) in split(&c.curve, c.range, f, cuts, &tol, &mut same) {
                         let mut p = project_curve(&c.curve, range, self.tol);
                         snap(&mut p, ends);
+                        let nodes = ends.map(|e| e.map(|c| c.node));
                         if !p.segs.is_empty() {
-                            pieces.push((p, f.id.clone()));
+                            parts.push(Part { piece: p, nodes });
+                            ids.push(f.id.clone());
+                        } else if let [Some(a), Some(b)] = nodes {
+                            same.join(a, b);
                         }
                     }
                 }
             }
-            let Some(chains) = close_chains(&pieces, join) else {
+            for p in &mut parts {
+                p.nodes = p.nodes.map(|n| n.map(|n| same.of(n)));
+            }
+            let pieces = parts.iter().map(|p| p.piece.clone()).zip(ids);
+            all.extend(pieces);
+            let gap = (4.0 * off).max(b.body.tol_model).clamp(GAP_LEAST, GAP_MOST);
+            let Some(chains) = closed_chains(parts, gap, GAP_MOST) else {
                 return Err(format!(
                     "the section of {} at Z {z} is not closed",
                     b.body.name
@@ -179,7 +216,6 @@ impl<'a> Sectioner<'a> {
             } else {
                 region.union(&r)
             };
-            all.extend(pieces);
         }
         Ok(Section {
             region: snapped(&region),
@@ -188,37 +224,34 @@ impl<'a> Sectioner<'a> {
     }
 }
 
-/// Joins the pieces of one body into closed chains within `join`, or `None`.
-///
-/// A plane just above a vertex of a triangle mesh leaves pieces much shorter
-/// than `join`, whose two ends meet the same neighbours; the chaining can
-/// then join the wrong ends. When the first try leaves an open chain, it is
-/// repeated without the pieces shorter than half of `join`, then with a
-/// hundredth of `join` (also without, then with, the short pieces).
-fn close_chains(pieces: &[(Piece, String)], join: f64) -> Option<Vec<Chain>> {
-    for scale in [1.0, 1e-2] {
-        let j = join * scale;
-        for drop_short in [false, true] {
-            let chains = chain_loops(
-                pieces
-                    .iter()
-                    .map(|(p, _)| p)
-                    .filter(|p| {
-                        !drop_short
-                            || p.segs.len() != 1
-                            || p.segs[0].bulge != 0.0
-                            || p.segs[0].a.distance(p.segs[0].b) >= 0.5 * j
-                    })
-                    .cloned()
-                    .collect(),
-                j,
-            );
-            if chains.iter().all(|c| c.path.closed) {
-                return Some(chains);
-            }
-        }
+/// Where an edge crosses the plane. `node` tells the crossings of a body
+/// apart: the faces on both sides of the edge have the same one.
+#[derive(Debug, Clone, Copy)]
+struct Crossing {
+    p: Point3,
+    node: usize,
+}
+
+/// Which nodes are the same one.
+struct Same(Vec<usize>);
+
+impl Same {
+    fn new(n: usize) -> Same {
+        Same((0..n).collect())
     }
-    None
+
+    fn of(&mut self, mut n: usize) -> usize {
+        while self.0[n] != n {
+            self.0[n] = self.0[self.0[n]];
+            n = self.0[n];
+        }
+        n
+    }
+
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.of(a), self.of(b));
+        self.0[a.max(b)] = a.min(b);
+    }
 }
 
 /// Points where edge `e` crosses the plane `z`.
@@ -263,6 +296,36 @@ fn edge_crossings(b: &BrepBody, e: u32, z: f64) -> Vec<Point3> {
     out
 }
 
+/// Leaves out the curves that run along another one all the way. Marching a
+/// free-form face can find one curve from two seeds, and the crossings at its
+/// ends would go to one copy each, so that neither was ended (#243).
+fn without_copies(curves: &mut Vec<&SectionCurve>, tol: &Tol) {
+    /// Places looked at along a curve.
+    const AT: usize = 8;
+    let along = |a: &SectionCurve, b: &SectionCurve| {
+        let within = 2.0 * fit(&a.curve, tol).min(fit(&b.curve, tol));
+        within > 0.0
+            && (0..=AT).all(|k| {
+                let p = a.curve.eval(a.range.at(k as f64 / AT as f64));
+                b.curve.closest(p, b.range, tol).1 <= within
+            })
+    };
+    let mut i = 0;
+    while i < curves.len() {
+        let c = curves[i];
+        let copy = (curves.iter().enumerate()).any(|(j, o)| {
+            // Of two that run along each other the longer one stays.
+            let (a, b) = (c.range.length(), o.range.length());
+            j != i && (a < b || (a == b && j < i)) && along(c, o)
+        });
+        if copy {
+            curves.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
 /// How far a section curve may stand off the true section. Closed-form
 /// sections are exact. Marched ones (B-splines) are exact at their nodes
 /// only, and stand off by up to half the machining tolerance between them
@@ -276,35 +339,60 @@ fn fit(c: &Curve3, tol: &Tol) -> f64 {
 }
 
 /// The crossings of face `f`'s edges that end each of its section
-/// `curves`, with their parameters there.
+/// `curves`, with their parameters there. `off` grows to how far the edges
+/// stand off the face.
 ///
-/// Each crossing goes to the curve nearest to it, if that is within `join`
-/// (plus the curve's [`fit`]). Edges written by CAD systems often leave
-/// their faces by more than the model tolerance; a crossing that missed its
-/// curve would leave the piece running on past the face's edge (#43).
+/// Each crossing goes to the curve nearest to it, if that is as near as it
+/// can be ([`reach`]). Edges written by CAD systems often leave their faces by
+/// more than the model tolerance; a crossing that missed its curve would
+/// leave the piece running on past the face's edge (#43).
 fn cuts(
     curves: &[&SectionCurve],
     f: &SFace,
-    crossings: &[Vec<Point3>],
+    crossings: &[Vec<Crossing>],
     tol: &Tol,
-    join: f64,
-) -> Vec<Vec<(f64, Point3)>> {
+    off: &mut f64,
+) -> Vec<Vec<(f64, Crossing)>> {
     let mut out = vec![Vec::new(); curves.len()];
     for &e in &f.edges {
-        for &p in &crossings[e as usize] {
+        for &x in &crossings[e as usize] {
             let mut best: Option<(usize, f64, f64)> = None;
             for (i, c) in curves.iter().enumerate() {
-                let (t, d) = c.curve.closest(p, c.range, tol);
-                if d <= join + fit(&c.curve, tol) && best.is_none_or(|(.., bd)| d < bd) {
+                let (t, d) = c.curve.closest(x.p, c.range, tol);
+                if best.is_none_or(|(.., bd)| d < bd) {
                     best = Some((i, t, d));
                 }
             }
-            if let Some((i, t, _)) = best {
-                out[i].push((t, p));
+            let Some((i, t, d)) = best else { continue };
+            let fit = fit(&curves[i].curve, tol);
+            // As near as the arithmetic is: there is no need to look.
+            if d > NEAR {
+                let Some((stands_off, reach)) = reach(f, x.p, tol) else {
+                    continue;
+                };
+                if d > 2.0 * (reach + fit) + NEAR || d > OFF_CURVE_MOST + fit {
+                    continue;
+                }
+                *off = off.max(stands_off);
             }
+            out[i].push((t, x));
         }
     }
     out
+}
+
+/// A crossing this near to a section curve is on it, mm.
+const NEAR: f64 = 1e-5;
+
+/// How far `p`, a point of an edge of face `f`, is off the face, and how far
+/// off a level section of the face it is for that: more, the more level the
+/// face is there. `None` when it is too far off to be on the edge of `f`.
+fn reach(f: &SFace, p: Point3, tol: &Tol) -> Option<(f64, f64)> {
+    let c = f.surface.closest(p, f.uv, tol);
+    // Where the surface has no normal (the tip of a cone) any slope can be.
+    let level = f.surface.normal(c.u, c.v).map_or(1.0, |n| n.get().z());
+    let slope = (1.0 - level * level).max(0.0).sqrt();
+    (c.dist <= OFF_FACE_MOST).then_some((c.dist, c.dist / slope.max(1e-9)))
 }
 
 /// Sub-ranges of a section curve that lie on face `f`, split at `cuts`
@@ -313,16 +401,23 @@ fn split(
     c: &Curve3,
     range: Interval,
     f: &SFace,
-    mut cuts: Vec<(f64, Point3)>,
+    mut cuts: Vec<(f64, Crossing)>,
     tol: &Tol,
-) -> Vec<(Interval, [Option<Point3>; 2])> {
+    same: &mut Same,
+) -> Vec<(Interval, [Option<Crossing>; 2])> {
     // The middle of a span is on the face when the surface is found there
     // (not clamped at the parameter box) inside the trim.
     let near = 1e-6 + 10.0 * tol.model + fit(c, tol);
     cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    cuts.dedup_by(|a, b| (a.0 - b.0).abs() <= 1e-12);
+    cuts.dedup_by(|a, b| {
+        let one = (a.0 - b.0).abs() <= 1e-12;
+        if one {
+            same.join(a.1.node, b.1.node);
+        }
+        one
+    });
     let closed = c.eval(range.lo).distance(c.eval(range.hi)) <= 1e-9;
-    let mut spans: Vec<(f64, f64, Option<Point3>, Option<Point3>)> = Vec::new();
+    let mut spans: Vec<(f64, f64, Option<Crossing>, Option<Crossing>)> = Vec::new();
     if cuts.is_empty() {
         spans.push((range.lo, range.hi, None, None));
     } else if closed {
@@ -380,8 +475,8 @@ fn snapped(r: &Region2) -> Region2 {
 }
 
 /// Moves a piece's ends onto the exact edge crossings.
-fn snap(p: &mut Piece, ends: [Option<Point3>; 2]) {
-    let xy = |q: Point3| Point2::new(q.x(), q.y());
+fn snap(p: &mut Piece, ends: [Option<Crossing>; 2]) {
+    let xy = |c: Crossing| Point2::new(c.p.x(), c.p.y());
     if let (Some(q), Some(s)) = (ends[0], p.segs.first_mut()) {
         s.a = xy(q);
     }
