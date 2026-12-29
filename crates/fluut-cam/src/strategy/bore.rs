@@ -12,7 +12,7 @@ use crate::link::{
 use crate::moves::{Mv, Out, finish};
 use crate::path2::Path2;
 use crate::region::{Region2, Seg2};
-use crate::strategy::depths::heights_at;
+use crate::strategy::depths::{Depth, heights_at, not_level};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::{Interval, Point2, Point3, UnitVec3};
 use fluut_model::Diagnostic;
@@ -59,6 +59,15 @@ impl ToolpathType for Bore {
                 (c.radius - r - stl - fs, c.radius - r - stl)
             }
         };
+        // A circle made of edges at different heights gives no depth (#240).
+        let heights: Vec<_> = (cyls.iter().filter(|c| c.circle))
+            .filter_map(|c| {
+                let z = Interval { lo: c.lo, hi: c.hi };
+                let at = Point3::new(c.centre.x() + c.radius, c.centre.y(), c.lo);
+                not_level(input, &r0, Depth::Bottom, z, at, true)
+            })
+            .collect();
+        found.errors.extend(heights);
         // Holes that the tool cannot get into from above (#173).
         let by_hand = by_hand(&r0.geometry);
         let access = Access::new(input.geometry, tol);

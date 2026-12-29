@@ -4,7 +4,7 @@
 //! own Z, with an optional side offset.
 
 use super::contour_2d::{offset_open, selection_z};
-use super::depths::{bottom_at, by_level};
+use super::depths::{Depth, bottom_at, by_level, uneven};
 use crate::chain::chain_pieces;
 use crate::copies::{Use, distinct};
 use crate::drive::{curve_pieces, curve_points};
@@ -46,7 +46,7 @@ impl ToolpathType for Trace {
         let field = "geometry.drive_curves";
         let pieces = curve_pieces(g, &r0.geometry.drive_curves, tol / 4.0, field)
             .map_err(|d| fail(vec![d]))?;
-        let chains = chain_pieces(pieces, g.tol_model().max(1e-5));
+        let chains = chain_pieces(pieces.clone(), g.tol_model().max(1e-5));
         let chains = distinct(chains, 0.5 * tol, Use::Follow).chains;
         let prep = prepare(input, selection_z(&chains)).map_err(|e| match e {
             CamError::Invalid(d) => fail(d),
@@ -71,6 +71,9 @@ impl ToolpathType for Trace {
         } else {
             Vec::new()
         };
+        if !curve {
+            diags.extend(uneven(input, p, Depth::Bottom, &chains, &pieces, &[]));
+        }
         let steps = |top: f64, bottom: f64| {
             levels(
                 top,

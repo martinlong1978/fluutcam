@@ -7,7 +7,7 @@
 
 use super::contour::places;
 use super::contour_2d::selection_z;
-use super::depths::heights_at;
+use super::depths::{Depth, heights_at, outer_chains, uneven};
 use super::pocket_2d::{inside, offset_rings, rings_end};
 use crate::chain::{Chain, chain_pieces, crossing};
 use crate::copies::{Use, distinct};
@@ -141,7 +141,9 @@ pub(crate) fn carving(input: &StrategyInput) -> Result<Carving, CamError> {
             .map(|p| chain_pieces(p, g.tol_model().max(1e-5)))
             .map_err(|d| fail(vec![d]))
     };
-    let chains = read(&r0.geometry.drive_curves, DRIVE)?;
+    let picked =
+        curve_pieces(g, &r0.geometry.drive_curves, tol / 4.0, DRIVE).map_err(|d| fail(vec![d]))?;
+    let chains = chain_pieces(picked.clone(), g.tol_model().max(1e-5));
     let selection = selection_z(&chains);
     let mut prep = prepare(input, selection).map_err(|e| match e {
         CamError::Invalid(d) => fail(d),
@@ -160,6 +162,8 @@ pub(crate) fn carving(input: &StrategyInput) -> Result<Carving, CamError> {
         ));
     }
     let (chains, open) = sorted(chains, e.lines);
+    let own = (outer_chains(&chains, 0.5 * tol).into_iter()).chain(&open);
+    errors.extend(uneven(input, &prep.params, Depth::Top, own, &picked, &[]));
     errors.extend(crossing(&chains, 0.5 * tol));
     errors.extend(chains.iter().filter(|c| c.self_intersects()).map(|_| {
         Diagnostic::error(

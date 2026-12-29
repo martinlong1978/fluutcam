@@ -5,20 +5,151 @@
 //! the holes of `drill` and `bore`: one toolpath may have picks of different
 //! depth, and none is cut to the depth of another.
 
-use crate::chain::Chain;
-use crate::copies::{Use, distinct};
+use crate::chain::{Chain, Piece};
+use crate::copies::{Use, distinct, same_way};
 use crate::drive::{areas, nest};
 use crate::holes::shortest_order;
 use crate::layout::levels;
 use crate::region::Region2;
+use crate::strategy::places;
 use crate::toolpath::StrategyInput;
-use fluut_geom::{Interval, Point2};
+use fluut_geom::{Interval, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::resolve::{HeightEnv, Order, ResolvedHeights, ResolvedParams};
 
 /// Bottoms this close are the same, mm: the corners of a flat of a mesh are
 /// not at exactly one height.
 const SAME: f64 = 1e-3;
+
+/// The most that the edges of one loop may differ in height and still be one
+/// level, mm, however coarse the machining tolerance is.
+const LEVEL: f64 = 0.1;
+
+/// How far apart in height the edges of one loop may be: the machining
+/// tolerance, and not the model tolerance alone, because edges of real CAD
+/// files stand a few micrometres off, which the model tolerance of an exact
+/// body (0.0001 mm) would refuse. A step within the machining tolerance is
+/// no more than any cut may be out. A tolerance set coarse for roughing
+/// stops at [`LEVEL`], so that it does not hide a real step.
+fn level_within(input: &StrategyInput, p: &ResolvedParams) -> f64 {
+    let tol = p.passes.machining_tolerance.max(1e-4);
+    tol.min(LEVEL).max(input.geometry.tol_model())
+}
+
+/// A height that says how deep a toolpath cuts.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Depth {
+    Bottom,
+    /// Of a V-carving, whose depth is measured down from it.
+    Top,
+}
+
+/// The error that the edges of one picked loop or chain, which lie at the
+/// heights `z`, do not say how deep to cut, when `of` is taken from the
+/// selection (#240). `at` is the lowest place.
+pub(crate) fn not_level(
+    input: &StrategyInput,
+    p: &ResolvedParams,
+    of: Depth,
+    z: Interval,
+    at: Point3,
+    closed: bool,
+) -> Option<Diagnostic> {
+    let (spec, name, field, say) = match of {
+        Depth::Bottom => (
+            &p.heights.bottom,
+            "Bottom",
+            "heights.bottom",
+            "how deep to cut",
+        ),
+        Depth::Top => (&p.heights.top, "Top", "heights.top", "where the surface is"),
+    };
+    if spec.reference != "selection" || z.hi - z.lo <= level_within(input, p) {
+        return None;
+    }
+    // As typed from Model top; never "-0.000".
+    let offset = |h: f64| {
+        let o = h - input.env.model_top;
+        if o.abs() < 5e-4 { 0.0 } else { o }
+    };
+    let what = if closed { "loop" } else { "chain" };
+    let message = format!(
+        "the edges of a picked {what} are not at one height: they lie between Z {:.3} and Z \
+         {:.3}, the lowest about {}, so `Selection` does not say {say}. Choose another reference \
+         for {name}, such as Model top, and give the offset: {:.3} mm is the highest of these \
+         edges, {:.3} mm the lowest",
+        z.lo,
+        z.hi,
+        places(&[at]),
+        offset(z.hi),
+        offset(z.lo),
+    );
+    let d = Diagnostic::error("cam.geometry.chain_heights", message);
+    Some(d.at(field).with_places(vec![[at.x(), at.y(), at.z()]]))
+}
+
+/// The errors of [`not_level`] for the `chains` joined from picked `curves`
+/// and picked `walls`. Walls have a height range by nature: a chain with a
+/// wall in it is refused only where a picked edge of it goes below the foot
+/// of its walls.
+pub(crate) fn uneven<'a>(
+    input: &StrategyInput,
+    p: &ResolvedParams,
+    of: Depth,
+    chains: impl IntoIterator<Item = &'a Chain>,
+    curves: &[Piece],
+    walls: &[Piece],
+) -> Vec<Diagnostic> {
+    let join = input.geometry.tol_model().max(1e-5);
+    let within = level_within(input, p);
+    let mut out = Vec::new();
+    for ch in chains {
+        if ch.z.hi - ch.z.lo <= within {
+            continue;
+        }
+        let middle = |q: &Piece| q.segs[q.segs.len() / 2].point_at(0.5);
+        let on = |q: &&Piece| {
+            !q.segs.is_empty()
+                && q.z.lo >= ch.z.lo - within
+                && q.z.hi <= ch.z.hi + within
+                && ch.path.closest(middle(q)).1 <= join
+        };
+        let lowest = |v: &'_ [Piece]| {
+            v.iter()
+                .filter(on)
+                .min_by(|a, b| a.z.lo.total_cmp(&b.z.lo))
+                .map(|q| (middle(q), q.z.lo))
+        };
+        let edge = lowest(curves);
+        if let Some(wall) = lowest(walls)
+            && edge.is_none_or(|e| e.1 >= wall.1 - within)
+        {
+            continue;
+        }
+        let (xy, z) = edge.unwrap_or((ch.path.start(), ch.z.lo));
+        let at = Point3::new(xy.x(), xy.y(), z);
+        out.extend(not_level(input, p, of, ch.z, at, ch.path.closed));
+    }
+    out
+}
+
+/// `chains` without the closed ones that are islands in others: an area has
+/// the height of its outer loop, so an island gives no depth.
+pub(crate) fn outer_chains(chains: &[Chain], tol: f64) -> Vec<&Chain> {
+    let once = distinct(chains.to_vec(), tol, Use::Nest).chains;
+    let drawn = nest(once.iter().map(Chain::ccw_loop).collect());
+    let islands: Vec<&Chain> = (drawn.loops.iter().zip(&once))
+        .filter(|(l, c)| c.path.closed && !l.is_ccw())
+        .map(|(_, c)| c)
+        .collect();
+    (chains.iter())
+        .filter(|c| {
+            !islands
+                .iter()
+                .any(|i| same_way(&i.path.segs, &c.path.segs, tol))
+        })
+        .collect()
+}
 
 /// The heights with `z` as the selection.
 pub(crate) fn heights_at(

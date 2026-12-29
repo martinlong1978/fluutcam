@@ -10,7 +10,7 @@ use crate::link::{LinkCx, Raised, StockFloor, material_along, rapid_floor_at};
 use crate::moves::{Mv, Out};
 use crate::region::Inside;
 use crate::strategy::boundary::boundary_region;
-use crate::strategy::depths::heights_at;
+use crate::strategy::depths::{Depth, heights_at, not_level};
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
 use fluut_geom::{Interval, Point2, Point3};
@@ -51,6 +51,15 @@ impl ToolpathType for Drill {
                 inside == (bp.side == BoundarySide::Inside)
             });
         }
+        // A circle made of edges at different heights gives no depth (#240).
+        let heights: Vec<_> = (found.cyls.iter().filter(|c| c.circle))
+            .filter_map(|c| {
+                let z = Interval { lo: c.lo, hi: c.hi };
+                let at = Point3::new(c.centre.x() + c.radius, c.centre.y(), c.lo);
+                not_level(input, &r0, Depth::Bottom, z, at, true)
+            })
+            .collect();
+        found.errors.extend(heights);
         // Holes that the tool cannot get into from above (#173).
         let by_hand = by_hand(&r0.geometry);
         let access = Access::new(input.geometry, tol);
