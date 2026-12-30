@@ -569,9 +569,11 @@ all of `linking`. **Not used:** `check_faces` (§7, decision 5).
 - **Levels:** `layout(top, bottom, step_down)` in even mode, plus the exact floor
   `bottom + stock_to_leave_axial` (D09 §2).
 - **Offset:** rings at −(R + `stock_to_leave`) − k·`stepover` until the region is empty; the
-  first ring is the finishing boundary (D09 §2.2). `pass_layout` does not apply.
+  first ring is the finishing boundary (D09 §2.2). `pass_layout` does not apply. Where the
+  region divides, one part is cleared before the next; `offset_order` is the order in each part.
 - **Raster:** lines at `pass_angle_deg` laid out by `pass_layout` across the region, then a
-  final contour pass on the boundary ring. Raster lines alternate direction (zig-zag);
+  final contour pass on the boundary ring. Raster lines alternate direction (zig-zag), and where
+  they are in several pieces, one side of a gap is cleared before the other (D09 §2.2);
   `direction` applies to the rings and the final contour pass. No one-way raster in v1 (§7,
   decision 9).
 - **Wall:** with a `wall_allowance` the rings or lines clear a region that is smaller by it, and

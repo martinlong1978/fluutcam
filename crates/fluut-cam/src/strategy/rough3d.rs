@@ -25,7 +25,7 @@
 
 use super::boundary::{apply_boundary, boundary_region};
 use super::optimised_load_2d::{AreaPlan, Standing, plan_area, wider_than, widest};
-use super::pocket_2d::area_passes;
+use super::pocket_2d::{Passes, area_passes, first_least};
 use crate::chain::Piece;
 use crate::drive::{areas, faces, is_horizontal_plane};
 use crate::geometry::{BodyGeom, face_z_range};
@@ -33,10 +33,10 @@ use crate::layout::levels;
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::optimised_load::Params as OlParams;
-use crate::overhang::{Above, SLIT, beyond};
+use crate::overhang::{AHEAD, Above, SLIT, beyond};
 use crate::path2::Path2;
 use crate::region::cover::without_slits;
-use crate::region::{Region2, at_height};
+use crate::region::{Inside, Region2, at_height};
 use crate::section::{Section, Sectioner};
 use crate::spike::pocket::stadium;
 use crate::stock::{LayeredStock, rest_level, rest_material, union_all};
@@ -205,8 +205,12 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     }
     sections.retain(|s| lv.iter().any(|l| l.clear_of == s.0));
     sections.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (z, s) in sections {
+    let ahead: Vec<f64> = sections.iter().map(|s| at(s.0)).collect();
+    for (i, (z, s)) in sections.into_iter().enumerate() {
         steps.check();
+        if i % AHEAD == 0 {
+            above.ahead(&ahead[i..ahead.len().min(i + AHEAD)]);
+        }
         let Some(mut s) = s else { continue };
         let f = at_height(z, || {
             acc_sec = if acc_sec.is_empty() {
@@ -250,6 +254,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
         },
         _ => outline.clone(),
     };
+    let near = input.near();
     // The last two levels that were cut, other than the fine ones, which are
     // cut after the main level below them.
     let mut cut_to: [Option<f64>; 2] = [None; 2];
@@ -259,7 +264,8 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
             let mut centres = region.subtract(forbidden_at(l.clear_of));
             steps.check();
             let reach = centres.offset(r);
-            let mut mat = rest_material(&stock.above(rest_level(l.z, rest_tol)), &reach, rest_tol);
+            let above = stock.above(rest_level(l.z, rest_tol));
+            let mut mat = rest_material(&above, &reach, rest_tol);
             if let (true, Method::OptimisedLoad { fine: Some(f), .. }) = (l.fine, &method) {
                 // Only steps wider than the fine step-down (D15b §4.1).
                 mat = mat.offset(-0.5 * f);
@@ -280,10 +286,7 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 if sta > 0.0 {
                     section = section.union(&part(l.z + DELTA));
                 }
-                let want = stock
-                    .above(rest_level(l.z, rest_tol))
-                    .intersect(&asked)
-                    .subtract(&section);
+                let want = above.intersect(&asked).subtract(&section);
                 // Inside corners are left by any round tool; a part that holds
                 // a disc of R/4 is a gap the tool cannot enter.
                 let left = want.subtract(&reach).offset(-0.25 * r);
@@ -315,8 +318,30 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                 .filter(|a| a.area() > tol * tol)
                 .collect();
             let mut swept = Vec::new();
-            for a in &parts {
+            // The areas of a level have nothing to do with each other: the
+            // nearest to where the tool is comes next (#245).
+            let passes: Vec<Passes> = match &method {
+                Method::OptimisedLoad { .. } => Vec::new(),
+                Method::Pocket { pk, stepover } => {
+                    let of = |a: &Region2| {
+                        let layout = p.passes.pass_layout;
+                        area_passes(a, pk, *stepover, d, layout, tol, input.monitor)
+                    };
+                    parts.iter().map(of).collect()
+                }
+            };
+            let mut left: Vec<usize> = (0..parts.len()).collect();
+            while !left.is_empty() {
                 steps.check();
+                let far = |i: usize, q: Point2| match passes.get(i) {
+                    Some(p) => p.far(q, near),
+                    None if parts[i].contains(q) != Inside::Out => 0.0,
+                    None => parts[i].boundary_distance(q),
+                };
+                let at = cuts.last().map(|c| c.path.end());
+                let k = at.map_or(0, |q| first_least(left.iter().map(|&i| far(i, q))));
+                let i = left.remove(k);
+                let a = &parts[i];
                 match &method {
                     Method::OptimisedLoad { params, .. } => {
                         let out = plan_area(
@@ -333,20 +358,15 @@ pub fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
                         swept.push(out.done.intersect(&mat));
                         emit_plan(&out.plan, l, turn, &mut cuts);
                     }
-                    Method::Pocket { pk, stepover } => {
+                    Method::Pocket { .. } => {
                         safe.push(a.clone());
                         let si = safe.len() - 1;
-                        let mut prev_end = None;
-                        for path in
-                            area_passes(a, pk, *stepover, p.passes.pass_layout, tol, input.monitor)
-                        {
-                            let mut path = path;
+                        for mut path in passes[i].in_order(at, near) {
                             if path.closed
-                                && let Some(q) = prev_end
+                                && let Some(c) = cuts.last()
                             {
-                                path = path.rotated(path.closest(q).0, 1e-9);
+                                path = path.rotated(near(&path, c.path.end()).0, 1e-9);
                             }
-                            prev_end = Some(path.end());
                             cuts.push(Cut {
                                 area: Some(si),
                                 ..Cut::flat(path, l.z, turn, l.from)

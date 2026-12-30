@@ -48,7 +48,7 @@ use crate::geometry::{BodyGeom, SetupGeometry, face_id};
 use crate::region::boolean::Indexed;
 use crate::region::cover::{COVER_ERROR, Cover, without_slits};
 use crate::region::{Loop2, Region2, RegionFailure, TIDY, Vertex};
-use fluut_geom::{Curve3, Interval, Point2, Point3, Surface, UvBox};
+use fluut_geom::{Curve3, Interval, Point2, Point3, Surface, UvBox, Vec2};
 use fluut_topo::BrepBody;
 use rayon::prelude::*;
 
@@ -62,6 +62,12 @@ const MAX_CELLS: f64 = 1e6;
 /// line, each within the tolerance, so the union of the two is full of slits
 /// (#237). No tool fits into one.
 pub(crate) const SLIT: f64 = 2e-3;
+/// How far an outline may move when its corners are thinned out, as a part of
+/// the tolerance.
+const THIN: f64 = 0.1;
+/// Levels whose overhangs are looked at together ([`Above::ahead`]). Each may
+/// take some 100 MB.
+pub const AHEAD: usize = 4;
 
 /// A piece of a face that looks down.
 #[derive(Debug)]
@@ -159,7 +165,7 @@ impl Faces {
 
     /// The outline of what looks down above `lo` and not above `hi`, as
     /// polygons, and how far the true one may stand off it.
-    fn band(&self, lo: f64, hi: f64) -> Result<(Region2, f64), RegionFailure> {
+    fn band(&self, lo: f64, hi: f64, tol: f64) -> Band {
         let mut cover = Cover::default();
         let mut error = 0.0f64;
         for p in self.pieces.iter().take_while(|p| p.z.hi > lo) {
@@ -172,9 +178,78 @@ impl Faces {
             }
             error = error.max(p.error);
         }
-        Ok((cover.union()?, error))
+        // Where a round edge ends on an upright wall its triangles are so thin
+        // that the outline has a corner every few tenths of a micrometre. All
+        // that is done with it takes time for each one.
+        let by = THIN * tol;
+        Ok((thinned(&cover.union()?, by), error + by))
     }
 }
+
+/// `r`, a region of polygons, with fewer corners: its outline and the new one
+/// are within `by` of each other. Two sides of a part about as thin as that can
+/// cross.
+fn thinned(r: &Region2, by: f64) -> Region2 {
+    let one = |l: &Loop2| {
+        let p: Vec<Point2> = l.verts.iter().map(|v| v.p).collect();
+        let n = p.len();
+        let mut keep = vec![p[0]];
+        let mut i = 0;
+        while i < n {
+            // The directions from corner `i` that pass all corners so far
+            // within `by`, as the sines and cosines to turn a vector by:
+            // between `right` and `left`. The last corner that lies between
+            // them, and is farther than all before it, ends the edge.
+            let from = p[i];
+            let mut fan: Option<(Vec2, Vec2)> = None;
+            let (mut far, mut end) = (0.0f64, i + 1);
+            for k in i + 1..=n {
+                let d = p[k % n] - from;
+                let long = d.length();
+                let inside = fan.is_none_or(|(right, left)| {
+                    right.perp_dot(d) >= 0.0 && left.perp_dot(d) <= 0.0
+                });
+                if long < far || !inside {
+                    break;
+                }
+                (far, end) = (long, k);
+                if long <= by {
+                    continue;
+                }
+                let sin = by / long;
+                let cos = (1.0 - sin * sin).sqrt();
+                let u = d * (1.0 / long);
+                let turned = |s: f64| Vec2::new(u.x() * cos - u.y() * s, u.x() * s + u.y() * cos);
+                let (r, l) = (turned(-sin), turned(sin));
+                fan = Some(match fan {
+                    None => (r, l),
+                    Some((right, left)) => (
+                        if right.perp_dot(r) > 0.0 { r } else { right },
+                        if left.perp_dot(l) < 0.0 { l } else { left },
+                    ),
+                });
+            }
+            i = end;
+            if i < n {
+                keep.push(p[i]);
+            }
+        }
+        if keep.len() < 3 {
+            return l.clone();
+        }
+        Loop2 {
+            verts: (keep.iter())
+                .map(|p| Vertex::new(p.x(), p.y(), 0.0))
+                .collect(),
+        }
+    };
+    Region2 {
+        loops: r.loops.iter().map(one).collect(),
+    }
+}
+
+/// An outline, and how far the true one may stand off it.
+type Band = Result<(Region2, f64), RegionFailure>;
 
 /// What the part covers above a level that goes down step by step.
 #[derive(Debug)]
@@ -186,6 +261,8 @@ pub struct Above {
     /// The overhangs so far that reach beyond the sections, as polygons.
     hanging: Region2,
     error: f64,
+    /// What [`Faces::band`] says, by the bits of its two heights.
+    bands: Vec<(u64, u64, Band)>,
 }
 
 impl Above {
@@ -198,7 +275,25 @@ impl Above {
             from: f64::INFINITY,
             hanging: Region2::empty(),
             error: 0.0,
+            bands: Vec::new(),
         })
+    }
+
+    /// Prepares the next calls of [`Above::down_to`], for the heights `zs`,
+    /// together. Their answers are the same without it, only later.
+    pub fn ahead(&mut self, zs: &[f64]) {
+        let hi = std::iter::once(self.from).chain(zs.iter().copied());
+        let pairs: Vec<(f64, f64)> = zs.iter().copied().zip(hi).collect();
+        self.bands = pairs
+            .into_par_iter()
+            .map(|(lo, hi)| {
+                (
+                    lo.to_bits(),
+                    hi.to_bits(),
+                    self.faces.band(lo, hi, self.tol),
+                )
+            })
+            .collect();
     }
 
     /// What the part covers above `z`, and how far the true outline may
@@ -209,13 +304,18 @@ impl Above {
     /// sections is not counted: a section of a free-form wall is no more
     /// exact itself, and an upright one wavers by as much.
     pub fn down_to(&mut self, z: f64, sections: &Region2) -> Result<(Region2, f64), RegionFailure> {
-        let (band, error) = self.faces.band(z, self.from)?;
+        let key = (z.to_bits(), self.from.to_bits());
+        let ready = self.bands.iter().position(|b| (b.0, b.1) == key);
+        let (band, error) = match ready {
+            Some(k) => self.bands.swap_remove(k).2,
+            None => self.faces.band(z, self.from, self.tol),
+        }?;
         self.from = z;
         if !beyond(&band, sections, 2.0 * self.tol)?.is_empty() {
             let mut c = Cover::default();
-            c.add_region(0, &self.hanging, self.tol);
             c.add_region(0, &band, self.tol);
-            self.hanging = c.union()?;
+            c.add_region(1, &self.hanging, self.tol);
+            self.hanging = c.union_of_folded()?;
             // The union puts the overhangs of the levels above on its grid
             // once more.
             self.error = self.error.max(error) + COVER_ERROR;
@@ -739,6 +839,47 @@ fn second_derivatives(s: &Surface, uv: UvBox) -> (f64, f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_outline_with_fewer_corners_stays_where_it_was() {
+        // Outlines with corners much closer together than the bound, some
+        // of them a step back, with sharp bends and holes between.
+        let mut rng = crate::cutter::synth::Lcg(245);
+        let by = 5e-5;
+        for case in 0..30 {
+            let ring = |r: f64, rng: &mut crate::cutter::synth::Lcg| {
+                let bumps = 1.0 + (6.0 * rng.uniform()).floor();
+                let deep = 0.3 * rng.uniform();
+                let noise = 2e-6 * rng.uniform();
+                let mut pts = Vec::new();
+                let mut a = 0.0;
+                while a < std::f64::consts::TAU - 1e-3 {
+                    let (s, c) = libm::sincos(a + 1e-3 * (rng.uniform() - 0.5));
+                    let wave = libm::sin(bumps * a).abs();
+                    let r = r * (1.0 - deep * wave) + noise * rng.uniform();
+                    pts.push((r * c, r * s));
+                    a += if rng.uniform() < 0.999 { 6e-4 } else { 0.3 };
+                }
+                pts
+            };
+            let r = Region2::polygon(&ring(8.0, &mut rng))
+                .subtract(&Region2::polygon(&ring(3.0, &mut rng)));
+            let t = thinned(&r, by);
+            let corners = |r: &Region2| r.loops.iter().map(|l| l.verts.len()).sum::<usize>();
+            assert_eq!(t.loops.len(), r.loops.len());
+            assert!(3 * corners(&t) < corners(&r), "case {case}");
+            let (a, b) = (Indexed::new(&r), Indexed::new(&t));
+            for (from, to) in [(&r, &b), (&t, &a)] {
+                for s in from.segs() {
+                    for k in 0..8 {
+                        let q = s.point_at(f64::from(k) / 8.0);
+                        let near = to.distance_within(q, by + 1e-9);
+                        assert!(near.is_some(), "case {case}: {q:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_fitted_outline_stays_beside_its_edges() {

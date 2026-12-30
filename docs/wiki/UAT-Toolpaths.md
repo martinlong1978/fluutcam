@@ -1657,3 +1657,14 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Set **Bottom** back to **Selection**, leave out the edges of the channel and pick the edges of the floor alone, at one height. Calculate.
 - **Expected:** Step 1: no toolpath. The error `cam.geometry.chain_heights` is on the **Bottom** row, with the two heights, the place of the lowest and both offsets from Model top. Step 2: the pocket is cut down to the floor and nowhere deeper. Step 3: it calculates without the error.
 - [ ] Pass
+
+### UAT-TP-231 A pocket is cleared one place after the other
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`), or a model with a pocket that has several wide rooms joined by narrower ones.
+- **Steps:**
+  1. Select a **2D pocket** or **3D pocket** on it, with **Pattern** at `offset`, and calculate it. Look at the rapid moves from above.
+  2. Play the simulation of it slowly, for one level.
+  3. Change **Offset order** to `outside_in`, calculate and play it again.
+  4. Change **Pattern** to `raster`, calculate and play it again.
+- **Expected:** A few rapid moves lead from one place to another, not a dense fan over the whole part. Each room is finished on a level before the tool goes to the next one: from its middle outwards in step 2, from its walls inwards in step 3, and with the lines on one side of a gap before those on the other in step 4. The simulation finds nothing that it did not find before.
+- [ ] Pass

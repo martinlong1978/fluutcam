@@ -55,6 +55,14 @@ fn every_toolpath_calculates_and_simulates_clean() {
         .collect();
     let mut bad = Vec::new();
     let reports = s.calculate(&Targets::All);
+    // The 3D pocket clears round the whole body, in many rooms and round many
+    // islands. Ring after ring over all of them took 467 m of rapid moves; one
+    // room after the other takes 44 m (#245).
+    let rough = reports.iter().find(|r| r.toolpath == "t5").unwrap();
+    let rapid = rough.stats.as_ref().map_or(0.0, |s| s.rapid_length);
+    if rapid > 50e3 {
+        bad.push(format!("t5: {rapid} mm of rapid moves"));
+    }
     for r in &reports {
         let cut = r.stats.as_ref().map_or(0.0, |t| t.cut_length);
         println!("{} {:?}: cut {cut:.0} mm", r.toolpath, r.state);

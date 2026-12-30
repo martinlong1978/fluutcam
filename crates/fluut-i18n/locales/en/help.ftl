@@ -96,7 +96,7 @@ help-passes-tip_offset = How far the tip of the V tool stays clear of the corner
 
 # Passes group: pockets, facing, optimised load
 help-passes-pattern = How the tool covers the area: `offset` follows the outline inward or outward, `raster` runs straight passes, `parallel` and `scallop` are the 3-D patterns.
-help-passes-offset_order = For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`).
+help-passes-offset_order = For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Where the area divides into several places, this is the order in each of them: one place is cleared before the tool goes to the next.
 help-passes-tools = Several tools for one pocket, in the order in which they cut. The first one takes the pocket, and each next one cuts what is left, so put the larger ones first. Spindle speed, feed, step down and stepover come from the cutting data of each tool, unless a value is given for the tool in the list. A toolpath has either one tool or this list.
 help-passes-tools-tool = The tool of this entry.
 help-passes-tools-spindle_rpm = Spindle speed of this tool, in place of the one in its cutting data.

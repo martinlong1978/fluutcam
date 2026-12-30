@@ -56,6 +56,18 @@ at −(k + ½)·s through that part are added after ring k, so no point is more 
 pass along the ring normals. Where rings from two boundaries merge at an angle θ, the merged
 corner is up to (s/2)/sin(θ/2) from a pass; with s ≤ R that stays within R for θ ≥ 60°.
 
+**One place after the other** (#245, `strategy/pocket_2d/order.rs`). A region that shrinks divides
+into parts. The loops of one part at one offset, its outline and its holes, are a node of a tree, and
+the parts that are left of it one offset further in are below it. Inside out, a loop is cut after all
+that is below it, so every branch is finished before the loop that joins it to others; outside in, a
+loop is cut before what is below it, then one branch after the other. A pass then has behind it at
+least the passes that its own part gave it when the rings were cut offset by offset over all parts,
+so it never meets more stock than those left it. The pieces of a raster line wait for the pieces of
+the lines before it that a tool of this diameter touches from there, and for no others. Whatever is
+free to be next, a branch, a loop of one part, a piece of a line, or in 3-D roughing (§4.1) an area
+of the level, the nearest is next. The passes themselves are the same as before; only their order
+and the links between them differ.
+
 ### 2.3 `optimised_load_2d`
 
 Constant-engagement clearing. The highest-risk v1 algorithm (CH-16).
@@ -216,7 +228,7 @@ levels = layout over [stock top, region floor]: even Δz, plus exact flat-face h
 per level z (top → bottom):
     M = machinable(z)  = region \ (above(bodies, z) offset by R + stock_to_leave)    (D08 §7.1)
     clear = M ∩ stock_in.remaining(z) offset by R      (rest, or full stock)
-    clear with the pocket_2d pattern (offset or raster) at level z
+    clear with the pocket_2d pattern (offset or raster) at level z, the nearest area next
     entries: helix ramp where the clear region is not reachable from outside the stock
 stock_out = stock_in minus swept
 ```
@@ -244,7 +256,10 @@ the second derivatives. The outline may be off by about a third of the machining
 R grows by the exact bound, so the error only leaves more. Where no face reaches more than a tenth
 of the machining tolerance beyond the sections, the sections are used as they are. A round edge that
 runs out on a wall has the same outline as the wall, each within the tolerance, so the union is full
-of slits; those up to 2 µm wide are filled. Lines and arcs are then fitted to the polygons, and where
+of slits; those up to 2 µm wide are filled. The triangles beside such a wall are so thin that the outline has a
+corner every few tenths of a micrometre, so its corners are thinned out first, within a tenth of
+the bound of an outline, which is added to it. The outlines between two levels do not depend on each
+other and are made four at a time. Lines and arcs are then fitted to the polygons, and where
 two of them would cross, the edges of the polygon stay (#237): a loop that crosses itself cannot be
 grown. The tool counts
 as a cylinder of radius R from its tip up, which is on the safe side for ball and bull nose tools.
