@@ -30,20 +30,23 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 ## Every change
 
 1. Write the failing test first, then the fix (test-driven). For a bug, find the root cause before you change code.
-2. All six checks must pass before you commit:
+2. The full test suite runs on GitHub, not on the maintainer's computer: a full local run takes most of an hour and all of its cores. Before you commit, run the quick checks and the tests that the change can reach:
 
    ```bash
    cargo fmt --all --check
    cargo clippy --workspace --all-targets -- -D warnings
    cargo xtask check-layers
-   cargo deny check
    cargo xtask wiki-reference --check
-   cargo test --workspace --no-fail-fast
+   cargo test -p <crate> <the tests you added and those near the change>
    ```
 
-   The full test run takes over 10 minutes. Run it in the background, then sum the `test result` lines.
+   - Run `cargo deny check` too when `Cargo.lock` changes.
+   - Run the golden tests of `fluut-cli` when the change can alter a toolpath or a program, and the ignored test `guitar_body` in release.
+   - For a change to the UI, also run `cargo xtask screenshots --check`, which GitHub does not run. It runs every screenshot scene without writing and fails, listing the pictures, if any differs from the committed one in `docs/wiki/images/`. If it fails, run `cargo xtask screenshots` and commit the new pictures.
 
-   For a change to the UI, also run `cargo xtask screenshots --check`. It runs every screenshot scene without writing and fails, listing the pictures, if any differs from the committed one in `docs/wiki/images/`. It is an extra check, not one of the six. If it fails, run `cargo xtask screenshots` and commit the new pictures.
+   Then push the branch. CI runs the whole suite on Linux and Windows. **Nothing goes into `main` before that run is green.** Do not run `cargo test --workspace` locally unless you look for the cause of a failure that needs it.
+
+   A build for the maintainer to try does not wait for CI. Build the branch in release, run it once on a project, and say that it is a preview and which checks are still open.
 3. Clippy forbids `f64::sin`, `cos`, `acos`, `hypot`, `powf` and the other transcendental methods (D01 §6), because results must match across platforms. Use `libm`, or avoid the function: for example, `sqrt` of a sum of squares instead of `hypot`, or compare a dot product with a cosine constant instead of calling `acos`. Never let `HashMap` order reach an output.
 4. Any user-visible change also updates the wiki in the same change:
    - Update the how-to and reference pages.
@@ -59,8 +62,8 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 - Do each piece of work on its own branch in its own git worktree (`git worktree add -b <branch> ../fluutcam-<name> main`).
 - Give each worktree its own `CARGO_TARGET_DIR`. Two worktrees that share one target folder corrupt each other's builds, because Cargo keys path crates by their relative path. A target folder is about 30 GB, so delete it when the branch is merged.
 - Run at most two agents at once.
-- An agent commits on its branch and never pushes. Before reporting done, it merges the latest `origin/main` into its branch, resolves conflicts, and reruns all six checks.
-- The orchestrator (the maintainer's main session) reruns the checks and runs `git merge --no-ff` into `main` with a message file that contains `Fixes #N`. It then pushes and removes the worktree, the branch and the target folder.
+- An agent commits on its branch and pushes that branch, never `main`. Before reporting done, it merges the latest `origin/main` into its branch, resolves conflicts, and runs the quick checks and the tests near the change again.
+- The orchestrator (the maintainer's main session) reviews the change, waits for the green CI run of the branch, and runs `git merge --no-ff` into `main` with a message file that contains `Fixes #N`. It then pushes and removes the worktree, the branch and the target folder.
 - Pull requests from outside contributors need a DCO `Signed-off-by` line on every commit (see CONTRIBUTING).
 
 ## What you may not do
