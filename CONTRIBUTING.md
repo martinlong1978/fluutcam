@@ -3,6 +3,19 @@
 Thank you for helping. This page covers the terms for contributions and the checks a change
 must pass.
 
+Working with an AI coding agent? [PROMPT.md](PROMPT.md) has a prompt to copy into it. It covers
+the rules, how to choose and claim an issue, and how to send the change.
+
+## Claim an issue
+
+Before you start on an issue, comment on it: "I am working on this", with a short plan. This
+keeps two people from doing the same work. The maintainer then assigns the issue to you.
+
+An issue is taken if it has an assignee, a comment that claims it, or an open pull request that
+names it. Open a draft pull request early, and say so on the issue if you stop. A claim with no
+sign of work for 14 days may be given to someone else. Issues labelled `good first issue` or
+`help wanted` are free to take; for any other, ask on the issue first.
+
 ## Licence of contributions
 
 FluutCAM is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the
