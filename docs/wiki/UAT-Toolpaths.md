@@ -1638,6 +1638,16 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 - **Expected:** Step 1: the inlay is named. Step 2: the question names the inlay. After it both halves have an error, and Undo takes it away.
 - [ ] Pass
 
+### UAT-TP-221 3-D roughing where rounded edges run out on walls
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`), a solid body with rounded edges, pockets and holes.
+- **Steps:**
+  1. Select the 3D pocket toolpath and click **Calculate selected**. It takes some minutes.
+  2. Copy it, change the step-down of the copy to 2 mm and calculate that.
+  3. Simulate the Setup.
+- **Expected:** Both calculate; neither fails with `cam.region.offset_failed`, and neither has the warning `cam.pocket_3d.section.open`. A warning says that the flutes of the tool are too short for the deepest cuts, and how long they must be. The simulation shows no cut into the part.
+- [ ] Pass
+
 ### UAT-TP-230 A loop that goes down round a channel
 
 - **Preconditions:** A model with a flat floor that has a round channel, and the channel runs out through a wall of the pocket. A new **2D pocket** on it.

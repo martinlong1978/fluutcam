@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+# A large part, and the test that needs it.
+exclude = ["tests/projects/guitar-body", "tests/guitar_body.rs"]
 
 [[bin]]
 name = "fluut"

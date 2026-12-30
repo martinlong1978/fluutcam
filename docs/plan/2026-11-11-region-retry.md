@@ -36,4 +36,4 @@ No retry was added; both growths now succeed at the first attempt.
 ## Open issues
 
 - Other inner joins (line-arc, arc-arc) at near-tangent angles go through circle intersections with their own tolerances; no failure of that kind is known, but the same class (two primitives that cross, reported as not crossing) could exist there.
-- The guards are still plausibility checks (see the touching-booleans plan). A self-crossing loop of plausible area passes them; it is now not produced by `offset_raw` from a self-touching one, but a boolean or the input could still give one.
+- The guards are still plausibility checks (see the touching-booleans plan). A self-crossing loop of plausible area passes them; it is now not produced by `offset_raw` from a self-touching one, but a boolean or the input could still give one. *Since #237:* the outline of 3-D roughing gave one (lines and arcs fitted to both sides of a slit); it no longer does, and when every try of an offset fails, a region that crosses itself (`Region2::crossing`) is resolved by its windings and offset once more.

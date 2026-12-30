@@ -281,7 +281,7 @@ text = "Part of the tool that does not cut (the holder, a shank wider than the c
 
 [[advice]]
 match = "cam.region.*"
-text = "A 2-D shape calculation failed on a very thin or touching feature. Try a slightly different stepover, tolerance or stock to leave. If it still fails, report it."
+text = "FluutCAM could not calculate a 2-D shape, so it made no toolpath. The fault is in FluutCAM, not in your model or settings; very thin or touching features can bring it out. The message says where, as far as that is known: the Z of the level (3D pocket and 3D optimised load) and about which X and Y. Look there for a sliver or two faces that almost touch. Another machining tolerance may get round it; so may another step-down in 3-D roughing, or another stepover or stock to leave in the other types. A flat floor can be cut with 2D pocket. Please report it with the whole message."
 
 [[advice]]
 match = "cam.stock.missing"

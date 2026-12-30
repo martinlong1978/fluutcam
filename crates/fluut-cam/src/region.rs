@@ -45,14 +45,48 @@ pub enum RegionOp {
 /// methods raise it as a panic payload, and `toolpath::calculate` turns it
 /// into an error on the toolpath, so a calculation fails instead of the
 /// application (spec 06 §6.3).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct RegionFailure {
     pub op: RegionOp,
     /// The panic message.
     pub message: String,
+    /// About where the shape is at fault, if that is known.
+    pub place: Option<Point2>,
+    /// The height of the level it belongs to ([`at_height`]).
+    pub z: Option<f64>,
+}
+
+/// Runs `f`, the 2-D work for the level at `z`: a [`RegionFailure`] raised in
+/// it says the height.
+pub fn at_height<R>(z: f64, f: impl FnOnce() -> R) -> R {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|mut e| {
+        if let Some(r) = e.downcast_mut::<RegionFailure>() {
+            r.z = r.z.or(Some(z));
+        }
+        std::panic::resume_unwind(e)
+    })
 }
 
 impl RegionFailure {
+    pub(crate) fn new(op: RegionOp, message: impl Into<String>) -> RegionFailure {
+        RegionFailure {
+            op,
+            message: message.into(),
+            place: None,
+            z: None,
+        }
+    }
+
+    /// Where it is, for the operator: " at Z 1.000 near X 2.000 Y 3.000", or
+    /// as much of that as is known.
+    pub fn place(&self) -> String {
+        let mut s = self.z.map_or(String::new(), |z| format!(" at Z {z:.3}"));
+        if let Some(p) = self.place {
+            s += &format!(" near X {:.3} Y {:.3}", p.x(), p.y());
+        }
+        s
+    }
+
     /// The diagnostic code.
     pub fn code(&self) -> &'static str {
         match self.op {
@@ -120,7 +154,7 @@ pub(crate) fn guard<R>(op: RegionOp, f: impl FnOnce() -> R) -> Result<R, RegionF
         } else {
             "unknown panic".to_owned()
         };
-        RegionFailure { op, message }
+        RegionFailure::new(op, message)
     })
 }
 
@@ -413,10 +447,14 @@ impl Loop2 {
         let mut changed = true;
         while changed && v.len() > 2 {
             changed = false;
-            let mut i = 0;
-            while i < v.len() && v.len() > 2 {
-                let m = v.len();
-                let (pr, cu, nx) = (v[(i + m - 1) % m], v[i], v[(i + 1) % m]);
+            // The vertices kept go to the front, `i` of them so far, and `k`
+            // is the next one to look at: taking each one out of the middle
+            // took half a minute for an outline of 300 000 (#237).
+            let (mut i, mut k) = (0, 0);
+            while k < v.len() && i + v.len() - k > 2 {
+                let cu = v[k];
+                let pr = if i > 0 { v[i - 1] } else { v[v.len() - 1] };
+                let nx = if k + 1 < v.len() { v[k + 1] } else { v[0] };
                 let remove = if cu.p.distance(nx.p) <= TIDY {
                     true
                 } else if pr.bulge == 0.0 && cu.bulge == 0.0 {
@@ -433,12 +471,14 @@ impl Loop2 {
                     false
                 };
                 if remove {
-                    v.remove(i);
                     changed = true;
                 } else {
+                    v[i] = cu;
                     i += 1;
                 }
+                k += 1;
             }
+            v.drain(i..k);
         }
         let l = Loop2 { verts: v };
         if l.verts.len() < 2 || 2.0 * l.area().abs() <= TIDY * l.length() {
@@ -628,18 +668,17 @@ impl Region2 {
         // does not hold the region or a shrink that does not lie inside it
         // (docs/plan/2026-11-04-region-empty-growth.md). The offset is then
         // retried a hair deeper or shallower.
-        let holds = |src: &Region2, dd: f64, o: Region2| {
-            if src.offset_holds(dd, &o) {
-                Ok(o)
-            } else {
+        let holds = |src: &Region2, dd: f64, o: Region2| match src.offset_holds(dd, &o) {
+            Ok(()) => Ok(o),
+            Err(place) => {
                 let what = if d > 0.0 {
                     "the growth does not hold its input"
                 } else {
                     "the shrink does not lie inside its input"
                 };
                 Err(RegionFailure {
-                    op: RegionOp::Offset,
-                    message: format!("{what} (offset by {dd})"),
+                    place,
+                    ..RegionFailure::new(RegionOp::Offset, format!("{what} (offset by {dd})"))
                 })
             }
         };
@@ -705,7 +744,43 @@ impl Region2 {
                 r = Ok(o);
             }
         }
+        // Last, with loops that cross themselves or each other resolved:
+        // `cavalier_contours` cannot offset those (#237).
+        if r.is_err()
+            && let Some(at) = self.crossing()
+        {
+            if let Ok(plain) = self.resolved()
+                && plain.crossing().is_none()
+                && let Ok(o) = plain.try_offset(d)
+                && let Ok(o) = holds(self, d, o)
+            {
+                return Ok(o);
+            }
+            r = r.map_err(|e| RegionFailure {
+                place: Some(at),
+                ..e
+            });
+        }
         r
+    }
+
+    /// About where two segments of the boundary cross, or run over each
+    /// other. Loops and segments that only touch do not count.
+    pub fn crossing(&self) -> Option<Point2> {
+        let ix = boolean::Indexed::new(self);
+        ix.segs
+            .iter()
+            .enumerate()
+            .find_map(|(i, s)| ix.crossings(s).find(|&(j, _)| j > i).map(|(_, p)| p))
+    }
+
+    /// The region without folds, for one whose loops cross
+    /// ([`Region2::crossing`]): all that a loop winds round either way, within
+    /// a few times [`TIDY`], and slits not much wider than that closed.
+    pub(crate) fn resolved(&self) -> Result<Region2, RegionFailure> {
+        let mut c = cover::Cover::default();
+        c.add_region(0, self, TIDY);
+        cover::without_slits(&c.union_of_folded()?, 5.0 * TIDY)
     }
 
     /// [`Region2::try_offset`] loop by loop; `None` when any step fails.
@@ -760,23 +835,25 @@ impl Region2 {
     /// (this one for a growth, `o` for a shrink) lies inside the outer one
     /// or within `10 · TIDY` of its boundary. Loops narrower than `TIDY`,
     /// which the clean-up drops, are not checked.
-    fn offset_holds(&self, d: f64, o: &Region2) -> bool {
+    ///
+    /// # Errors
+    /// It is not; with about where, if one place shows it.
+    fn offset_holds(&self, d: f64, o: &Region2) -> Result<(), Option<Point2>> {
         let (inner, outer) = if d > 0.0 { (self, o) } else { (o, self) };
         let slack = TIDY * self.perimeter().max(o.perimeter());
         if inner.area() > outer.area() + slack {
-            return false;
+            return Err(None);
         }
         let thin = |l: &Loop2| 2.0 * l.area().abs() <= TIDY * l.length();
-        let contained = inner.loops.iter().all(|l| {
-            let Some(v) = l.verts.first() else {
-                return true;
-            };
-            thin(l)
-                || outer.contains_near(v.p) != Inside::Out
-                || outer.boundary_distance(v.p) <= 10.0 * TIDY
+        let strays = inner.loops.iter().find_map(|l| {
+            let p = l.verts.first()?.p;
+            let held = thin(l)
+                || outer.contains_near(p) != Inside::Out
+                || outer.boundary_distance(p) <= 10.0 * TIDY;
+            (!held).then_some(p)
         });
-        if !contained {
-            return false;
+        if strays.is_some() {
+            return Err(strays);
         }
         // Every point of an offset's boundary lies at `|d|` from the input's
         // boundary. Where the offsets of two loops of the input meet,
@@ -789,16 +866,17 @@ impl Region2 {
         // `optimised_load`.
         let (ad, tol) = (d.abs(), 10.0 * TIDY);
         if !self.loops_meet_within(ad + tol) {
-            return true;
+            return Ok(());
         }
         let ix = boolean::Indexed::new(self);
-        o.loops.iter().all(|l| {
-            thin(l)
-                || l.segs().all(|s| {
-                    ix.distance_within(s.point_at(0.5), ad + tol)
-                        .is_some_and(|e| e >= ad - tol)
-                })
-        })
+        let off = o
+            .loops
+            .iter()
+            .filter(|l| !thin(l))
+            .flat_map(Loop2::segs)
+            .map(|s| s.point_at(0.5))
+            .find(|&p| !(ix.distance_within(p, ad + tol)).is_some_and(|e| e >= ad - tol));
+        off.map_or(Ok(()), |p| Err(Some(p)))
     }
 
     /// Whether the bounding boxes of two of the loops, grown by `r`,
@@ -952,10 +1030,10 @@ impl Region2 {
             if plausible {
                 Ok(r)
             } else {
-                Err(RegionFailure {
-                    op: RegionOp::Boolean,
-                    message: format!("the result has an impossible area ({ra} from {sa} and {oa})"),
-                })
+                Err(RegionFailure::new(
+                    RegionOp::Boolean,
+                    format!("the result has an impossible area ({ra} from {sa} and {oa})"),
+                ))
             }
         };
         let run = |a: &Region2, b: &Region2| run_in(a, b, boolean::Mode::Plain);
