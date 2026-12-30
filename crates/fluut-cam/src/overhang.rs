@@ -209,10 +209,13 @@ fn thinned(r: &Region2, by: f64) -> Region2 {
                 let inside = fan.is_none_or(|(right, left)| {
                     right.perp_dot(d) >= 0.0 && left.perp_dot(d) <= 0.0
                 });
-                if long < far || !inside {
+                // A step back is passed too, if the way goes on after it.
+                if long + by < far || !inside {
                     break;
                 }
-                (far, end) = (long, k);
+                if long > far {
+                    (far, end) = (long, k);
+                }
                 if long <= by {
                     continue;
                 }
@@ -854,8 +857,9 @@ mod tests {
                 let mut pts = Vec::new();
                 let mut a = 0.0;
                 while a < std::f64::consts::TAU - 1e-3 {
-                    let (s, c) = libm::sincos(a + 1e-3 * (rng.uniform() - 0.5));
-                    let wave = libm::sin(bumps * a).abs();
+                    let b = a + 1e-3 * (rng.uniform() - 0.5);
+                    let (s, c) = libm::sincos(b);
+                    let wave = libm::sin(bumps * b).abs();
                     let r = r * (1.0 - deep * wave) + noise * rng.uniform();
                     pts.push((r * c, r * s));
                     a += if rng.uniform() < 0.999 { 6e-4 } else { 0.3 };
