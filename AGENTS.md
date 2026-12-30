@@ -16,6 +16,8 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
   - Priority labels: `priority: high`, `priority: medium` or `priority: low`.
   - State labels: `owner action`, `deferred` or `blocked`.
 - Issues labelled `owner action` or `deferred` belong to the maintainer. Do not work on them.
+- Outside contributors claim an issue with a comment ([CONTRIBUTING.md](CONTRIBUTING.md#claim-an-issue)). Before you start an issue, look at its assignee, its comments and the open pull requests, and leave it alone if someone else has it.
+- The maintainer's main session assigns an issue to the maintainer before an agent starts on it (`gh issue edit N --add-assignee @me`), so that contributors see that it is taken. It assigns a contributor who claims a free issue to that issue.
 - Close an issue with `Fixes #N` in the merge commit message.
 - Issues, commits and pull requests are public. Write them in plain English, with no local paths, user names, email addresses or other personal details.
 
