@@ -30,7 +30,7 @@ use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
 use crate::vm::setup::sheet;
 use crate::vm::tree::half_name;
-use crate::vm::{Selection, bodies, section};
+use crate::vm::{Display, Selection, bodies, section};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu;
 use fluut_core::artwork::split;
@@ -47,6 +47,7 @@ struct Uploaded {
     setup: String,
     scene: usize,
     /// With whether each is out of date: the same lines are then dimmed.
+    /// A hidden one is as one with no lines.
     paths: Vec<(usize, bool)>,
     frame: PathFrame,
 }
@@ -58,6 +59,9 @@ pub struct ViewportState {
     uploaded: Option<Uploaded>,
     /// Toolpath ids in pick order.
     toolpaths: Vec<String>,
+    /// Those of them that the last frame drew: the calculated ones that are
+    /// not hidden (#247).
+    pub(crate) paths: Vec<String>,
     /// What the camera was last fitted to.
     fitted: Option<String>,
     drawn: Option<FrameState>,
@@ -130,6 +134,7 @@ impl ViewportState {
             texture: None,
             uploaded: None,
             toolpaths: Vec::new(),
+            paths: Vec::new(),
             fitted: None,
             drawn: None,
             tinted: None,
@@ -303,29 +308,38 @@ pub(super) fn shown_scene(s: &Snapshot, sel: &Selection) -> Option<Arc<SetupScen
     scene_of(s, &id).cloned()
 }
 
-/// Uploads what the viewport shows of `setup`: its scene, its toolpaths in
+/// The toolpaths of `setup` that are drawn: calculated and not hidden.
+fn drawn_paths(s: &Snapshot, setup: &str, display: &Display) -> Vec<String> {
+    let runs = s.runs(setup).iter().map(|t| &t.id);
+    runs.filter(|id| s.drawn(id).is_some() && display.draws(id))
+        .cloned()
+        .collect()
+}
+
+/// Uploads what the viewport shows of `setup`: its scene, the `shown` ones of
+/// its toolpaths in
 /// `frame` (only rotary toolpaths differ, #44) and the simulated `stock`.
 /// Picking and the highlight of the selected toolpath use these same lines.
 fn upload(
     vs: &mut ViewportState,
     rs: &egui_wgpu::RenderState,
     (s, errors): (&Snapshot, &GpuErrors),
-    (setup, frame): (&str, PathFrame),
+    (setup, frame, shown): (&str, PathFrame, &[String]),
     stock: Option<&[Arc<StockMesh>]>,
 ) {
     let Some(scene) = scene_of(s, setup) else {
         return;
     };
     let ids: Vec<String> = s.runs(setup).iter().map(|t| t.id.clone()).collect();
+    // A hidden one keeps its index and has no lines, so it is neither drawn
+    // nor picked.
+    let drawn = |id: &str| s.drawn(id).filter(|_| shown.iter().any(|x| x == id));
     let key = Uploaded {
         setup: setup.to_owned(),
         scene: Arc::as_ptr(scene) as usize,
         paths: ids
             .iter()
-            .map(|id| {
-                s.drawn(id)
-                    .map_or((0, false), |(p, old)| (Arc::as_ptr(p) as usize, old))
-            })
+            .map(|id| drawn(id).map_or((0, false), |(p, old)| (Arc::as_ptr(p) as usize, old)))
             .collect(),
         frame,
     };
@@ -350,7 +364,7 @@ fn upload(
     }
     let lines: Vec<Option<&crate::scene::Lines>> = ids
         .iter()
-        .map(|id| s.drawn(id).map(|(p, _)| p.get(frame)))
+        .map(|id| drawn(id).map(|(p, _)| p.get(frame)))
         .collect();
     r.set_toolpaths(&rs.device, &lines);
     r.set_stale(
@@ -366,7 +380,11 @@ fn upload(
 /// Which of the toolpaths drawn, `ids`, are the selected one: the tool chosen
 /// of one with several, or all of its tools. From the first to after the last.
 fn lit(ids: &[String], state: &UiState) -> Option<(u32, u32)> {
-    state.selection.row_id()?;
+    // A hidden selection dims none of the others.
+    let row = state.selection.row_id()?;
+    if !state.display.draws_row(&row) {
+        return None;
+    }
     let on = |id: &String| match state.part() {
         Some(part) => id == part,
         None => Selection::of_toolpath(id) == state.selection,
@@ -674,6 +692,10 @@ pub fn show(
         .snapshot
         .as_ref()
         .map_or_else(SimShown::default, |snap| sim_shown(jobs, state, snap));
+    vs.paths = jobs.snapshot.as_ref().map_or_else(Vec::new, |snap| {
+        let setup = viewed_setup(snap, state).unwrap_or_default();
+        drawn_paths(snap, &setup, &state.display)
+    });
     let p = Palette::get(state.dark);
     let painter = ui.painter_at(rect);
     let (Some(rs), Some(snap)) = (render, jobs.snapshot.clone()) else {
@@ -730,7 +752,7 @@ pub fn show(
         vs,
         rs,
         (&snap, &state.gpu_errors),
-        (&setup, state.path_frame),
+        (&setup, state.path_frame, &vs.paths.clone()),
         stock,
     );
     let size = rect.size();

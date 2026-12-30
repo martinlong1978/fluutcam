@@ -23,8 +23,8 @@ The `block` part is 80 by 60 by 20 mm, with a pocket 8 mm deep and a 10 mm squar
   2. Look at the inspector.
   3. Right-click `pocket_block` and choose **Hide body**.
   4. Choose **Show body** in the menu **⋯** of the inspector.
-  5. Hide the body again, then click **Show all** in the ribbon's **Body visibility** group.
-- **Expected:** Step 1 selects the body and lights it up in the viewport. The inspector shows `pocket_block` with the line "Shown in the viewport.", and the rows File (`block.step`), Kind (`step`), Id (`b-494`), Faces (16) and Used by (`Top`). **⋯** has **Hide body**, **Isolate** and **Show all**; **Isolate** is greyed out: the block is the only body. After step 3 the block is hidden and the inspector says "Hidden in the viewport. It is still machined and simulated."; its menu and the ribbon now say **Show body**. Step 4 shows it again. Step 5 shows it again; **Show all** is then greyed out ("No body is hidden.").
+  5. Hide the body again, then click **Show all** in the ribbon's **Visibility** group.
+- **Expected:** Step 1 selects the body and lights it up in the viewport. The inspector shows `pocket_block` with the line "Shown in the viewport.", and the rows File (`block.step`), Kind (`step`), Id (`b-494`), Faces (16) and Used by (`Top`). **⋯** has **Hide body**, **Isolate** and **Show all**; **Isolate** is greyed out: the block is the only body. After step 3 the block is hidden and the inspector says "Hidden in the viewport. It is still machined and simulated."; its menu and the ribbon now say **Show body**. Step 4 shows it again. Step 5 shows it again; **Show all** is then greyed out ("Nothing is hidden.").
 - [ ] Pass
 
 ### UAT-MDL-03 Isolate one of two bodies

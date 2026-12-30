@@ -273,6 +273,51 @@ fn a_height_edits_its_reference_and_offset_apart() {
     assert!(!field(&tp_vm(&s, "t1"), "heights.retract").set);
 }
 
+/// Bottom of a 3-D roughing toolpath without a value shows where it really
+/// is: at the lowest picked face, or at the bottom of the model (#241).
+#[test]
+fn the_default_bottom_follows_the_picked_faces() {
+    use fluut_model::ToolpathTypeId::{OptimisedLoad3d, Pocket3d};
+    const BOTTOM: &str = "heights.bottom";
+    const FACES: &str = "geometry.drive_faces";
+    let pick = |sels: &[Sel]| Some(PValue::Selection(sels.to_vec()));
+    let (face, body) = (Sel::Face("f-1.2".into()), Sel::Body("b-1".into()));
+    for kind in [Pocket3d, OptimisedLoad3d] {
+        let mut j = opened("block");
+        j.add_toolpath("s1", kind);
+        j.wait();
+        let s = j.snapshot.clone().unwrap();
+        let id = s.project.setups[0].toolpaths.last().unwrap().id.clone();
+        let shown = |s: &Snapshot| {
+            let vm = tp_vm(s, &id);
+            let f = field(&vm, BOTTOM);
+            assert!(!f.set);
+            (height_of(&vm, BOTTOM).0, f.default_text.clone())
+        };
+        let whole = shown(&s);
+        assert_eq!(whole.0, "model_bottom");
+        let s = apply(
+            &mut j,
+            value_edit(&id, FACES, pick(std::slice::from_ref(&face))),
+        );
+        let picked = shown(&s);
+        assert_eq!(picked.0, "selection");
+        assert_ne!(picked.1, whole.1);
+        // A new offset keeps the reference that is shown.
+        assert_eq!(
+            height_edit(&s, &id, BOTTOM, None, Some("1")).unwrap(),
+            value_edit(
+                &id,
+                BOTTOM,
+                Some(PValue::Height(HeightSpec::new("selection", 1.0)))
+            )
+        );
+        // A whole body is no limit.
+        let both = pick(&[face.clone(), body.clone()]);
+        assert_eq!(shown(&apply(&mut j, value_edit(&id, FACES, both))), whole);
+    }
+}
+
 #[test]
 fn only_feed_offers_top_and_changing_its_offset_is_stored() {
     let mut j = opened("block");

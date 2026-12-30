@@ -169,6 +169,10 @@ pub fn request(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: 
 }
 
 fn run(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, next: Next) {
+    // Another project's toolpaths may have the same ids.
+    if matches!(next, Next::Open(_) | Next::New(..)) {
+        state.display.hidden_paths.clear();
+    }
     match next {
         Next::Open(path) => jobs.open(path),
         Next::New(path, units, machine) => jobs.new_project(path, units, &machine),

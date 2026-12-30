@@ -14,7 +14,7 @@ use super::shortcuts::{Chord, Keymap};
 use super::timeline::Strip;
 use super::tree;
 use super::view2d::View2d;
-use super::{Display, Selection, bodies};
+use super::{Display, Selection, bodies, paths};
 use crate::jobs::Jobs;
 use crate::posts::untested_note;
 use crate::scene::PathFrame;
@@ -195,6 +195,8 @@ pub enum Command {
     /// Show the simulated stock in place of the model's faces, or not
     /// (#214). A view option of the Simulate stage.
     ShowStock,
+    /// Show or hide every drawn toolpath (#247).
+    ShowToolpaths,
     /// Rename the selected Setup or toolpath (#27).
     Rename,
     MoveUp,
@@ -370,6 +372,7 @@ impl Command {
             Command::RollAnticlockwise,
             Command::MachineAxes,
             Command::ShowStock,
+            Command::ShowToolpaths,
             Command::Rename,
             Command::MoveUp,
             Command::MoveDown,
@@ -408,6 +411,7 @@ impl Command {
             self,
             Command::MachineAxes
                 | Command::ShowStock
+                | Command::ShowToolpaths
                 | Command::Measure
                 | Command::SectionView
                 | Command::Timeline
@@ -471,9 +475,17 @@ impl Command {
             Command::RollClockwise | Command::RollAnticlockwise => &[T::Background],
             // The viewport's menu has it as a view command too.
             Command::MachineAxes => &[T::Toolpath],
-            Command::ToggleBody => &[T::Body, T::Face, T::Edge, T::Artwork],
-            Command::IsolateBody => &[T::Body, T::Face, T::Edge],
-            Command::ShowAllBodies => &[T::Model, T::Body, T::Face, T::Edge, T::Background],
+            Command::ToggleBody => &[T::Body, T::Face, T::Edge, T::Artwork, T::Toolpath, T::Inlay],
+            Command::IsolateBody => &[T::Body, T::Face, T::Edge, T::Toolpath, T::Inlay],
+            Command::ShowAllBodies => &[
+                T::Model,
+                T::Body,
+                T::Face,
+                T::Edge,
+                T::Toolpath,
+                T::Inlay,
+                T::Background,
+            ],
             Command::NewFromTemplate => &[T::Setup, T::Toolpath, T::Face, T::Edge, T::Background],
             Command::SaveAsTemplate => &[T::Setup, T::Toolpath],
             Command::CentreArtwork | Command::TurnArtwork | Command::MirrorArtwork => &[T::Artwork],
@@ -577,6 +589,7 @@ impl Command {
             Command::RollAnticlockwise => "view.roll_ccw",
             Command::MachineAxes => "view.machine_axes",
             Command::ShowStock => "view.show_stock",
+            Command::ShowToolpaths => "view.show_toolpaths",
             Command::Rename => "selection.rename",
             Command::MoveUp => "selection.move_up",
             Command::MoveDown => "selection.move_down",
@@ -674,6 +687,7 @@ impl Command {
             Command::RollAnticlockwise => "ribbon-roll-ccw",
             Command::MachineAxes => "ribbon-machine-axes",
             Command::ShowStock => "ribbon-show-stock",
+            Command::ShowToolpaths => "ribbon-show-toolpaths",
             Command::Rename => "ribbon-rename",
             Command::MoveUp => "ribbon-move-up",
             Command::MoveDown => "ribbon-move-down",
@@ -783,6 +797,7 @@ impl Command {
             Command::RollAnticlockwise => "roll-ccw",
             Command::MachineAxes => "machine-axes",
             Command::ShowStock => "show-stock",
+            Command::ShowToolpaths => "show-toolpaths",
             Command::Rename => "rename",
             Command::MoveUp => "move-up",
             Command::MoveDown => "move-down",
@@ -889,6 +904,7 @@ impl Command {
                 | Command::AddInlay
                 | Command::OtherHalf
                 | Command::ShowStock
+                | Command::ShowToolpaths
                 | Command::Timeline
                 | Command::Grid
                 | Command::Snap
@@ -1139,8 +1155,14 @@ pub struct RibbonVm {
     pub body: Option<String>,
     /// That body is hidden.
     body_hidden: bool,
-    /// Some body is hidden.
+    /// Some body or toolpath is hidden.
     any_hidden: bool,
+    /// The row of the selected toolpath or half of an inlay.
+    path: Option<String>,
+    /// That one is hidden.
+    path_hidden: bool,
+    /// **Show toolpaths** is on.
+    paths_on: bool,
     /// Some body other than [`RibbonVm::body`] is shown.
     others_shown: bool,
     measuring: bool,
@@ -1307,6 +1329,9 @@ impl RibbonVm {
             body: None,
             body_hidden: false,
             any_hidden: false,
+            path: None,
+            path_hidden: false,
+            paths_on: !cx.display.paths_off,
             others_shown: false,
             measuring: cx.display.measure.is_some(),
             sectioning: cx.display.section.is_some(),
@@ -1342,6 +1367,14 @@ impl RibbonVm {
             if let Some(b) = &vm.body {
                 vm.body_hidden = hidden.contains(b);
                 vm.others_shown = bodies::others_shown(hidden, &all, b);
+            }
+            let rows = paths::all(s);
+            let d = cx.display;
+            vm.any_hidden |= rows.iter().any(|id| !d.draws_row(id));
+            vm.path = cx.selection.row_id().filter(|id| rows.contains(id));
+            if let Some(id) = &vm.path {
+                vm.path_hidden = !d.draws_row(id);
+                vm.others_shown = paths::others_shown(d, &rows, id);
             }
             vm.can_move_up = tree::step_edit(s, cx.selection, true).is_some();
             vm.can_move_down = tree::step_edit(s, cx.selection, false).is_some();
@@ -1403,6 +1436,12 @@ impl RibbonVm {
         vm
     }
 
+    /// The row of the selected toolpath or half, which Hide and Isolate are
+    /// for.
+    pub fn path(&self) -> Option<&str> {
+        self.path.as_deref()
+    }
+
     /// The groups of the stage; Cancel ends every stage, so a running job
     /// can be stopped from anywhere.
     fn layout(&self) -> Vec<(GroupId, Vec<Command>)> {
@@ -1423,10 +1462,7 @@ impl RibbonVm {
                         C::UpdateLinked,
                     ],
                 ),
-                (
-                    GroupId::Visibility,
-                    vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
-                ),
+                (GroupId::Visibility, Self::visibility_group()),
                 (GroupId::Inspect, vec![C::Measure, C::SectionView]),
             ],
             Stage::Setup => vec![
@@ -1470,6 +1506,7 @@ impl RibbonVm {
                     selected.push(C::OtherHalf);
                 }
                 g.push((GroupId::Selected, selected));
+                g.push((GroupId::Visibility, Self::visibility_group()));
                 g
             }
             Stage::Simulate => {
@@ -1487,8 +1524,9 @@ impl RibbonVm {
                 // The timeline scrubs the simulation; the toolpaths' two
                 // drawings only where there are two.
                 let mut show = self.show_group().map_or_else(Vec::new, |(_, c)| c);
-                show.extend([C::ShowStock, C::Timeline]);
+                show.extend([C::ShowStock, C::ShowToolpaths, C::Timeline]);
                 g.push((GroupId::Show, show));
+                g.push((GroupId::Visibility, Self::visibility_group()));
                 g
             }
             Stage::Post => vec![(GroupId::Output, vec![C::Post, C::ChoosePost])],
@@ -1537,6 +1575,12 @@ impl RibbonVm {
             .then(|| (GroupId::Show, vec![Command::MachineAxes]))
     }
 
+    /// Hide, Isolate and Show all: of bodies and of toolpaths.
+    fn visibility_group() -> Vec<Command> {
+        use Command as C;
+        vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies]
+    }
+
     /// What lies on the machine; for a Sheet also how it is looked at.
     fn workpiece_group(&self) -> Vec<Command> {
         let mut g = vec![Command::Stock, Command::WorkZero, Command::AddFixtureMenu];
@@ -1567,6 +1611,7 @@ impl RibbonVm {
             Command::MachineAxes => self.machine_axes,
             // Whether the stock is shown: on this stage only (#214).
             Command::ShowStock => self.stage == Stage::Simulate && self.show_stock,
+            Command::ShowToolpaths => self.paths_on,
             Command::Measure => self.measuring,
             Command::SectionView => self.sectioning,
             Command::Timeline => self.strip.full(),
@@ -1589,6 +1634,13 @@ impl RibbonVm {
                 "ribbon-hide-artwork"
             } else {
                 "ribbon-show-artwork"
+            });
+        }
+        if c == Command::ToggleBody && self.path.is_some() {
+            return tr(if self.path_hidden {
+                "ribbon-show-toolpath"
+            } else {
+                "ribbon-hide-toolpath"
             });
         }
         if c == Command::ToggleBody && self.body_hidden {
@@ -1653,6 +1705,9 @@ impl RibbonVm {
         }
         if c == Command::ShowStock {
             tooltip = tr("ribbon-show-stock-tooltip");
+        }
+        if c == Command::ShowToolpaths {
+            tooltip = tr("ribbon-show-toolpaths-tooltip");
         }
         if c == Command::Timeline {
             tooltip = tr("ribbon-timeline-tooltip");
@@ -1761,9 +1816,12 @@ impl RibbonVm {
             Command::RollClockwise | Command::RollAnticlockwise => Some("why-flat"),
             Command::Timeline => Some("timeline-low"),
             Command::Post if !self.has_post() => Some("why-no-post"),
-            Command::ToggleBody | Command::IsolateBody if self.body.is_none() => {
+            Command::ToggleBody | Command::IsolateBody
+                if self.body.is_none() && self.path.is_none() =>
+            {
                 Some("why-no-body")
             }
+            Command::IsolateBody if self.path.is_some() => Some("why-isolated-toolpath"),
             Command::IsolateBody => Some("why-isolated"),
             Command::ShowAllBodies => Some("why-none-hidden"),
             Command::CalculateSelected if self.selected_toolpaths.is_empty() => {
@@ -1793,6 +1851,7 @@ impl RibbonVm {
                 | Command::RollAnticlockwise
                 | Command::MachineAxes
                 | Command::ShowStock
+                | Command::ShowToolpaths
                 | Command::LibraryMachines
                 | Command::LibraryTools
                 | Command::LibraryPosts
@@ -1947,6 +2006,7 @@ impl RibbonVm {
                 vec![C::NewFromTemplate, C::SaveAsTemplate],
                 vec![C::Rename, C::Duplicate, C::ToggleEnabled],
                 vec![C::MoveUp, C::MoveDown],
+                vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
                 vec![C::MachineAxes],
                 vec![C::ConfirmPicks],
                 vec![C::Delete],
@@ -1956,6 +2016,7 @@ impl RibbonVm {
                 vec![C::OtherHalf],
                 vec![C::AddTool, C::OneTool],
                 vec![C::Rename, C::Duplicate, C::ToggleEnabled],
+                vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::Delete],
             ],
@@ -2006,6 +2067,7 @@ impl RibbonVm {
                 C::RollAnticlockwise,
                 C::MachineAxes,
                 C::ShowStock,
+                C::ShowToolpaths,
                 C::Measure,
                 C::SectionView,
             ];
@@ -2163,8 +2225,14 @@ impl RibbonVm {
             // It needs no project and no worker.
             Command::OpenDataFolder => self.has_data_dir,
             // View states: a job does not stop them.
-            Command::ToggleBody => self.open && (self.body.is_some() || !self.artwork.is_empty()),
-            Command::IsolateBody => self.open && self.body.is_some() && self.others_shown,
+            Command::ShowToolpaths => self.open,
+            Command::ToggleBody => {
+                self.open
+                    && (self.body.is_some() || self.path.is_some() || !self.artwork.is_empty())
+            }
+            Command::IsolateBody => {
+                self.open && (self.body.is_some() || self.path.is_some()) && self.others_shown
+            }
             Command::ShowAllBodies => self.open && self.any_hidden,
             Command::Measure | Command::SectionView => self.open,
             // They open a window; the window's buttons start the job.

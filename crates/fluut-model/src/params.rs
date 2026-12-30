@@ -64,6 +64,31 @@ impl Params {
         }
     }
 
+    /// Whether the picked faces limit where the toolpath cuts: the 3-D
+    /// roughing types clear the stock over them only (D15b §4). Without a
+    /// pick, and with a whole body among the picks, there is no such limit.
+    pub fn limited_to_faces(&self) -> bool {
+        let rough = matches!(
+            self.kind,
+            ToolpathTypeId::Pocket3d | ToolpathTypeId::OptimisedLoad3d
+        );
+        rough
+            && matches!(self.get("geometry.drive_faces"), Some(PValue::Selection(s))
+                if !s.is_empty() && !s.iter().any(|s| matches!(s, Sel::Body(_))))
+    }
+
+    /// The default of the field at `path` for this toolpath: never
+    /// [`DefaultRule::ByFaces`], but the constant it means here.
+    pub fn default_of(&self, path: &str) -> Option<DefaultRule> {
+        Params::meta(self.kind, path).map(|m| match m.default {
+            DefaultRule::ByFaces { picked, .. } if self.limited_to_faces() => {
+                DefaultRule::Const(picked)
+            }
+            DefaultRule::ByFaces { whole, .. } => DefaultRule::Const(whole),
+            d => d,
+        })
+    }
+
     /// Every leaf field of the type with its path, in canonical order.
     pub fn leaf_fields(kind: ToolpathTypeId) -> Vec<(String, &'static FieldMeta)> {
         let mut out = Vec::new();

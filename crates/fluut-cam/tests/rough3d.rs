@@ -12,6 +12,7 @@ use fluut_cam::section::Sectioner;
 use fluut_cam::stock::LayeredStock;
 use fluut_geom::Point2;
 use support::cam::*;
+use support::prisms::{Prism, Prisms};
 use support::step;
 
 fn block_stock() -> Stock {
@@ -328,5 +329,54 @@ fn levels_whose_section_does_not_close_are_cut_as_the_one_below() {
                 assert!(out > 2.98, "{kind}: {p:?}");
             }
         }
+    }
+}
+
+/// Rooms with walls all round are cut one after the other on a level, each
+/// time the nearest that is left, and the next level begins in the room where
+/// the last one ended (#245).
+#[test]
+fn the_nearest_room_is_cut_next() {
+    let (nx, ny, room, wall) = (4, 3, 20.0, 4.0);
+    let pitch = room + wall;
+    let (w, d) = (f64::from(nx) * pitch + wall, f64::from(ny) * pitch + wall);
+    let along = |n: i32| (0..=n).map(move |k| f64::from(k) * pitch + 0.5 * wall);
+    let mut walls: Vec<Prism> = (along(nx))
+        .map(|x| Prism::block([x, 0.5 * d], wall, d, 0.0, 20.0))
+        .collect();
+    walls.extend(along(ny).map(|y| Prism::block([0.5 * w, y], w, wall, 0.0, 20.0)));
+    let g = Prisms(walls).geometry();
+    let stock = Stock::new([0.0, 0.0, 0.0], [w, d, 20.0]);
+    for (kind, passes) in [
+        ("pocket_3d", "step_down = 5"),
+        ("optimised_load_3d", "step_down = 5\noptimal_load = 1.5"),
+    ] {
+        let t = tp(kind, "f6", &format!("[passes]\n{passes}\n"));
+        let r = run(&g, &t, stock);
+        // The rooms in the order in which they are cut.
+        let mut rooms: Vec<(f64, [i32; 2])> = Vec::new();
+        for s in cuts(&r) {
+            let p = end(s);
+            let at = [p.x(), p.y()].map(|v| (v / pitch) as i32);
+            let new = (rooms.last()).is_none_or(|l| l.1 != at || (l.0 - p.z()).abs() > 1e-6);
+            let flat = (start(s).z() - p.z()).abs() < 1e-9;
+            if new && flat {
+                rooms.push((p.z(), at));
+            }
+        }
+        let levels = cut_levels(&r).len();
+        assert_eq!(rooms.len(), levels * 12, "{kind}: {rooms:?}");
+        let mut far = 0;
+        for q in rooms.windows(2) {
+            let by = |k: usize| (q[1].1[k] - q[0].1[k]).abs();
+            let steps = by(0).max(by(1));
+            if q[0].0 == q[1].0 {
+                far += i32::from(steps > 1);
+            } else {
+                assert_eq!(steps, 0, "{kind}: a level begins in another room: {q:?}");
+            }
+        }
+        // Always the nearest can leave a room out that is then far away.
+        assert!(far <= levels as i32, "{kind}: {far} long ways: {rooms:?}");
     }
 }

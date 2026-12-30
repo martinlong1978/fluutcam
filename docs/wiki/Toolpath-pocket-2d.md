@@ -4,6 +4,8 @@
 
 Type id `pocket_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
+**2D pocket or 3D pocket?** Use 2D pocket for an area with upright walls and a flat floor: you pick the floor or its outline, and the tool goes straight down to that depth. Use [3D pocket](Toolpath-pocket-3d) where the floor or the walls slope or curve, or where one toolpath is to clear floors at several depths: you pick the faces, and at each level the tool goes only where the model leaves room for it. 3D pocket takes longer to calculate.
+
 Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick, and cuts a part of the model that hangs over the floor or stands in the way: a warning then gives the depth and the place. **Bottom** at `Selection` needs each picked loop to be at one height. A loop that steps down or slopes, for example round the end of a channel in the floor, does not say how deep to cut: the message on the **Bottom** row names the offsets from Model top of its highest and lowest edge, and you choose one of them or type another. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
@@ -69,7 +71,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Stepover | `passes.stepover` | mm | from the tool's cutting data (`stepover`) | How far the tool moves sideways between neighbouring passes. Allowed: (0, D]. Depends on: tool, material. |
 | Step down | `passes.step_down` | mm | from the tool's cutting data (`step_down`) | How deep each level cuts. Allowed: > 0. Depends on: tool, material. |
 | Direction | `passes.direction` | `climb`, `conventional` | `climb` | Which way the tool travels. `climb` has the material on the right of the tool as it moves (with a clockwise spindle), `conventional` the opposite. `zigzag` alternates direction on every pass, and `any`, `selection` and `reversed` follow the curves as selected. |
-| Offset order | `passes.offset_order` | `inside_out`, `outside_in` | `inside_out` | For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Depends on: `pattern` = `offset`. |
+| Offset order | `passes.offset_order` | `inside_out`, `outside_in` | `inside_out` | For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Where the area divides into several places, this is the order in each of them: one place is cleared before the tool goes to the next. Depends on: `pattern` = `offset`. |
 | Pass angle | `passes.pass_angle_deg` | degrees | 0 | The angle of straight passes, in degrees from the X axis. Allowed: any; stored as given, used mod 180. Depends on: `pattern` = `raster`. |
 | Pass layout | `passes.pass_layout` | `even`, `fixed_from_edge` | `even` | `even` spaces the passes equally, so no gap is bigger than asked for. `fixed_from_edge` starts at the edge and leaves what is left over at the end. |
 | Order of pockets | `passes.pocket_order` | `selection`, `shortest` | `selection` | Which pocket of a level comes next: the one picked next (`selection`), or the ones that make the way between them short (`shortest`). |

@@ -307,14 +307,23 @@ fn value_text(v: &PValue, kind: FieldKind, unit: DisplayUnit) -> String {
 
 /// The default as a value, when it is a constant.
 fn const_value(m: &FieldMeta) -> Option<PValue> {
-    match m.default {
-        DefaultRule::Const(ConstVal::Num(v)) => Some(PValue::Num(Num::float(v))),
-        DefaultRule::Const(ConstVal::Bool(b)) => Some(PValue::Bool(b)),
-        DefaultRule::Const(ConstVal::Str(s)) => Some(PValue::Enum(s.to_owned())),
-        DefaultRule::Const(ConstVal::Height(r, o)) => {
-            Some(PValue::Height(fluut_model::HeightSpec::new(r, o)))
-        }
-        _ => None,
+    let (DefaultRule::Const(v) | DefaultRule::ByFaces { whole: v, .. }) = m.default else {
+        return None;
+    };
+    Some(match v {
+        ConstVal::Num(v) => PValue::Num(Num::float(v)),
+        ConstVal::Bool(b) => PValue::Bool(b),
+        ConstVal::Str(s) => PValue::Enum(s.to_owned()),
+        ConstVal::Height(r, o) => PValue::Height(HeightSpec::new(r, o)),
+    })
+}
+
+/// `m`, the field at `path`, with the default that it has in this toolpath:
+/// some depend on what is picked.
+fn as_in(p: &Params, path: &str, m: &FieldMeta) -> FieldMeta {
+    FieldMeta {
+        default: p.default_of(path).unwrap_or(m.default),
+        ..*m
     }
 }
 
@@ -367,7 +376,7 @@ impl Cx<'_> {
     fn default_text(&self, m: &FieldMeta) -> String {
         let value = match m.default {
             DefaultRule::None => return tr("inspector-default-none"),
-            DefaultRule::Const(_) => {
+            DefaultRule::Const(_) | DefaultRule::ByFaces { .. } => {
                 let v = const_value(m).expect("constant");
                 match (&v, display(m.kind, self.unit).0) {
                     (PValue::Num(n), Some(_)) => num_with_unit(n.v, m.kind, self.unit),
@@ -443,6 +452,7 @@ impl Cx<'_> {
 
     fn field(&self, path: String, m: &FieldMeta) -> FieldVm {
         let kind = self.tp.kind();
+        let m = &as_in(&self.tp.params, &path, m);
         let local = self.tp.params.get(&path);
         let help = field_help_id(kind.as_str(), &path);
         // One that is set where it must not be shows, to be mended.
@@ -767,6 +777,7 @@ pub fn height_edit(
 ) -> Result<Edit, String> {
     let (_, tp) = snap.project.toolpath(toolpath).ok_or("no toolpath")?;
     let m = Params::meta(tp.kind(), path).ok_or("no field")?;
+    let m = &as_in(&tp.params, path, m);
     let now = match tp.params.get(path).cloned().or_else(|| const_value(m)) {
         Some(PValue::Height(h)) => Some(h),
         _ => None,

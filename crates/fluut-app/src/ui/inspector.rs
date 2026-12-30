@@ -694,6 +694,9 @@ fn toolpath(
     let (jobs, state, dialogs) = run_with;
     title(ui, &t.title, (jobs, state, dialogs));
     ui.label(egui::RichText::new(&t.subtitle).color(c(p.weak_text)));
+    if !state.display.draws_row(&t.id) {
+        ui.label(egui::RichText::new(tr("toolpath-hidden")).color(c(p.weak_text)));
+    }
     super::linked::broken_banner(ui, jobs, state, &t.id);
     for d in &t.general {
         if d.places.is_empty() {

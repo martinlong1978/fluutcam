@@ -3,6 +3,8 @@
 //! `pocket_2d` (D09 §2.2, D15 §4): clears closed regions in Z steps with
 //! offset rings or a zig-zag raster and a final contour.
 
+mod order;
+
 use super::boundary::boundary_region;
 use super::contour::places;
 use super::contour_2d::selection_z;
@@ -15,7 +17,7 @@ use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
-use crate::region::{Inside, Region2, RegionFailure, Seg2, catch_quiet};
+use crate::region::{Inside, Loop2, Region2, RegionFailure, Seg2, catch_quiet};
 use crate::stock::{StockFrame, rest_level, rest_material};
 use crate::toolpath::{
     CamError, Generated, Prepared, Role, StrategyInput, ToolpathType, prepare, tag,
@@ -28,6 +30,8 @@ use fluut_model::resolve::{
     Pocket2d as Pocket2dParams, WallPass, resolve,
 };
 use fluut_path::ToolpathResult;
+pub(crate) use order::{Passes, first_least};
+use rayon::prelude::*;
 
 #[derive(Debug)]
 pub struct Pocket2d;
@@ -38,6 +42,8 @@ type LevelPlan = Vec<Vec<(usize, Path2)>>;
 
 /// Safety cap on rings per level.
 const MAX_RINGS: usize = 10_000;
+/// How many rings are offset together.
+const AT_ONCE: usize = 16;
 
 impl ToolpathType for Pocket2d {
     fn id(&self) -> ToolpathTypeId {
@@ -140,8 +146,12 @@ impl ToolpathType for Pocket2d {
             wall_pass: place.filter(|_| wa == 0.0),
             ..pk.clone()
         };
-        let area_paths =
-            |a: &Region2| area_passes(a, &own, stepover, p.passes.pass_layout, tol, input.monitor);
+        let near = input.near();
+        // Levels share their passes, so where the tool comes from is not known.
+        let area_paths = |a: &Region2| {
+            let layout = p.passes.pass_layout;
+            area_passes(a, &own, stepover, d, layout, tol, input.monitor).in_order(None, near)
+        };
         // With rest machining each level clears only the tool-centre
         // positions within R of the stock left between it and the level
         // above (D15 §4); levels that meet the same stock share passes.
@@ -226,7 +236,6 @@ impl ToolpathType for Pocket2d {
             plans.push(own);
         }
         let mut cuts = Vec::new();
-        let near = input.near();
         let mut prev_end: Option<Point2> = None;
         let mut emit = |[ki, li, ai]: [usize; 3], cuts: &mut Vec<Cut>| {
             let Level { z, from, .. } = lays[ki][li];
@@ -645,33 +654,32 @@ pub(super) fn inside(a: &Region2) -> Point2 {
 /// The passes of one area `a` of the tool-centre region at one level,
 /// before Z: offset rings or a raster with a final contour (D15 §4.1). The
 /// way round the area is first or last, or left out, as `wall_pass` says.
+/// `wide` is the diameter of the tool.
 pub(crate) fn area_passes(
     a: &Region2,
     pk: &Pocket2dParams,
     stepover: f64,
+    wide: f64,
     layout: PassLayout,
     tol: f64,
     mon: Option<&dyn crate::Monitor>,
-) -> Vec<Path2> {
+) -> Passes {
     let climb = pk.direction == CutDirection::Climb;
-    let orient = |path: Path2| if climb { path } else { path.reversed() };
-    let mut v = Vec::new();
-    let mut wall = Vec::new();
+    let orient = |l: &Loop2| {
+        let path = Path2::from_loop(l);
+        if climb { path } else { path.reversed() }
+    };
+    let place = pk.wall_pass.unwrap_or(match (pk.pattern, pk.offset_order) {
+        (Pattern::Offset, OffsetOrder::OutsideIn) => WallPass::First,
+        _ => WallPass::Last,
+    });
     match pk.pattern {
-        Pattern::Offset => {
-            let rings = offset_rings(a, stepover, tol, mon);
-            let mut rings: Vec<Vec<Path2>> = rings
-                .iter()
-                .map(|ls| ls.iter().map(|l| orient(Path2::from_loop(l))).collect())
-                .collect();
-            if !rings.is_empty() {
-                wall = rings.remove(0);
-            }
-            if pk.offset_order == OffsetOrder::InsideOut {
-                rings.reverse();
-            }
-            v.extend(rings.into_iter().flatten());
-        }
+        Pattern::Offset => Passes::rings(
+            &rings(a, stepover, tol, mon),
+            orient,
+            pk.offset_order == OffsetOrder::InsideOut,
+            place,
+        ),
         Pattern::Raster => {
             let ang = pk.pass_angle_deg.to_radians();
             let (sn, cs) = libm::sincos(ang);
@@ -682,49 +690,64 @@ pub(crate) fn area_passes(
                 PassLayout::Even => layout_even(lo, hi, stepover),
                 PassLayout::FixedFromEdge => layout_fixed(lo, hi, stepover),
             };
-            let mut k = 0;
-            for off in pos {
+            let line = |off: f64| {
                 crate::monitor::check(mon);
                 let o = Point2::new(n.x() * off, n.y() * off);
-                let mut lines: Vec<Path2> = a
-                    .clip_line(o, u)
-                    .into_iter()
-                    .filter(|(t0, t1)| t1 - t0 > tol)
-                    .map(|(t0, t1)| {
-                        Path2::open(vec![Seg2 {
-                            a: o + u * t0,
-                            b: o + u * t1,
-                            bulge: 0.0,
-                        }])
-                    })
-                    .collect();
-                if k % 2 == 1 {
-                    lines.reverse();
-                    lines = lines.into_iter().map(|l| l.reversed()).collect();
+                let on = a.clip_line(o, u).into_iter();
+                let pieces = on.filter(|(t0, t1)| t1 - t0 > tol).map(|(t0, t1)| {
+                    let path = Path2::open(vec![Seg2 {
+                        a: o + u * t0,
+                        b: o + u * t1,
+                        bulge: 0.0,
+                    }]);
+                    (t0, t1, path)
+                });
+                order::Line {
+                    off,
+                    pieces: pieces.collect(),
                 }
-                if !lines.is_empty() {
-                    k += 1;
-                }
-                v.extend(lines);
-            }
-            wall.extend(a.loops.iter().map(|l| orient(Path2::from_loop(l))));
+            };
+            let lines = pos.into_iter().map(line).collect();
+            let wall = a.loops.iter().map(orient).collect();
+            Passes::lines(lines, wide, wall, place)
         }
-    }
-    let place = pk.wall_pass.unwrap_or(match (pk.pattern, pk.offset_order) {
-        (Pattern::Offset, OffsetOrder::OutsideIn) => WallPass::First,
-        _ => WallPass::Last,
-    });
-    match place {
-        WallPass::First => wall.into_iter().chain(v).collect(),
-        WallPass::Last => v.into_iter().chain(wall).collect(),
-        WallPass::None => v,
     }
 }
 
 /// Whether [`offset_rings`] stopped before it had covered the region.
-pub(super) fn rings_end(rings: &[Vec<crate::region::Loop2>]) -> bool {
+pub(super) fn rings_end(rings: &[Vec<Loop2>]) -> bool {
     rings.len() >= MAX_RINGS
 }
+
+/// Offset rings of the tool-centre region `a`, outermost first: those of
+/// [`rings`], the loops between two rings after the outer one of them.
+pub(super) fn offset_rings(
+    a: &Region2,
+    s: f64,
+    tol: f64,
+    mon: Option<&dyn crate::Monitor>,
+) -> Vec<Vec<Loop2>> {
+    let mut out = Vec::new();
+    for r in rings(a, s, tol, mon) {
+        out.push(r.region.loops);
+        if !r.extra.is_empty() {
+            out.push(r.extra);
+        }
+    }
+    out
+}
+
+/// One of the offset rings of a region.
+#[derive(Debug)]
+struct Ring {
+    /// What is left of the region at this offset.
+    region: Region2,
+    /// The same half a stepover further in, and which of its loops are passes.
+    half: Region2,
+    extra: Vec<Loop2>,
+}
+
+type Rings = Vec<Ring>;
 
 /// Offset rings of the tool-centre region `a`, outermost first: rings at
 /// −k·s until the region is empty (D09 §2.2). Where a part of the region
@@ -732,46 +755,55 @@ pub(super) fn rings_end(rings: &[Vec<crate::region::Loop2>]) -> bool {
 /// middle), the loops of the ring at −(k + ½)·s that pass through that part
 /// are added after ring k, so no point is more than s/2 from a pass
 /// (D08 §11 stepover test).
-pub(super) fn offset_rings(
-    a: &Region2,
-    s: f64,
-    tol: f64,
-    mon: Option<&dyn crate::Monitor>,
-) -> Vec<Vec<crate::region::Loop2>> {
-    let mut levels = Vec::new();
-    let mut cur = a.clone();
-    while !cur.is_empty() && levels.len() < MAX_RINGS {
-        crate::monitor::check(mon);
-        levels.push(cur);
-        cur = a.offset(-(levels.len() as f64) * s);
+fn rings(a: &Region2, s: f64, tol: f64, mon: Option<&dyn crate::Monitor>) -> Rings {
+    let mut levels = vec![a.clone()];
+    // Each ring is offset from `a` itself, so several are made at once.
+    'all: while levels.len() < MAX_RINGS && !a.is_empty() {
+        let first = levels.len();
+        let next: Vec<Result<Region2, RegionFailure>> = (first..first + AT_ONCE)
+            .into_par_iter()
+            .map(|k| {
+                crate::monitor::check(mon);
+                a.try_offset(-(k as f64) * s)
+            })
+            .collect();
+        for r in next {
+            let r = r.unwrap_or_else(|e| e.raise());
+            if r.is_empty() || levels.len() == MAX_RINGS {
+                break 'all;
+            }
+            levels.push(r);
+        }
     }
-    let mut out = Vec::new();
-    for k in 0..levels.len() {
+    let extra = |k: usize| -> Result<(Region2, Vec<Loop2>), RegionFailure> {
         crate::monitor::check(mon);
-        out.push(levels[k].loops.clone());
-        let half = levels[k].offset(-0.5 * s);
+        let half = levels[k].try_offset(-0.5 * s)?;
         if half.is_empty() {
-            continue;
+            return Ok((half, Vec::new()));
         }
         let left = match levels.get(k + 1) {
-            Some(next) => half.subtract(&next.offset(0.5 * s + 1e-6)),
+            Some(next) => half.try_subtract(&next.try_offset(0.5 * s + 1e-6)?)?,
             None => half.clone(),
         };
         if left.area().abs() <= tol * s {
-            continue;
+            return Ok((half, Vec::new()));
         }
-        let extra: Vec<_> = half
-            .loops
-            .iter()
-            .filter(|l| {
-                l.segs()
-                    .any(|sg| left.contains(sg.point_at(0.5)) != Inside::Out)
-            })
-            .cloned()
-            .collect();
-        if !extra.is_empty() {
-            out.push(extra);
+        let passes = |l: &&Loop2| {
+            l.segs()
+                .any(|sg| left.contains(sg.point_at(0.5)) != Inside::Out)
+        };
+        let extra = half.loops.iter().filter(passes).cloned().collect();
+        Ok((half, extra))
+    };
+    let extras: Vec<_> = (0..levels.len()).into_par_iter().map(extra).collect();
+    let all = levels.iter().cloned().zip(extras);
+    all.map(|(region, extra)| {
+        let (half, extra) = extra.unwrap_or_else(|e| e.raise());
+        Ring {
+            region,
+            half,
+            extra,
         }
-    }
-    out
+    })
+    .collect()
 }

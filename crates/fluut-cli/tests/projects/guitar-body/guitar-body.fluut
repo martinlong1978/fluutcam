@@ -25,23 +25,26 @@ zero        = { method = "stock_top_corner", corner = "front_left" }
   id   = "t5"
   name = "3D pocket 1"
   type = "pocket_3d"
-  tool = "fluut/starter#flat-6"
+  tool = "fluut/starter#ball-6"
 
     [setup.toolpath.geometry]
-    drive_faces = [{ face = "f-12019.26" }, { face = "f-12019.67" }, { face = "f-12019.27" }, { face = "f-12019.39" }]
+    drive_faces = [{ face = "f-12019.67" }, { face = "f-12019.26" }, { face = "f-12019.27" }]
 
   [[setup.toolpath]]
   id   = "t1"
-  name = "2D pocket 1"
+  name = "Pickups"
   type = "pocket_2d"
   tool = "fluut/starter#flat-6"
 
     [setup.toolpath.geometry]
-    drive_faces = [{ face = "f-12019.67" }]
+    drive_curves = [{ edge = "e-12019.194" }, { edge = "e-12019.202" }, { edge = "e-12019.163" }, { edge = "e-12019.166" }, { edge = "e-12019.168" }, { edge = "e-12019.170" }, { edge = "e-12019.172" }, { edge = "e-12019.174" }, { edge = "e-12019.176" }, { edge = "e-12019.178" }, { edge = "e-12019.180" }, { edge = "e-12019.182" }, { edge = "e-12019.184" }, { edge = "e-12019.186" }, { edge = "e-12019.188" }, { edge = "e-12019.190" }, { edge = "e-12019.192" }, { edge = "e-12019.195" }, { edge = "e-12019.89" }, { edge = "e-12019.88" }, { edge = "e-12019.197" }, { edge = "e-12019.199" }, { edge = "e-12019.201" }, { edge = "e-12019.77" }, { edge = "e-12019.78" }, { edge = "e-12019.79" }]
+
+    [setup.toolpath.heights]
+    bottom = { ref = "model_top", offset = -15.0 }
 
   [[setup.toolpath]]
   id   = "t2"
-  name = "2D pocket 1 copy"
+  name = "Neck pocket"
   type = "pocket_2d"
   tool = "fluut/starter#flat-6"
 
@@ -50,7 +53,7 @@ zero        = { method = "stock_top_corner", corner = "front_left" }
 
   [[setup.toolpath]]
   id   = "t3"
-  name = "2D pocket 1 copy copy"
+  name = "Electronics chamber"
   type = "pocket_2d"
   tool = "fluut/starter#flat-6"
 
@@ -59,7 +62,7 @@ zero        = { method = "stock_top_corner", corner = "front_left" }
 
   [[setup.toolpath]]
   id   = "t4"
-  name = "2D pocket 1 copy copy copy"
+  name = "Jack chamber"
   type = "pocket_2d"
   tool = "fluut/starter#flat-6"
 
@@ -68,12 +71,211 @@ zero        = { method = "stock_top_corner", corner = "front_left" }
 
 [[pick]]
 of    = "t1"
-field = "geometry.drive_faces"
-id    = "f-12019.67"
-kind  = "plane"
+field = "geometry.drive_curves"
+id    = "e-12019.163"
+kind  = "line"
 in    = "g1"
-dir   = [0, 0, 1]
-at    = [-44.299706, 165.828054, -15, 44.637234, 310.5, -15, 1.396594, 233.121913, -15, 773.35285]
+at    = [6.722136, 251.227574, -15, 34, 251.227574, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.166"
+kind  = "line"
+in    = "g1"
+at    = [6.722136, 282.227574, -15, 6.722136, 251.227574, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.168"
+kind  = "line"
+in    = "g1"
+at    = [36.665836, 290.250964, -15, 6.722136, 282.227574, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.170"
+kind  = "arc"
+in    = "g1"
+at    = [34, 310.5, -15, 40.791262, 307.94395, -15, 44.211882, 301.54442, -15, 42.564137, 294.477627, -15, 36.665836, 290.250964, -15, 29.660923]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.172"
+kind  = "line"
+in    = "g1"
+at    = [-34, 310.5, -15, 34, 310.5, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.174"
+kind  = "arc"
+in    = "g1"
+at    = [-36.665836, 290.250964, -15, -42.564137, 294.477627, -15, -44.211882, 301.54442, -15, -40.791262, 307.94395, -15, -34, 310.5, -15, 29.660923]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.176"
+kind  = "line"
+in    = "g1"
+at    = [-6.722136, 282.227574, -15, -36.665836, 290.250964, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.178"
+kind  = "line"
+in    = "g1"
+at    = [-6.722136, 251.227574, -15, -6.722136, 282.227574, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.180"
+kind  = "line"
+in    = "g1"
+at    = [-34, 251.227574, -15, -6.722136, 251.227574, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.182"
+kind  = "arc"
+in    = "g1"
+at    = [-36.665836, 230.978538, -15, -42.564137, 235.2052, -15, -44.211882, 242.271993, -15, -40.791262, 248.671524, -15, -34, 251.227574, -15, 29.660923]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.184"
+kind  = "line"
+in    = "g1"
+at    = [-6.722136, 222.955147, -15, -36.665836, 230.978538, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.186"
+kind  = "line"
+in    = "g1"
+at    = [-6.722136, 196.255147, -15, -6.722136, 222.955147, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.188"
+kind  = "line"
+in    = "g1"
+at    = [-31.222136, 200.575158, -15, -6.722136, 196.255147, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.190"
+kind  = "arc"
+in    = "g1"
+at    = [-37.36368, 181.096668, -15, -42.43842, 186.283347, -15, -42.833996, 193.528908, -15, -38.354076, 199.237231, -15, -31.222136, 200.575158, -15, 29.660923]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.192"
+kind  = "line"
+in    = "g1"
+at    = [-12.440216, 169.474666, -15, -37.36368, 181.096668, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.194"
+kind  = "line"
+in    = "g1"
+at    = [8.240747, 165.828054, -15, -12.440216, 169.474666, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.195"
+kind  = "line"
+in    = "g1"
+at    = [38.624685, 168.486304, -15, 8.240747, 165.828054, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.197"
+kind  = "line"
+in    = "g1"
+at    = [6.722136, 193.884559, -15, 44.637234, 187.199105, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.199"
+kind  = "line"
+in    = "g1"
+at    = [6.722136, 222.955147, -15, 6.722136, 193.884559, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.201"
+kind  = "line"
+in    = "g1"
+at    = [36.665836, 230.978538, -15, 6.722136, 222.955147, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.202"
+kind  = "arc"
+in    = "g1"
+at    = [34, 251.227574, -15, 40.791262, 248.671524, -15, 44.211882, 242.271993, -15, 42.564137, 235.2052, -15, 36.665836, 230.978538, -15, 29.660923]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.77"
+kind  = "curve"
+in    = "g1"
+at    = [36.118184, 174.282185, -15, 36.10739, 174.793455, -17.47162, 36.230967, 176.216608, -19.552351, 36.82535, 178.252779, -20.912162, 38.1021, 180.380326, -21.35, 10.164953]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.78"
+kind  = "curve"
+in    = "g1"
+at    = [38.1021, 180.380326, -21.35, 38.229958, 180.535208, -21.347566, 38.361158, 180.687122, -21.340459, 38.495546, 180.835943, -21.328885, 38.632998, 180.981536, -21.313025, 0.803414]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.79"
+kind  = "ellipse"
+in    = "g1"
+at    = [38.632998, 180.981536, -21.313025, 40.351368, 182.760961, -20.730459, 41.867776, 184.331247, -19.434438, 42.966171, 185.468669, -17.455329, 43.38037, 185.897584, -15, 10.200364]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.88"
+kind  = "line"
+in    = "g1"
+at    = [44.637234, 187.199105, -15, 43.38037, 185.897584, -15]
+
+[[pick]]
+of    = "t1"
+field = "geometry.drive_curves"
+id    = "e-12019.89"
+kind  = "arc"
+in    = "g1"
+at    = [36.118184, 174.282185, -15, 36.342593, 172.687137, -15, 36.847282, 171.157568, -15, 37.616148, 169.742246, -15, 38.624685, 168.486304, -15, 6.451698]
 
 [[pick]]
 of    = "t2"
@@ -119,15 +321,6 @@ kind  = "sphere"
 in    = "g1"
 dir   = [-1]
 at    = [-10.982698, 181.662233, -21.349308, -3.530813, 194.26575, -15, -6.623832, 188.266716, -17.021058, 39.896155, -4.633479, 187.915762, -15, 6.35]
-
-[[pick]]
-of    = "t5"
-field = "geometry.drive_faces"
-id    = "f-12019.39"
-kind  = "plane"
-in    = "g1"
-dir   = [0, 0, 1]
-at    = [36.107057, 111.075081, -38, 140.121779, 221.386157, -38, 92.218865, 165.30599, -38, 319.964339]
 
 [[pick]]
 of    = "t5"

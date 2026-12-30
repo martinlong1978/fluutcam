@@ -1657,3 +1657,45 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Set **Bottom** back to **Selection**, leave out the edges of the channel and pick the edges of the floor alone, at one height. Calculate.
 - **Expected:** Step 1: no toolpath. The error `cam.geometry.chain_heights` is on the **Bottom** row, with the two heights, the place of the lowest and both offsets from Model top. Step 2: the pocket is cut down to the floor and nowhere deeper. Step 3: it calculates without the error.
 - [ ] Pass
+
+### UAT-TP-231 A pocket is cleared one place after the other
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`), or a model with a pocket that has several wide rooms joined by narrower ones.
+- **Steps:**
+  1. Select a **2D pocket** or **3D pocket** on it, with **Pattern** at `offset`, and calculate it. Look at the rapid moves from above.
+  2. Play the simulation of it slowly, for one level.
+  3. Change **Offset order** to `outside_in`, calculate and play it again.
+  4. Change **Pattern** to `raster`, calculate and play it again.
+- **Expected:** A few rapid moves lead from one place to another, not a dense fan over the whole part. Each room is finished on a level before the tool goes to the next one: from its middle outwards in step 2, from its walls inwards in step 3, and with the lines on one side of a gap before those on the other in step 4. The simulation finds nothing that it did not find before.
+- [ ] Pass
+
+### UAT-TP-232 3D pocket and 3D optimised load clear the picked faces only
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`). Its **3D pocket 1** has three faces picked: the floor of the pickup pockets, the cable channel and its round end.
+- **Steps:**
+  1. Calculate **3D pocket 1** and look at it from above, then simulate the Setup.
+  2. Under **Drive faces**, remove all picks, and calculate again.
+  3. Pick the body in place of faces, and calculate again.
+  4. Undo until the three faces are picked again. Add a **3D optimised load** with the same tool and faces, and calculate it.
+- **Expected:** In steps 1 and 4 the tool stays in the pickup pockets and the channel, from the top of the stock down to the channel. The stock beside the pockets is left, and no message calls that a fault. The calculation takes seconds. In steps 2 and 3 the stock over and round the whole body goes, down to the bottom of the model.
+- [ ] Pass
+
+### UAT-TP-233 Bottom follows the picked faces
+
+- **Preconditions:** As UAT-TP-232, with **3D pocket 1** selected and no value set for **Bottom** on the **Heights** tab.
+- **Steps:**
+  1. Read **Bottom** and its default.
+  2. Remove all faces under **Drive faces**, and read it again.
+  3. Undo. Set **Bottom** to `Model top` with the offset -10, and calculate.
+- **Expected:** Step 1 shows **Selection** as the reference, step 2 **Model bottom**. In step 3 the value you set wins: nothing is cut below 10 mm under the top of the model.
+- [ ] Pass
+
+### UAT-TP-234 Picking only upright walls says what to pick
+
+- **Preconditions:** As UAT-TP-232.
+- **Steps:**
+  1. Under **Drive faces** of **3D pocket 1**, remove all picks and pick one upright wall of a pickup pocket.
+  2. Calculate.
+  3. Pick the floor of the pocket too, and calculate.
+- **Expected:** Step 2 gives an error at **Drive faces** that none of the picked faces can be seen from above and what to pick; the stock is not cleared. Step 3 clears the pocket.
+- [ ] Pass

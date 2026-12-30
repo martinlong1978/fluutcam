@@ -18,6 +18,8 @@ help-tool_params-coolant = Coolant to switch on for this toolpath. A post that c
 
 # Geometry group
 help-geometry-drive_faces = The faces this toolpath machines. 3-D types machine every face of the Setup's bodies when this is empty; 2-D types need something selected. In the app, click Pick, then click faces on the model.
+help-pocket_3d-geometry-drive_faces = The faces to clear the stock over, as seen from above. The tool goes from Top down to the lowest of them, and beyond their outline only where it must to reach all of them. Upright walls and undersides add nothing. Leave it empty, or pick a whole body, to clear the stock over the whole model. In the app, click Pick, then click faces on the model.
+help-optimised_load_3d-geometry-drive_faces = The faces to clear the stock over, as seen from above. The tool goes from Top down to the lowest of them, and beyond their outline only where it must to reach all of them. Upright walls and undersides add nothing. Leave it empty, or pick a whole body, to clear the stock over the whole model. In the app, click Pick, then click faces on the model.
 help-drill-geometry-drive_faces = The round (cylindrical) holes to drill. In the app, click Pick, then click the hole walls on the model: only cylinders can be picked here. Or leave it empty and set a hole diameter range.
 help-bore-geometry-drive_faces = The round (cylindrical) holes or bosses to bore. In the app, click Pick, then click the cylinder walls on the model: only cylinders can be picked here.
 help-geometry-drive_curves = The curves this toolpath follows or fills. 2-D types need curves or faces. In the app, click Pick, then click edges, wire curves or flat faces on the model. After an edge, the inspector offers its closed loop as one button.
@@ -39,6 +41,8 @@ help-heights-feed = The height where the tool changes from rapid to cutting feed
 help-heights-top = The top of the material this toolpath cuts. The first cut starts here.
 help-engrave-heights-top = Where the carving starts: the shapes have their size at this height. For a carving in the floor of a pocket, give the depth of that floor. An earlier toolpath must have cleared the material above; a warning says so if there is some left. With the reference `selection` the edges of each picked loop or line must be at one height; for one that steps or slopes, choose another reference, such as Model top, and give the offset.
 help-pocket_2d-heights-top = Where the pocket starts. For a pocket inside another one, give the depth of the floor of that one. An earlier toolpath must have cleared the material above; a warning says so if there is some left.
+help-pocket_3d-heights-bottom = The bottom of the cut: the lowest point the tool reaches. Unless you set it, this is the lowest point of the faces you picked (the reference `selection`), or the bottom of the model when no faces, or a whole body, are picked.
+help-optimised_load_3d-heights-bottom = The bottom of the cut: the lowest point the tool reaches. Unless you set it, this is the lowest point of the faces you picked (the reference `selection`), or the bottom of the model when no faces, or a whole body, are picked.
 help-heights-bottom = The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them. The edges of one picked loop must then be at one height: for a loop that steps or slopes, as round the end of a channel, the toolpath is not calculated until you choose another reference, such as Model top, and give the offset.
 
 # Linking group
@@ -96,7 +100,7 @@ help-passes-tip_offset = How far the tip of the V tool stays clear of the corner
 
 # Passes group: pockets, facing, optimised load
 help-passes-pattern = How the tool covers the area: `offset` follows the outline inward or outward, `raster` runs straight passes, `parallel` and `scallop` are the 3-D patterns.
-help-passes-offset_order = For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`).
+help-passes-offset_order = For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Where the area divides into several places, this is the order in each of them: one place is cleared before the tool goes to the next.
 help-passes-tools = Several tools for one pocket, in the order in which they cut. The first one takes the pocket, and each next one cuts what is left, so put the larger ones first. Spindle speed, feed, step down and stepover come from the cutting data of each tool, unless a value is given for the tool in the list. A toolpath has either one tool or this list.
 help-passes-tools-tool = The tool of this entry.
 help-passes-tools-spindle_rpm = Spindle speed of this tool, in place of the one in its cutting data.
@@ -111,7 +115,7 @@ help-passes-final_step_down = A smaller last step, to leave a better floor.
 help-passes-fine_step_down = A smaller step-down used where the surface is nearly flat. Left empty, it is off.
 help-passes-optimal_load = How much of the tool is in the cut sideways at any moment, as a distance. Optimised load keeps this steady so the tool is not overloaded.
 help-passes-min_cutting_radius = Smallest radius the path may turn on. Smaller turns are rounded off. Where that would hold the tool in more material than the load, it turns more sharply.
-help-passes-flat_detection = Find flat areas of the model and cut them at their exact height.
+help-passes-flat_detection = Find flat areas of the model and cut them at their exact height. With picked faces, only the flat ones among them.
 help-passes-region_order = Whether to machine the steep parts or the shallow parts first.
 help-passes-threshold_deg = The slope that separates steep from shallow, in degrees from flat.
 help-passes-steep-step_down = Step-down used on the steep parts.

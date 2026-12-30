@@ -20,7 +20,7 @@ use crate::vm::ribbon::{
 };
 use crate::vm::setup::sheet;
 use crate::vm::tool_list::ToolAct;
-use crate::vm::{bodies, section, tree};
+use crate::vm::{bodies, paths, section, tree};
 use eframe::egui::containers::menu;
 use eframe::egui::{
     self, Align, Align2, CornerRadius, FontId, Layout, RichText, Sense, Stroke, Vec2,
@@ -530,6 +530,9 @@ pub(super) fn run_view(c: Command, vm: &RibbonVm, state: &mut UiState) {
     if c == Command::ShowStock {
         toggle_stock(state);
     }
+    if c == Command::ShowToolpaths {
+        state.display.paths_off = !state.display.paths_off;
+    }
     if c == Command::FlatView {
         state.view2d.choose(!state.view2d.flat);
     }
@@ -576,16 +579,24 @@ pub(super) fn run_display(c: Command, vm: &RibbonVm, jobs: &Jobs, state: &mut Ui
     let d = &mut state.display;
     match c {
         Command::ToggleBody => {
-            if let Some(b) = &vm.body {
+            if let (Some(t), Some(s)) = (vm.path(), snap) {
+                paths::toggle(d, &paths::all(s), t);
+            } else if let Some(b) = &vm.body {
                 bodies::toggle(&mut d.hidden, b);
             }
         }
         Command::IsolateBody => {
-            if let (Some(b), Some(s)) = (&vm.body, snap) {
+            if let (Some(t), Some(s)) = (vm.path(), snap) {
+                paths::isolate(d, &paths::all(s), t);
+            } else if let (Some(b), Some(s)) = (&vm.body, snap) {
                 bodies::isolate(&mut d.hidden, &bodies::all(s), b);
             }
         }
-        Command::ShowAllBodies => d.hidden.clear(),
+        Command::ShowAllBodies => {
+            d.hidden.clear();
+            d.hidden_paths.clear();
+            d.paths_off = false;
+        }
         Command::Measure => {
             if d.measure.take().is_none() {
                 d.measure = Some(Default::default());
@@ -740,6 +751,7 @@ pub(super) fn run(
         | Command::RollAnticlockwise
         | Command::MachineAxes
         | Command::ShowStock
+        | Command::ShowToolpaths
         | Command::Timeline
         | Command::FlatView
         | Command::Grid

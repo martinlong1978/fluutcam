@@ -1055,7 +1055,7 @@ impl Get<'_> {
         if let Some(PValue::Height(h)) = self.p.get(path) {
             return h.clone();
         }
-        match Params::meta(self.p.kind(), path).map(|m| m.default) {
+        match self.p.default_of(path) {
             Some(crate::params::DefaultRule::Const(crate::params::ConstVal::Height(r, o))) => {
                 HeightSpec::new(r, o)
             }

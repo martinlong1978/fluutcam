@@ -111,6 +111,13 @@ pub enum DefaultRule {
     FromTool(&'static str),
     /// A formula over other resolved values; the text is for display.
     Computed(&'static str),
+    /// `picked` when faces limit the toolpath
+    /// ([`super::Params::limited_to_faces`]), else `whole` (#241).
+    /// [`super::Params::default_of`] says which.
+    ByFaces {
+        whole: ConstVal,
+        picked: ConstVal,
+    },
 }
 
 /// One field of a parameter group.

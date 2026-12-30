@@ -109,6 +109,16 @@ The line of text says the resolution of the simulation ("Rays 0.2 mm") and the *
 
 With **Colour: Rest material** the stock shows how close each place is to the model, with a legend: above tolerance (material left to cut), within tolerance, gouge (cut into the part), no part below, and not cut. **By toolpath** gives each toolpath its own colour, so you can see what cut what.
 
+### Hide the toolpaths
+
+The toolpaths are drawn over the stock. To look at the milled stock with no line over it, click **Show toolpaths** in the ribbon's **Show** group, beside **Show stock**. It hides every drawn path: rapids, cuts, ramps and leads. The stock, the tool of the playback, the stock outline, the work zero and the fixtures stay. Click it again to draw them. The switch is also on the viewport's context menu on every stage and in the command palette, and you can give it a key. It stays as you set it when you change the stage.
+
+To hide single toolpaths, click the eye in front of a toolpath in the Browser, on any stage. The row's name is then greyed out, its eye is struck through and the inspector says that it is hidden. With the toolpath selected, **Hide toolpath** (**Show toolpath** when it is hidden), **Isolate** and **Show all** are also in the ribbon's **Visibility** group (on the Model, Toolpaths and Simulate stages), on the row's context menu and in the inspector's **⋯** menu. **Isolate** draws that toolpath alone. **Show all** shows every hidden toolpath and body, and switches **Show toolpaths** on.
+
+While **Show toolpaths** is off, every eye is struck through. A click on one shows that toolpath alone: the switch comes on and the other eyes stay shut.
+
+This changes the view only. A hidden toolpath is still calculated, simulated and posted, and hiding it is not an undo step and marks nothing out of date. It is not saved in the project. A hidden toolpath cannot be picked in the viewport. A click on a finding still goes to its place.
+
 ### Findings
 
 Under the controls the **Findings** list names problems the simulation found. Click one to look at it in the viewport. When one toolpath has more than three findings of the same kind, they are one row with their number and the first segments, for example "Cuts above the flute length: Parallel 1, 213 places (segments 12, 40, 51, …)"; clicking it shows the first. The kinds are:

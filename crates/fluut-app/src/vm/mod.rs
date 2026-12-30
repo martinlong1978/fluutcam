@@ -21,6 +21,7 @@ pub mod link;
 pub mod machines;
 pub mod measure;
 pub mod palette;
+pub mod paths;
 pub mod pick;
 pub mod playback;
 pub mod post_import;
@@ -103,12 +104,17 @@ impl Selection {
 }
 
 /// How the viewport shows the model, besides the camera (D13 §2
-/// `DisplayOptions`): which bodies are hidden, Measure and Section view.
-/// None of it is saved in the project or changes machining (#61).
+/// `DisplayOptions`): which bodies and toolpaths are hidden, Measure and
+/// Section view. None of it is saved in the project or changes machining (#61).
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Display {
     /// Ids of the bodies the viewport does not draw.
     pub hidden: std::collections::BTreeSet<String>,
+    /// **Show toolpaths** is switched off (#247).
+    pub paths_off: bool,
+    /// The toolpaths and halves of inlays whose eye is shut, by the id of
+    /// their row ([`Selection::row_id`]).
+    pub hidden_paths: std::collections::BTreeSet<String>,
     /// Measure, while it is on.
     pub measure: Option<measure::MeasureState>,
     /// Section view, while it is on.

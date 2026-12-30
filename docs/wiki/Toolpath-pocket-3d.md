@@ -4,7 +4,9 @@
 
 Type id `pocket_3d` · category: 3-D roughing · runs in Setups of kind: three_axis, indexed
 
-Clears the stock above a 3-D model level by level, with offset or straight passes. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. A roughing type.
+**2D pocket or 3D pocket?** Use 3D pocket where the floor or the walls slope or curve, or where one toolpath is to clear floors at several depths: you pick the faces, and at each level the tool goes only where the model leaves room for it. Use [2D pocket](Toolpath-pocket-2d) for an area with upright walls and a flat floor: you pick the floor or its outline, and the tool goes straight down to that depth. 2D pocket calculates faster.
+
+Clears the stock above a 3-D model level by level, with offset or straight passes. Pick faces under **Drive faces** to clear only the stock over them, as seen from above, from **Top** down to the lowest of them. The tool goes beyond their outline only where it must to reach all of them, as on a ledge narrower than itself, and never into the model. Pick nothing, or the whole body, to clear the stock over the whole model down to its bottom. If you pick every face one by one, the tool clears what they cover and no stock beside the model. A curved floor is left with steps as high as the step down: finish it with a 3-D finishing toolpath. At each level it keeps clear of everything the model has above it, so it never cuts into a lip or other overhang; the material under one is left. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -31,7 +33,7 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 
 | Setting | File key | Value | Default | What it does |
 |---|---|---|---|---|
-| Drive faces | `geometry.drive_faces` | selection of bodies, faces or edges | calculated from all faces of the Setup's bodies | The faces this toolpath machines. 3-D types machine every face of the Setup's bodies when this is empty; 2-D types need something selected. In the app, click Pick, then click faces on the model. Allowed: faces of the Setup's bodies. Depends on: Setup `geometry`. |
+| Drive faces | `geometry.drive_faces` | selection of bodies, faces or edges | calculated from all faces of the Setup's bodies | The faces to clear the stock over, as seen from above. The tool goes from Top down to the lowest of them, and beyond their outline only where it must to reach all of them. Upright walls and undersides add nothing. Leave it empty, or pick a whole body, to clear the stock over the whole model. In the app, click Pick, then click faces on the model. Allowed: faces of the Setup's bodies. Depends on: Setup `geometry`. |
 | Check faces | `geometry.check_faces` | selection of bodies, faces or edges | calculated from faces not in drive_faces or excluded_faces | Faces the tool must not cut into. Left empty, every face that is not a drive face or an excluded face. Depends on: `drive_faces`, `excluded_faces`. |
 | Excluded faces | `geometry.excluded_faces` | selection of bodies, faces or edges | not set | Faces to leave out: the tool is allowed to cut into them. |
 | Boundary | `geometry.boundary` | group of settings (below) |  |  |
@@ -50,7 +52,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Retract | `heights.retract` | height: a `ref` and an `offset` in mm | `stock_top` + 5 | The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so. Allowed: ≥ `feed`. Depends on: stock. |
 | Feed | `heights.feed` | height: a `ref` and an `offset` in mm | `top` + 2 | The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height". Allowed: ≥ `top`. Depends on: `top`. |
 | Top | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | The top of the material this toolpath cuts. The first cut starts here. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
-| Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `model_bottom` | The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them. The edges of one picked loop must then be at one height: for a loop that steps or slopes, as round the end of a channel, the toolpath is not calculated until you choose another reference, such as Model top, and give the offset. Depends on: per type. |
+| Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `model_bottom`; with picked faces `selection` | The bottom of the cut: the lowest point the tool reaches. Unless you set it, this is the lowest point of the faces you picked (the reference `selection`), or the bottom of the model when no faces, or a whole body, are picked. Depends on: per type. |
 
 ## Passes
 
@@ -63,9 +65,9 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Stepover | `passes.stepover` | mm | from the tool's cutting data (`stepover`) | How far the tool moves sideways between neighbouring passes. Allowed: (0, D]. Depends on: tool, material. |
 | Step down | `passes.step_down` | mm | from the tool's cutting data (`step_down`) | How deep each level cuts. Allowed: > 0. Depends on: tool, material. |
 | Direction | `passes.direction` | `climb`, `conventional` | `climb` | Which way the tool travels. `climb` has the material on the right of the tool as it moves (with a clockwise spindle), `conventional` the opposite. `zigzag` alternates direction on every pass, and `any`, `selection` and `reversed` follow the curves as selected. |
-| Offset order | `passes.offset_order` | `inside_out`, `outside_in` | `inside_out` | For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Depends on: `pattern` = `offset`. |
+| Offset order | `passes.offset_order` | `inside_out`, `outside_in` | `inside_out` | For an offset pattern, whether to start in the middle (`inside_out`) or at the outline (`outside_in`). Where the area divides into several places, this is the order in each of them: one place is cleared before the tool goes to the next. Depends on: `pattern` = `offset`. |
 | Pass angle | `passes.pass_angle_deg` | degrees | 0 | The angle of straight passes, in degrees from the X axis. Allowed: any; used mod 180. Depends on: `pattern` = `raster`. |
-| Flat detection | `passes.flat_detection` | yes or no | yes | Find flat areas of the model and cut them at their exact height. |
+| Flat detection | `passes.flat_detection` | yes or no | yes | Find flat areas of the model and cut them at their exact height. With picked faces, only the flat ones among them. |
 | Pass layout | `passes.pass_layout` | `even`, `fixed_from_edge` | `even` | `even` spaces the passes equally, so no gap is bigger than asked for. `fixed_from_edge` starts at the edge and leaves what is left over at the end. |
 | Stock to leave | `passes.stock_to_leave` | mm | 0 | Material left on the walls for a later finishing pass. A negative value cuts past the model, which is useful for inlays. Allowed: 2-D types: > −R; 3-D types: > −r (corner radius; ≥ 0 for flat tools) (§7, decision 3). Depends on: tool. |
 | Stock to leave axial | `passes.stock_to_leave_axial` | mm | calculated from stock_to_leave | Material left on floors. Left empty, the same as the wall value. Allowed: ≥ 0. Depends on: `stock_to_leave`. |
