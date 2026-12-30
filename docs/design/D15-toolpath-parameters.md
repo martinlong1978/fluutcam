@@ -230,6 +230,7 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `param.geometry.selection.missing` | E | a selected id is not in the model (after re-import, [S 03 §3.5]) |
 | `param.geometry.overlap` | E | a face is in more than one of `drive_faces`, `check_faces`, `excluded_faces` |
 | `param.geometry.boundary.open` | E | a `boundary` chain is not closed |
+| `cam.geometry.chain_heights` | E | the bottom (the top of a V-carving) is `selection` and the edges of one picked loop or chain differ in height by more than the machining tolerance, at most 0.1 mm, and more than the model tolerance |
 | `cam.geometry.chain_self_intersects` | E | a chain intersects itself, or a closed chain of a region or a boundary only goes forth and back along itself (at calculation start) |
 | `cam.geometry.chains_cross` | E | two closed curves of `pocket_2d`, `optimised_load_2d` or `engrave`, or of a boundary, cross each other by more than half of `machining_tolerance`; the message names the places (#159) |
 | `cam.geometry.chains_double` | W | a picked chain, or one of a boundary, runs within half of `machining_tolerance` of another one all along, whichever way it runs and wherever it starts, and is left out; the message says how many and where the first starts (#207) |

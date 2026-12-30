@@ -1647,3 +1647,13 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Simulate the Setup.
 - **Expected:** Both calculate; neither fails with `cam.region.offset_failed`, and neither has the warning `cam.pocket_3d.section.open`. A warning says that the flutes of the tool are too short for the deepest cuts, and how long they must be. The simulation shows no cut into the part.
 - [ ] Pass
+
+### UAT-TP-230 A loop that goes down round a channel
+
+- **Preconditions:** A model with a flat floor that has a round channel, and the channel runs out through a wall of the pocket. A new **2D pocket** on it.
+- **Steps:**
+  1. Pick the edges round the floor, those that go down round the end of the channel with them. Calculate.
+  2. On the **Heights** tab, change **Bottom** to **Model top** and type the first offset of the message, with `mm`. Calculate and simulate.
+  3. Set **Bottom** back to **Selection**, leave out the edges of the channel and pick the edges of the floor alone, at one height. Calculate.
+- **Expected:** Step 1: no toolpath. The error `cam.geometry.chain_heights` is on the **Bottom** row, with the two heights, the place of the lowest and both offsets from Model top. Step 2: the pocket is cut down to the floor and nowhere deeper. Step 3: it calculates without the error.
+- [ ] Pass

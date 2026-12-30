@@ -7,7 +7,7 @@
 use super::boundary::{apply_boundary, boundary_region};
 use super::contour::places;
 use super::contour_2d::selection_z;
-use super::depths::{Level, Pocket, in_order, pockets};
+use super::depths::{Depth, Level, Pocket, in_order, outer_chains, pockets, uneven};
 use super::rough3d::inside;
 use crate::chain::{chain_pieces, crossing};
 use crate::drive::{areas, curve_pieces, floor_regions};
@@ -56,16 +56,14 @@ impl ToolpathType for OptimisedLoad2d {
         let tol = r0.passes.machining_tolerance.max(1e-4);
         let g = input.geometry;
         let join = g.tol_model().max(1e-5);
-        let chains = chain_pieces(
-            curve_pieces(
-                g,
-                &r0.geometry.drive_curves,
-                tol / 4.0,
-                "geometry.drive_curves",
-            )
-            .map_err(|d| fail(vec![d]))?,
-            join,
-        );
+        let curves = curve_pieces(
+            g,
+            &r0.geometry.drive_curves,
+            tol / 4.0,
+            "geometry.drive_curves",
+        )
+        .map_err(|d| fail(vec![d]))?;
+        let chains = chain_pieces(curves.clone(), join);
         let floors = floor_regions(
             g,
             &r0.geometry.drive_faces,
@@ -94,6 +92,8 @@ impl ToolpathType for OptimisedLoad2d {
         };
         let mut errors = Vec::new();
         errors.extend(crossing(&chains, 0.5 * tol));
+        let outer = outer_chains(&chains, 0.5 * tol);
+        errors.extend(uneven(input, p, Depth::Bottom, outer, &curves, &[]));
         for ch in &chains {
             if !ch.path.closed {
                 errors.push(Diagnostic::error(
