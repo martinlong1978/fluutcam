@@ -12,6 +12,7 @@ use fluut_model::hash::sha256_hex;
 use fluut_model::project::{GeometrySource, SourceKind};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The bodies of one geometry source and the hash of its file.
@@ -69,7 +70,8 @@ pub fn craftx_body_id(source_id: &str, n: u32, k: usize) -> String {
 
 #[derive(Debug, Clone, Default)]
 pub struct ModelStore {
-    sources: BTreeMap<String, LoadedSource>,
+    /// Shared with the copies that long jobs work on, until one changes.
+    sources: Arc<BTreeMap<String, LoadedSource>>,
     /// A number for the contents of each source that no other contents have,
     /// also not in another store.
     numbers: BTreeMap<String, u64>,
@@ -87,7 +89,17 @@ impl ModelStore {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         self.numbers.insert(id.to_owned(), n);
-        self.sources.insert(id.to_owned(), src);
+        Arc::make_mut(&mut self.sources).insert(id.to_owned(), src);
+    }
+
+    /// The same sources, with a memo of its own: a copy that a job works on
+    /// shares no lock with this store (#266).
+    pub(crate) fn apart(&self) -> ModelStore {
+        ModelStore {
+            sources: self.sources.clone(),
+            numbers: self.numbers.clone(),
+            placed: self.placed.apart(),
+        }
     }
 
     /// See [`ModelStore::numbers`].
@@ -101,7 +113,7 @@ impl ModelStore {
 
     /// Forgets source `id`.
     pub fn remove(&mut self, id: &str) {
-        self.sources.remove(id);
+        Arc::make_mut(&mut self.sources).remove(id);
         self.numbers.remove(id);
     }
 

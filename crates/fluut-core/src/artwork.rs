@@ -113,6 +113,12 @@ impl Memo {
     /// More than a project has on its Sheets at one time.
     const MAX: usize = 256;
 
+    /// A copy that shares the artwork and not the lock.
+    pub(crate) fn apart(&self) -> Memo {
+        let now = self.0.lock().map(|m| m.clone()).unwrap_or_default();
+        Memo(Arc::new(Mutex::new(now)))
+    }
+
     fn get(&self, key: Key, make: impl FnOnce() -> Lying) -> Arc<Lying> {
         if let Ok(m) = self.0.lock()
             && let Some(x) = m.get(&key)
