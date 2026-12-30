@@ -66,7 +66,7 @@ Closing the window, **New project** and **Open** (the ribbon, **Ctrl+N** and **C
 
 **Save** is the default button, so **Enter** presses it. The keys **S**, **D** and **C** choose Save, Don't save and Cancel, and **Esc** cancels. This covers the close button, **Alt+F4** and a quit from the taskbar or the system.
 
-**While a calculation, a simulation or a post runs.** You can go on changing the project. You can go on changing the project; the changes are made at once, and are in the recovery file at once. The question also says that work is running:
+**While a calculation, a simulation or a post runs.** You can go on changing the project; the changes are made at once, and are in the recovery file at once. The question also says that work is running:
 
 - **Save** and **Don't save** stop the work, so you never wait for a long calculation only to leave. The toolpaths that are done are kept. After **Save**, FluutCAM saves your changes and then goes on. If the work needs a moment to stop, a window says so, and **Cancel** there (or **Esc**) stays in the project. The work is stopped by then; your changes are kept. Work that does not stop is dropped after about 2 seconds, so closing always works.
 - **Cancel** lets the work go on.
