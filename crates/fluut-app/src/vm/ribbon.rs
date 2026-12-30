@@ -1134,6 +1134,8 @@ pub struct RibbonVm {
     /// The unproven picks of the selected Setup or toolpath (#178).
     pub unproven: Vec<fluut_core::UnprovenPicks>,
     busy: bool,
+    /// The running job keeps the worker, so Save waits for it too.
+    keeps_worker: bool,
     open: bool,
     has_geometry: bool,
     can_undo: bool,
@@ -1314,6 +1316,7 @@ impl RibbonVm {
             has_links: false,
             unproven: Vec::new(),
             busy: jobs.is_busy(),
+            keeps_worker: !jobs.can_save(),
             open: jobs.snapshot.is_some(),
             has_geometry: false,
             can_undo: false,
@@ -1874,7 +1877,8 @@ impl RibbonVm {
                 | Command::Measure
                 | Command::SectionView
                 | Command::RemoveToolLibrary
-        ) && (c == Command::PlaceArtwork || !draw::COMMANDS.contains(&c));
+        ) && (c == Command::PlaceArtwork || !draw::COMMANDS.contains(&c))
+            && (self.keeps_worker || !matches!(c, Command::Save | Command::SaveAs));
         let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
         Some(tr(key))
     }
@@ -2152,9 +2156,8 @@ impl RibbonVm {
             // The list says so itself while a job runs.
             Command::History => self.open,
             Command::Shortcuts => true,
-            Command::Save | Command::SaveAs | Command::ImportModel | Command::AddToolLibrary => {
-                ready
-            }
+            Command::Save | Command::SaveAs => self.open && !self.keeps_worker,
+            Command::ImportModel | Command::AddToolLibrary => ready,
             Command::Reimport => ready && self.has_geometry,
             Command::Undo => ready && self.can_undo,
             Command::Redo => ready && self.can_redo,

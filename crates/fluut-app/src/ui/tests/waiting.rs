@@ -471,12 +471,15 @@ fn save_holds_the_edits_that_wait() {
     assert!(!snapshot(&mut h).dirty);
 }
 
-/// A calculation runs and `Waiting` waits when the Save as dialog answers.
+/// Work that keeps the worker runs, and `Waiting` waits, when the Save as
+/// dialog answers. A calculation does not keep it (#266), so it is marked as
+/// one that does, as an import is.
 fn save_as_during_a_calculation(name: &str) -> (Win, PathBuf, Sender<()>) {
     let (mut h, file) = window(name);
     let to = file.with_file_name("copy.fluut");
     let hold = calculating(&mut h);
     rename(&mut h, "Waiting");
+    app(&mut h).jobs.running.as_mut().unwrap().apart = false;
     scripted(&mut h).answer(DialogKind::SaveAs, to.clone());
     app(&mut h)
         .dialogs
@@ -488,7 +491,7 @@ fn save_as_during_a_calculation(name: &str) -> (Win, PathBuf, Sender<()>) {
 }
 
 #[test]
-fn save_as_waits_for_a_calculation_which_can_be_stopped() {
+fn save_as_waits_for_work_that_keeps_the_worker_which_can_be_stopped() {
     let (mut h, to, hold) = save_as_during_a_calculation("wait-save-as");
     // The file is not written yet, so the window does not close over it.
     close_request(&mut h);

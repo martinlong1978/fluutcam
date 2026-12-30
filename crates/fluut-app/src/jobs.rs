@@ -5,7 +5,12 @@
 //!
 //! The UI thread sends [`Request`]s and drains [`Event`]s without blocking.
 //! Progress is atomics the UI samples each frame; cancellation is a shared
-//! flag the worker checks between steps and the engine checks inside them.
+//! flag the job checks between steps and the engine checks inside them.
+//!
+//! A calculation, a simulation or a post runs apart from the worker, on a copy
+//! of the project (#266): the worker makes edits and saves meanwhile, and a
+//! job that has not stopped [`GRACE`] after **Cancel** is dropped, with all it
+//! still works out.
 
 use crate::text::{tr, tr_args};
 use crate::vm::machines::{Destination, Made};
@@ -14,9 +19,10 @@ use fluut_model::project::{DisplayUnit, SetupKind};
 use fluut_model::{Diagnostic, PValue, Sel, ToolpathTypeId};
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 pub use crate::session::{Frame, Snapshot};
 
@@ -25,17 +31,58 @@ mod keep;
 /// Job number, unique per [`Jobs`].
 pub type JobId = u64;
 
-/// Cooperative cancellation (D01 §3).
+/// How long a job that was asked to stop may take before it is dropped.
+pub const GRACE: Duration = Duration::from_secs(2);
+
+/// Cooperative cancellation (D01 §3), and what becomes of the job's result.
 #[derive(Clone, Debug, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken(Arc<Token>);
+
+#[derive(Debug, Default)]
+struct Token {
+    /// When the job was first asked to stop.
+    asked: OnceLock<Instant>,
+    /// [`RUNNING`], then [`TAKEN`] or [`DROPPED`], for good.
+    fate: AtomicU8,
+}
+
+const RUNNING: u8 = 0;
+const TAKEN: u8 = 1;
+const DROPPED: u8 = 2;
 
 impl CancelToken {
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.0.asked.get_or_init(Instant::now);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.0.asked.get().is_some()
+    }
+
+    /// How long ago the job was asked to stop.
+    fn asked_for(&self) -> Option<Duration> {
+        self.0.asked.get().map(Instant::elapsed)
+    }
+
+    /// The worker takes the job's result. `false` when the window has dropped
+    /// the job: nothing of it may be used.
+    pub fn take(&self) -> bool {
+        self.decide(TAKEN)
+    }
+
+    /// The window drops the job. `false` when the worker is taking its result.
+    fn drop_job(&self) -> bool {
+        self.decide(DROPPED)
+    }
+
+    fn decide(&self, to: u8) -> bool {
+        let f = &self.0.fate;
+        f.compare_exchange(RUNNING, to, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+    }
+
+    pub fn is_dropped(&self) -> bool {
+        self.0.fate.load(Ordering::SeqCst) == DROPPED
     }
 }
 
@@ -367,9 +414,21 @@ pub enum Request {
     },
     /// An edit and its number, answered by [`Event::Edited`].
     Edit(u64, Edit),
-    /// Answered by [`Event::Synced`] once everything sent before it is done.
+    /// A job that runs apart has something to tell.
+    JobNews,
+    /// The window has dropped this job.
+    Abandon(JobId),
+    /// The window closes: the worker ends.
+    Quit,
+    /// Answered by [`Event::Synced`] once everything sent before it is done,
+    /// the job that runs apart too.
     #[cfg(test)]
     Sync(u64),
+    /// Keeps every thread of the next job that runs apart, as a toolpath that
+    /// never looks for a cancel does, until the sender is dropped. The job
+    /// then runs to its end; `true` sent makes it panic instead.
+    #[cfg(test)]
+    Stick(Arc<std::sync::Mutex<Receiver<bool>>>),
     /// Keeps the worker waiting until the sender is dropped.
     #[cfg(test)]
     Hold(Arc<std::sync::Mutex<Receiver<()>>>),
@@ -532,6 +591,9 @@ pub enum Outcome {
         name: String,
     },
     Cancelled,
+    /// The job did not stop after **Cancel**, and the window has dropped it
+    /// (#266).
+    Abandoned,
     /// Not written: the project or its post changed after the program was
     /// made. It is to be made again.
     Stale,
@@ -544,6 +606,9 @@ pub enum Event {
     /// The answer to [`Request::Sync`].
     #[cfg(test)]
     Synced(u64),
+    /// Something of a dropped job came in and was thrown away.
+    #[cfg(test)]
+    Discarded,
     /// A step started: the toolpath being calculated, by id.
     Step {
         job: JobId,
@@ -576,6 +641,9 @@ pub struct Running {
     pub toolpath: Option<String>,
     /// Post id or file name, for the status line.
     pub subject: String,
+    /// It runs apart from the worker: saving does not wait for it, and it can
+    /// be dropped.
+    pub apart: bool,
 }
 
 /// The UI's handle on the worker.
@@ -622,6 +690,15 @@ pub struct Jobs {
     pub refused: Option<String>,
     /// Jobs finished so far.
     pub finished: u64,
+    /// The save that was asked for while a job runs, until it is done.
+    saving: Option<JobId>,
+    /// How the last save made while a job ran ended, until the next job.
+    pub saved_meanwhile: Option<Outcome>,
+    /// [`GRACE`]; a test sets its own.
+    pub grace: Duration,
+    /// How much of dropped jobs was thrown away.
+    #[cfg(test)]
+    pub(crate) discarded: usize,
     /// The number of the last edit.
     edits: u64,
     /// The edits sent that the worker has not come to yet, by number, and
@@ -654,11 +731,9 @@ impl Drop for Jobs {
         if let Some(r) = &self.running {
             r.cx.cancel.cancel();
         }
-        // The worker ends when its request channel closes.
-        drop(std::mem::replace(
-            &mut self.tx,
-            std::sync::mpsc::channel().0,
-        ));
+        // A job that runs apart may go on; it holds nothing of the project,
+        // and the process ends without it.
+        let _ = self.tx.send(Request::Quit);
         let until = std::time::Instant::now() + CLOSE_WAIT;
         loop {
             let left = until.saturating_duration_since(std::time::Instant::now());
@@ -716,6 +791,11 @@ impl Jobs {
             template: None,
             refused: None,
             finished: 0,
+            saving: None,
+            saved_meanwhile: None,
+            grace: GRACE,
+            #[cfg(test)]
+            discarded: 0,
             edits: 0,
             waiting: VecDeque::new(),
             keeper: journal.then(keep::Keeper::start).flatten(),
@@ -726,6 +806,12 @@ impl Jobs {
 
     pub fn is_busy(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Whether the worker is free to save: no job runs, or one that runs
+    /// apart from it.
+    pub fn can_save(&self) -> bool {
+        self.running.as_ref().is_none_or(|r| r.apart)
     }
 
     /// The number of the last edit sent; [`Snapshot::edits`] reaches it when it
@@ -762,15 +848,25 @@ impl Jobs {
     fn start_job(&mut self, kind: JobKind, subject: String, req: impl FnOnce(JobCx) -> Request) {
         let cx = self.cx();
         self.refused = None;
+        self.saved_meanwhile = None;
         self.running = Some(Running {
             cx: cx.clone(),
             kind,
             toolpath: None,
             subject,
+            apart: false,
         });
         // A closed channel means the worker is gone; the job then never
         // finishes, which `poll` reports.
         let _ = self.tx.send(req(cx));
+    }
+
+    /// As [`Jobs::start_job`], for a job that runs apart from the worker.
+    fn start_apart(&mut self, kind: JobKind, subject: String, req: impl FnOnce(JobCx) -> Request) {
+        self.start_job(kind, subject, req);
+        if let Some(r) = self.running.as_mut() {
+            r.apart = true;
+        }
     }
 
     /// Starts opening `path`. Ignored while a job runs.
@@ -816,27 +912,35 @@ impl Jobs {
         });
     }
 
-    /// Saves the project to its file. Ignored while a job runs or with no
-    /// project.
+    /// Saves the project to its file, also while a job runs apart. Ignored
+    /// while another job runs or with no project.
     pub fn save(&mut self) {
-        if self.is_busy() || self.snapshot.is_none() {
-            return;
-        }
         let name = self
             .snapshot
             .as_ref()
             .map_or_else(String::new, |s| s.file_name());
-        self.start_job(JobKind::Save, name, |cx| Request::Save(cx, None));
+        self.save_to(name, None);
     }
 
-    /// Saves the project as `path`, which becomes its file. Ignored while
-    /// a job runs or with no project.
+    /// Saves the project as `path`, which becomes its file, as
+    /// [`Jobs::save`] does.
     pub fn save_as(&mut self, path: PathBuf) {
-        if self.is_busy() || self.snapshot.is_none() {
+        self.save_to(file_label(&path), Some(path));
+    }
+
+    fn save_to(&mut self, name: String, path: Option<PathBuf>) {
+        if self.snapshot.is_none() || !self.can_save() {
             return;
         }
-        let name = file_label(&path);
-        self.start_job(JobKind::Save, name, |cx| Request::Save(cx, Some(path)));
+        if self.running.is_none() {
+            return self.start_job(JobKind::Save, name, |cx| Request::Save(cx, path));
+        }
+        // Beside the running job: its place in the status stays.
+        let cx = self.cx();
+        self.refused = None;
+        self.saving = Some(cx.id);
+        self.saved_meanwhile = None;
+        let _ = self.tx.send(Request::Save(cx, path));
     }
 
     /// Imports a model file (STEP, and STL, DXF or SVG by extension) as a
@@ -1107,7 +1211,7 @@ impl Jobs {
         if self.is_busy() || self.snapshot.is_none() {
             return;
         }
-        self.start_job(JobKind::Calculate, String::new(), |cx| {
+        self.start_apart(JobKind::Calculate, String::new(), |cx| {
             Request::Calculate(cx, targets)
         });
     }
@@ -1124,7 +1228,7 @@ impl Jobs {
             .clone()
             .or_else(|| shown.map(|p| p.reference.clone()))
             .unwrap_or_default();
-        self.start_job(JobKind::Post, subject, |cx| Request::Post(cx, req));
+        self.start_apart(JobKind::Post, subject, |cx| Request::Post(cx, req));
     }
 
     /// Writes `program` to `files`, one for each of its files, and then
@@ -1152,7 +1256,7 @@ impl Jobs {
             return;
         }
         let setup = setup.to_owned();
-        self.start_job(JobKind::Simulate, setup.clone(), |cx| {
+        self.start_apart(JobKind::Simulate, setup.clone(), |cx| {
             Request::Simulate(cx, setup)
         });
     }
@@ -1164,7 +1268,7 @@ impl Jobs {
             return;
         }
         let inlay = inlay.to_owned();
-        self.start_job(JobKind::Fit, inlay.clone(), |cx| Request::Fit(cx, inlay));
+        self.start_apart(JobKind::Fit, inlay.clone(), |cx| Request::Fit(cx, inlay));
     }
 
     /// Asks for the stock of `setup` at time `t`.
@@ -1176,9 +1280,9 @@ impl Jobs {
         });
     }
 
-    /// Sends an edit. While a job runs it waits for its turn, and counts as
-    /// an unsaved change ([`Jobs::unsaved`]). It is refused while another
-    /// project opens: it was made for the one that is being left.
+    /// Sends an edit. Behind a job that does not run apart it waits for its
+    /// turn, and counts as an unsaved change ([`Jobs::unsaved`]). It is refused
+    /// while another project opens: it was made for the one that is being left.
     pub fn edit(&mut self, e: Edit) {
         let changes = e.changes_project();
         if changes {
@@ -1234,11 +1338,46 @@ impl Jobs {
         self.next > n
     }
 
-    /// Asks the running job to stop at its next check.
+    /// Keeps every thread of the next job that runs apart until the returned
+    /// sender is dropped, whatever the job is asked: a toolpath that never
+    /// looks for a cancel. `true` sent makes that job panic then.
+    #[cfg(test)]
+    pub(crate) fn stick(&mut self) -> Sender<bool> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = self
+            .tx
+            .send(Request::Stick(Arc::new(std::sync::Mutex::new(rx))));
+        tx
+    }
+
+    /// Asks the running job to stop at its next check. One that runs apart
+    /// and has not stopped after [`Jobs::grace`] is then dropped.
     pub fn cancel(&self) {
         if let Some(r) = &self.running {
             r.cx.cancel.cancel();
         }
+    }
+
+    /// How long until the running job is to be dropped, once it was asked to
+    /// stop.
+    fn drops_in(&self) -> Option<Duration> {
+        let r = self.running.as_ref().filter(|r| r.apart)?;
+        Some(self.grace.saturating_sub(r.cx.cancel.asked_for()?))
+    }
+
+    /// Drops the job that did not stop in time. Returns whether it did.
+    fn give_up(&mut self) -> bool {
+        if self.drops_in() != Some(Duration::ZERO) {
+            return false;
+        }
+        // Not while the worker takes its result: then it has stopped.
+        let Some(r) = self.running.take_if(|r| r.cx.cancel.drop_job()) else {
+            return false;
+        };
+        let _ = self.tx.send(Request::Abandon(r.cx.id));
+        self.finished += 1;
+        self.last = Some((r.kind, Outcome::Abandoned));
+        true
     }
 
     /// Applies every waiting event. Returns `true` if anything changed.
@@ -1249,6 +1388,8 @@ impl Jobs {
                 // Not a change to anything shown.
                 #[cfg(test)]
                 Ok(Event::Synced(n)) => self.synced = n,
+                #[cfg(test)]
+                Ok(Event::Discarded) => self.discarded += 1,
                 Ok(e) => {
                     changed = true;
                     self.apply(e);
@@ -1264,13 +1405,15 @@ impl Jobs {
                 }
             }
         }
-        changed
+        changed | self.give_up()
     }
 
     fn apply(&mut self, e: Event) {
         match e {
             #[cfg(test)]
             Event::Synced(n) => self.synced = n,
+            #[cfg(test)]
+            Event::Discarded => self.discarded += 1,
             Event::Step { job, toolpath } => {
                 if let Some(r) = self.running.as_mut().filter(|r| r.cx.id == job) {
                     r.toolpath = Some(toolpath);
@@ -1294,7 +1437,15 @@ impl Jobs {
                 self.scrubbing = self.scrubbing.saturating_sub(f.requests);
                 self.frame = Some(f);
             }
+            Event::Finished { job, outcome } if self.saving == Some(job) => {
+                self.saving = None;
+                self.saved_meanwhile = Some(outcome);
+            }
             Event::Finished { job, outcome } => {
+                // A save that another one followed says nothing any more.
+                if self.running.as_ref().is_none_or(|r| r.cx.id != job) {
+                    return;
+                }
                 match &outcome {
                     Outcome::SetupAdded { id, .. } | Outcome::SetupDuplicated { id, .. } => {
                         self.created = Some(Created::Setup(id.clone()));
@@ -1331,17 +1482,27 @@ impl Jobs {
         }
     }
 
-    /// Waits (blocking) for one event and applies it. `false` when the
-    /// worker has stopped.
+    /// Waits (blocking) for one event and applies it, or for the time to drop
+    /// the running job. `false` when the worker has stopped.
     pub fn wait_event(&mut self) -> bool {
-        match self.rx.recv() {
-            Ok(e) => {
-                self.apply(e);
-                true
+        loop {
+            if self.give_up() {
+                return true;
             }
-            Err(_) => {
-                self.running = None;
-                false
+            let got = match self.drops_in() {
+                Some(left) => self.rx.recv_timeout(left),
+                None => self.rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match got {
+                Ok(e) => {
+                    self.apply(e);
+                    return true;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    self.running = None;
+                    return false;
+                }
             }
         }
     }

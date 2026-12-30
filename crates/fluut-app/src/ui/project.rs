@@ -535,7 +535,7 @@ pub fn picked(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState, p: Pick
                 g.path_picked(p.path);
             }
         }
-        (K::SaveAs, None) if jobs.is_busy() => state.pending = Some(Guard::save_as(p.path)),
+        (K::SaveAs, None) if !jobs.can_save() => state.pending = Some(Guard::save_as(p.path)),
         (K::SaveAs, None) => jobs.save_as(p.path),
         (K::Import, None) if super::linked::is_linked_file(&p.path) => jobs.read_link(p.path),
         // A drawing for a Sheet: its unit and its size first.

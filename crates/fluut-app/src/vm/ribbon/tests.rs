@@ -428,12 +428,12 @@ fn project_commands_follow_the_project_and_the_job() {
     ] {
         assert!(r.enabled(c), "{}", c.id());
     }
-    // A running job disables everything but Cancel.
+    // A running job disables everything but Cancel, and saving (#266).
     j.calculate(CalcTargets::All);
     let r = vm(&j, Stage::Model);
+    assert!(r.enabled(Command::Save) && r.enabled(Command::SaveAs));
     for c in [
         Command::NewProject,
-        Command::Save,
         Command::ImportModel,
         Command::Undo,
         Command::NewSetup(SetupKind::ThreeAxis),

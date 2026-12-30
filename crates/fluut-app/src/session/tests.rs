@@ -776,55 +776,28 @@ fn simulate_reports_every_step_and_ends_full() {
 }
 
 /// A cancel while the final stock is meshed ends the job (#32: the job
-/// sat at 100% and Cancel did nothing). No player is kept; the next scrub
+/// sat at 100% and Cancel did nothing). No player is made; the next scrub
 /// builds one.
 #[test]
 fn cancel_while_meshing_the_final_stock_ends_the_job() {
-    let (tx, rx) = channel();
-    let mut w = Worker {
-        tx,
-        wake: Box::new(|| {}),
-        state: None,
-        last: None,
-        revision: 0,
-        edits: 0,
-        persist: false,
-        user_dir: None,
-        clock: std::time::Instant::now(),
-    };
-    let cx = |id| JobCx {
-        id,
+    let path = project("block");
+    let mut s = fluut_core::Session::open(&path, &[]).unwrap();
+    s.calculate(&fluut_core::Targets::All);
+    let settings = fluut_core::SimSettings::default();
+    let r = s
+        .simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
+        .unwrap();
+    let cx = || JobCx {
+        id: 1,
         cancel: crate::jobs::CancelToken::default(),
         progress: Arc::new(crate::jobs::Progress::default()),
     };
-    w.run(Request::Open(
-        cx(1),
-        project("block"),
-        crate::jobs::Recovery::Ask,
-        crate::jobs::LockChoice::Normal,
-    ));
-    let ok = cx(2);
-    w.run(Request::Calculate(ok.clone(), CalcTargets::All));
-    let st = w.state.as_mut().unwrap();
-    let settings = st.sim_settings;
-    st.session
-        .simulate("s1", &settings, &fluut_core::fluut_sim::Quiet)
-        .unwrap();
-    w.snapshot();
-    let stop = cx(3);
+    let stop = cx();
     stop.cancel.cancel();
-    assert!(w.final_frame(&stop, "s1").is_err());
-    assert!(w.state.as_ref().unwrap().players.is_empty());
-    let frames = |rx: &Receiver<Event>| {
-        rx.try_iter()
-            .filter(|e| matches!(e, Event::Frame(_)))
-            .count()
-    };
-    assert_eq!(frames(&rx), 0);
+    assert!(super::apart::final_stock("s1", &r, &stop).is_none());
     // Not cancelled: the frame of the whole stock.
-    w.final_frame(&ok, "s1").unwrap();
-    assert_eq!(frames(&rx), 1);
-    assert!(w.state.as_ref().unwrap().players.contains_key("s1"));
+    let stock = super::apart::final_stock("s1", &r, &cx()).unwrap();
+    assert!(stock.frame.volume() > 0.0);
 }
 
 /// The shape of the tester's project (#32, #45): an indexed Setup based on

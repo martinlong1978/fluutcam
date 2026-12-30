@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Edits that wait behind a calculation, written down at once (#154).
+//! Edits that wait behind a busy worker, written down at once (#154).
 //!
 //! The worker writes an edit to the project's journal when it makes it. Until
-//! then only its request queue holds the edit, so a crash during a long
-//! calculation would lose it. The [`Keeper`] writes each edit to the journal
+//! then only its request queue holds the edit, so a crash during long work on
+//! the worker (an import, an update) would lose it. The [`Keeper`] writes each edit to the journal
 //! when the user makes it, on a thread of its own: the window waits for no
 //! disk. It works out what the edit is on a copy of the window's snapshot
 //! that has the earlier ones, as the worker does later on the project itself.

@@ -3,8 +3,8 @@
 //! Changes the window asks for that keep part of what is there: an item of a
 //! list, one number of a field, a place among neighbours.
 //!
-//! The window's snapshot may be behind, since edits are allowed while a job
-//! runs and are done after it (#131). So the window does not send the new
+//! The window's snapshot may be behind, since edits are allowed while the
+//! worker is busy and are done after that (#131). So the window does not send the new
 //! whole value: it sends what the user did, as a [`Change`], and the worker
 //! makes the [`Edit`] from the project as it is when it gets there. What the
 //! user saw decides what was meant (a click on a picked face removes it, a

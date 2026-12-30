@@ -163,7 +163,7 @@ fn waiting(ui: &mut egui::Ui, w: &mut FitWindow, jobs: &mut Jobs) {
     }
     // Cancel in the status bar stops it too, and an error is not tried again.
     w.stopped |= matches!(&jobs.last, Some((k, o))
-        if mine(*k) && matches!(o, Outcome::Cancelled | Outcome::Failed(_)));
+        if mine(*k) && matches!(o, Outcome::Cancelled | Outcome::Abandoned | Outcome::Failed(_)));
     ui.label(tr("inlay-fit-ready"));
     let button = egui::Button::new(tr("inlay-fit-compare"));
     let clicked = ui.add_enabled(!jobs.is_busy(), button).clicked();

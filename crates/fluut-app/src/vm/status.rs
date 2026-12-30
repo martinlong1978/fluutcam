@@ -70,11 +70,12 @@ impl StatusVm {
                     )
                 }
             };
+            let (text, failed) = after_save(jobs, text);
             return StatusVm {
                 text,
                 progress: Some(r.cx.progress.fraction()),
                 cancellable: true,
-                failed: false,
+                failed,
                 errors: false,
             };
         }
@@ -241,6 +242,7 @@ impl StatusVm {
                 ),
                 Outcome::Fitted { name } => (tr_args("job-fitted", &[("name", name)]), false),
                 Outcome::Cancelled => (tr("job-cancelled"), false),
+                Outcome::Abandoned => (tr("job-abandoned"), true),
                 Outcome::Failed(d) => {
                     // A message of several lines (a post stopped by its
                     // dialect, #87) gives its first; the window lists the
@@ -260,6 +262,11 @@ impl StatusVm {
                 }
             },
         };
+        // A save that failed while the job ran is not lost with its end.
+        let (text, failed) = match &jobs.saved_meanwhile {
+            Some(Outcome::Failed(_)) => after_save(jobs, text),
+            _ => (text, failed),
+        };
         StatusVm {
             text,
             progress: None,
@@ -268,6 +275,23 @@ impl StatusVm {
             errors,
         }
     }
+}
+
+/// `job`, the text of a job, with how the save made beside it ended; whether
+/// that failed.
+fn after_save(jobs: &Jobs, job: String) -> (String, bool) {
+    let (save, failed) = match &jobs.saved_meanwhile {
+        Some(Outcome::Saved { file }) => (tr_args("job-saved", &[("file", file)]), false),
+        Some(Outcome::Failed(d)) => {
+            let lines = failure_lines(d, None);
+            let first = lines.first().map(String::as_str).unwrap_or_default();
+            let reason = first.lines().next().unwrap_or_default();
+            (tr_args("job-failed", &[("reason", reason)]), true)
+        }
+        _ => return (job, false),
+    };
+    let text = tr_args("job-saved-meanwhile", &[("job", &job), ("save", &save)]);
+    (text, failed)
 }
 
 /// Each error as the status bar and the errors window show it: the Setup and

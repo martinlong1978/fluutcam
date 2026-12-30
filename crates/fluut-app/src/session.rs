@@ -8,15 +8,20 @@
 //! requests that queue up while the worker is busy are served once, at the
 //! latest time asked for.
 //!
-//! `fluut-core` (M3) has no job ids, progress, cancel or `Session::apply`
-//! yet, so this module adds them around today's API: a calculation runs one
-//! toolpath at a time and checks the cancel token between toolpaths, and
-//! edits change `Session::project` directly. When M4 lands `apply`, undo and
-//! the journal, this is the file that changes.
+//! A calculation, simulation, fit or post runs [`apart`], on a copy of the
+//! project, and the worker takes in what it works out. Edits and saves are
+//! made meanwhile. What a job that the window dropped works out is thrown away
+//! (#266).
+//!
+//! `fluut-core` has no job ids, so this module adds them around its API: a
+//! calculation runs one toolpath at a time and checks the cancel token between
+//! toolpaths.
+
+mod apart;
 
 use crate::jobs::{
-    CalcTargets, Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest,
-    Program, Progress, Recovery, RecoveryOffer, Request,
+    Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Program,
+    Progress, Recovery, RecoveryOffer, Request,
 };
 use crate::plane::Plane;
 use crate::posts::LibraryPosts;
@@ -24,6 +29,7 @@ use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use crate::text::tr;
 use crate::vm::machines::Destination;
 use crate::vm::templates;
+use apart::{End, News, NewsChannel, Stock, Tell, Work};
 use fluut_cam::geometry::SetupBody;
 use fluut_cam::geometry::SetupGeometry;
 use fluut_core::artwork::{Lying, Summary, summary};
@@ -33,13 +39,10 @@ use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
 use fluut_core::session::{INLAY_CHECKS, MACHINE_CHECKS, PROGRAM_CHECKS};
-use fluut_core::{
-    Divided, JobReport, JobState, NodeId, OpenOptions, PostOptions, Session, SetupFrame, Targets,
-};
-use fluut_core::{InlayFit, SimResult, SimSettings, SimState};
+use fluut_core::{Divided, JobReport, JobState, NodeId, OpenOptions, Session, SetupFrame};
+use fluut_core::{InlayFit, SimResult, SimSettings};
 use fluut_geom::{Aabb3, Point3};
 use fluut_model::PValue;
-use fluut_model::library::DefKind;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
 use fluut_model::project::{Half, Inlay, SetupKind, Toolpath, half_id, half_of, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
@@ -488,9 +491,12 @@ pub(crate) fn spawn(
 ) -> (Sender<Request>, Receiver<Event>) {
     let (req_tx, req_rx) = channel();
     let (ev_tx, ev_rx) = channel();
+    // For the jobs that run apart, to say there is news.
+    let requests = req_tx.clone();
     std::thread::Builder::new()
         .name("fluut-session".into())
         .spawn(move || {
+            let (news_tx, news_rx) = channel();
             // Before the first project reads them (D06 §4.1a).
             if let Some(u) = &user_dir {
                 Builtins::in_user_dir(u).start();
@@ -505,6 +511,14 @@ pub(crate) fn spawn(
                 persist,
                 user_dir,
                 clock: std::time::Instant::now(),
+                requests,
+                news: (news_tx, news_rx),
+                current: None,
+                pool: None,
+                #[cfg(test)]
+                stick: None,
+                #[cfg(test)]
+                syncs: Vec::new(),
             };
             let mut pending = VecDeque::new();
             loop {
@@ -523,6 +537,11 @@ pub(crate) fn spawn(
                         }
                     },
                 };
+                // The window has closed.
+                if let Request::Quit = r {
+                    w.sync_journal(true);
+                    break;
+                }
                 let Request::Scrub { .. } = r else {
                     w.run(r);
                     w.sync_journal(false);
@@ -601,6 +620,20 @@ struct Worker {
     user_dir: Option<PathBuf>,
     /// Zero of the journal's clock.
     clock: std::time::Instant,
+    /// The worker's own request channel, for the jobs to wake it.
+    requests: Sender<Request>,
+    /// What the jobs that run apart tell.
+    news: NewsChannel,
+    /// The job that runs apart, until it ends or is dropped.
+    current: Option<JobCx>,
+    /// The threads the jobs calculate on, until a job is dropped with them.
+    pool: Option<Arc<rayon::ThreadPool>>,
+    /// Holds the next job that runs apart.
+    #[cfg(test)]
+    stick: Option<apart::Stick>,
+    /// The [`Request::Sync`]s that wait for the job to end.
+    #[cfg(test)]
+    syncs: Vec<u64>,
 }
 
 impl Worker {
@@ -622,12 +655,15 @@ impl Worker {
         // Nor is a test's `Sync` a job.
         #[cfg(test)]
         if let Request::Sync(n) = r {
-            self.send(Event::Synced(n));
+            self.syncs.push(n);
+            self.answer_syncs();
             return;
         }
-        if !matches!(r, Request::Edit(..) | Request::Scrub { .. })
-            && let Some(st) = self.state.as_mut()
-        {
+        let own = matches!(
+            r,
+            Request::Edit(..) | Request::Scrub { .. } | Request::JobNews | Request::Abandon(_)
+        );
+        if !own && let Some(st) = self.state.as_mut() {
             st.edit_error = None;
         }
         match r {
@@ -759,14 +795,8 @@ impl Worker {
                 let outcome = self.change(|s| travel(s, to));
                 self.finish(&cx, outcome);
             }
-            Request::Calculate(cx, targets) => {
-                let outcome = self.calculate(&cx, &targets, 0);
-                self.finish(&cx, outcome);
-            }
-            Request::Post(cx, req) => {
-                let outcome = self.post(&cx, &req);
-                self.finish(&cx, outcome);
-            }
+            Request::Calculate(cx, targets) => self.start(cx, Work::Calculate(targets)),
+            Request::Post(cx, req) => self.post(cx, req),
             Request::WriteProgram(cx, p, files, old) => {
                 self.refresh_built_in();
                 let outcome = if self.out_of_date(&p) {
@@ -777,13 +807,25 @@ impl Worker {
                 self.finish(&cx, outcome);
             }
             Request::Simulate(cx, setup) => {
-                let outcome = self.simulate(&cx, &setup);
-                self.finish(&cx, outcome);
+                let work = |st: &State| Work::Simulate(setup, st.sim_settings);
+                self.start_with(cx, work);
             }
             Request::Fit(cx, inlay) => {
-                let outcome = self.fit(&cx, &inlay);
-                self.finish(&cx, outcome);
+                let work = |st: &State| Work::Fit(inlay, st.sim_settings);
+                self.start_with(cx, work);
             }
+            Request::JobNews => self.job_news(),
+            Request::Abandon(id) => {
+                if self.current.as_ref().is_some_and(|c| c.id == id) {
+                    // Its threads may never be free again.
+                    self.current = None;
+                    self.pool = None;
+                    #[cfg(test)]
+                    self.answer_syncs();
+                }
+            }
+            // The loop ends before it gets here.
+            Request::Quit => {}
             Request::Scrub { setup, t } => self.scrub(&setup, t, 1),
             Request::Edit(n, e) => {
                 self.edits = n;
@@ -798,6 +840,8 @@ impl Worker {
             #[cfg(test)]
             Request::Sync(_) => {}
             #[cfg(test)]
+            Request::Stick(s) => self.stick = Some(s),
+            #[cfg(test)]
             Request::Hold(wait) => {
                 if let Ok(wait) = wait.lock() {
                     let _ = wait.recv();
@@ -806,106 +850,144 @@ impl Worker {
         }
     }
 
-    /// Calculates what is stale in the Setup, simulates it and sends the
-    /// final stock, each step with progress and cancel: the toolpaths, the
-    /// simulation (its cut and verification), then the stock's mesh.
-    fn simulate(&mut self, cx: &JobCx, setup: &str) -> Outcome {
+    fn start(&mut self, cx: JobCx, work: Work) {
+        self.start_with(cx, |_| work);
+    }
+
+    /// Starts a job that runs apart, on a copy of the project as it is now.
+    fn start_with(&mut self, cx: JobCx, work: impl FnOnce(&State) -> Work) {
         let Some(st) = self.state.as_ref() else {
-            return Outcome::Failed(vec![no_project()]);
+            return self.finish(&cx, Outcome::Failed(vec![no_project()]));
         };
-        let Some(s) = st.session.project.setup(setup) else {
-            return Outcome::Failed(vec![Diagnostic::error(
-                "app.setup.missing",
-                format!("no Setup `{setup}`"),
-            )]);
-        };
-        let divided = st.session.divided();
-        let all = divided.project().setup(&s.id).unwrap_or(s);
-        let ids = all.toolpaths.iter().map(|t| t.id.clone()).collect();
-        match self.calculate(cx, &CalcTargets::Toolpaths(ids), 2) {
-            Outcome::Calculated { .. } => {}
-            other => return other,
+        let work = work(st);
+        let copy = st.session.apart();
+        if self.pool.is_none() {
+            self.pool = apart::pool();
         }
-        if cx.cancel.is_cancelled() {
-            return Outcome::Cancelled;
-        }
-        let Some(st) = self.state.as_mut() else {
-            return Outcome::Failed(vec![no_project()]);
+        let tell = Tell {
+            cx: cx.clone(),
+            news: self.news.0.clone(),
+            wake: self.requests.clone(),
         };
-        let settings = st.sim_settings;
-        let outcome = match st.session.simulate(setup, &settings, &JobMonitor(cx)) {
-            Ok(r) => Outcome::Simulated {
-                findings: r.sim.findings.len() + r.notes.len(),
-            },
-            Err(_) if cx.cancel.is_cancelled() => Outcome::Cancelled,
-            Err(d) => Outcome::Failed(d),
-        };
-        cx.progress.advance();
-        self.snapshot();
-        if let Outcome::Simulated { .. } = outcome
-            && self.final_frame(cx, setup).is_err()
-        {
-            return Outcome::Cancelled;
+        let started = apart::start(
+            copy,
+            work,
+            tell,
+            self.pool.clone(),
+            #[cfg(test)]
+            self.stick.take(),
+        );
+        match started {
+            Ok(()) => self.current = Some(cx),
+            Err(e) => {
+                let d = Diagnostic::error("app.job.start", e.to_string());
+                self.finish(&cx, Outcome::Failed(vec![d]));
+            }
         }
-        outcome
     }
 
-    /// Puts the halves of `inlay` together, with progress and cancel. What is
-    /// wrong with them is a result too: the window shows it.
-    fn fit(&mut self, cx: &JobCx, inlay: &str) -> Outcome {
-        let Some(st) = self.state.as_mut() else {
-            return Outcome::Failed(vec![no_project()]);
-        };
-        cx.progress.set_total(1);
-        let settings = st.sim_settings;
-        let fit = st.session.inlay_fit(inlay, &settings, &JobMonitor(cx));
-        if cx.cancel.is_cancelled() {
-            return Outcome::Cancelled;
+    /// Takes in what the jobs tell. What a dropped job tells is thrown away.
+    fn job_news(&mut self) {
+        while let Ok((cx, news)) = self.news.1.try_recv() {
+            // The last word of a job: its result is the window's from here.
+            let ends = matches!(news, News::Done(_));
+            if cx.cancel.is_dropped() || ends && !cx.cancel.take() {
+                #[cfg(test)]
+                self.send(Event::Discarded);
+                continue;
+            }
+            match news {
+                News::Step(toolpath) => self.send(Event::Step {
+                    job: cx.id,
+                    toolpath,
+                }),
+                News::Gained(gains, reports) => {
+                    if let Some(st) = self.state.as_mut() {
+                        st.session.take_in(gains);
+                        for r in reports {
+                            st.reports.insert(r.report.toolpath.clone(), r);
+                        }
+                    }
+                    self.snapshot();
+                }
+                News::Calculated => {
+                    if let Some(st) = self.state.as_mut() {
+                        st.add_whole_program_warnings();
+                        self.snapshot();
+                    }
+                }
+                News::Done(end) => {
+                    self.current = None;
+                    let outcome = self.end(end);
+                    self.finish(&cx, outcome);
+                    #[cfg(test)]
+                    self.answer_syncs();
+                }
+            }
         }
-        let sim = |id: &str| st.session.simulation(id, &settings);
-        let i = st.session.project.inlay(inlay);
-        let Some(of) = i.and_then(|i| fit_of(i, sim)) else {
-            return Outcome::Failed(fit.err().unwrap_or_default());
-        };
-        let name = of.0.title().to_owned();
-        st.fits.insert(inlay.to_owned(), (of, fit.map(Arc::new)));
-        self.snapshot();
-        Outcome::Fitted { name }
     }
 
-    /// Builds the player of `setup`'s current simulation at its end, with
-    /// progress and cancel, and sends that frame (#32). A cancel leaves no
-    /// player; the next scrub builds one.
-    fn final_frame(
-        &mut self,
-        cx: &JobCx,
-        setup: &str,
-    ) -> Result<(), fluut_core::fluut_sim::Cancelled> {
-        let Some(st) = self.state.as_mut() else {
-            return Ok(());
+    /// What is left to do for a job that has ended.
+    fn end(&mut self, end: End) -> Outcome {
+        match end {
+            End::Outcome(o) => o,
+            End::Simulated {
+                findings,
+                setup,
+                stock,
+            } => {
+                let Stock {
+                    result,
+                    player,
+                    frame,
+                } = *stock;
+                if let Some(st) = self.state.as_mut()
+                    // Not when an edit has made it out of date.
+                    && (st.sim_views.get(&setup))
+                        .is_some_and(|v| Arc::ptr_eq(&v.result, &result))
+                {
+                    st.players.insert(setup, (result, player));
+                    self.send(Event::Frame(Arc::new(frame)));
+                }
+                Outcome::Simulated { findings }
+            }
+            End::Fitted { inlay, of, fit } => {
+                let name = of.0.title().to_owned();
+                if let Some(st) = self.state.as_mut() {
+                    st.fits.insert(inlay, (*of, fit));
+                }
+                self.snapshot();
+                Outcome::Fitted { name }
+            }
+            End::Posted { program, output } => self.posted(*program, output),
+        }
+    }
+
+    /// Writes a program that is made, or hands it to the window.
+    fn posted(&mut self, mut p: Program, output: Option<PathBuf>) -> Outcome {
+        // The project may have changed while it was made.
+        if self.out_of_date(&p) {
+            return Outcome::Stale;
+        }
+        let Some(first) = output else {
+            if let Some(st) = self.state.as_mut() {
+                let id = p.post.split('@').next().unwrap_or(&p.post);
+                let posts = st.posts.choices(&st.session.library);
+                p.extension = crate::posts::extension_in(posts, id);
+            }
+            return Outcome::Programmed(Box::new(p));
         };
-        let Some(v) = st.sim_views.get(setup) else {
-            return Ok(());
-        };
-        let sim = &v.result.sim;
-        let p = Player::with_monitor(sim, sim.chords.len(), &JobMonitor(cx))?;
-        let frame = Frame {
-            setup: setup.to_owned(),
-            t: f64::INFINITY,
-            blocks: Some(p.mesh().blocks().to_vec()),
-            rebuilt: p.mesh().blocks().len(),
-            tool: sim
-                .tool_at(v.duration)
-                .map(|(_, p)| p.tip.as_vec3().to_array()),
-            tool_machine: sim
-                .tool_at(v.duration)
-                .map(|(_, p)| p.machine_tip().as_vec3().to_array()),
-            requests: 0,
-        };
-        let result = v.result.clone();
-        st.players.insert(setup.to_owned(), (result, p));
-        self.send(Event::Frame(Arc::new(frame)));
-        Ok(())
+        let files = fluut_core::post_files(&first, p.files.len());
+        write_program(&p.files, files, Vec::new(), p.warnings)
+    }
+
+    #[cfg(test)]
+    fn answer_syncs(&mut self) {
+        if self.current.as_ref().is_none_or(|c| c.cancel.is_dropped()) {
+            for n in std::mem::take(&mut self.syncs) {
+                self.send(Event::Synced(n));
+            }
+        }
     }
 
     /// Sends the stock of `setup` at time `t`, answering `n` requests. The
@@ -1400,75 +1482,6 @@ impl Worker {
         self.snapshot();
     }
 
-    /// Calculates the targets one toolpath at a time, in project order: one
-    /// step of the job's progress each, moving within the step as the
-    /// calculation reports, then `extra` steps for the caller. Cancel
-    /// stops the calculation where it is.
-    fn calculate(&mut self, cx: &JobCx, targets: &CalcTargets, extra: u64) -> Outcome {
-        let Some(st) = self.state.as_ref() else {
-            return Outcome::Failed(vec![no_project()]);
-        };
-        // One with a list of tools is calculated as its parts, a step each.
-        let divided = st.session.divided();
-        let ids: Vec<String> = (divided.project().setups.iter())
-            .flat_map(|s| s.toolpaths.iter())
-            .filter(|t| match targets {
-                CalcTargets::All => true,
-                CalcTargets::Toolpaths(ids) => ids.iter().any(|x| divided.is_of(&t.id, x)),
-            })
-            .map(|t| t.id.clone())
-            .collect();
-        cx.progress.set_total(ids.len() as u64 + extra);
-        // The toolpaths of the project, and whether all of each is done.
-        let mut done: BTreeMap<String, bool> = BTreeMap::new();
-        for id in ids {
-            if cx.cancel.is_cancelled() {
-                return Outcome::Cancelled;
-            }
-            self.send(Event::Step {
-                job: cx.id,
-                toolpath: id.clone(),
-            });
-            let Some(st) = self.state.as_mut() else {
-                break;
-            };
-            let graph = st.session.graph();
-            let hash = graph
-                .hash(&NodeId::Result(id.clone()))
-                .unwrap_or_default()
-                .to_owned();
-            // Earlier toolpaths that this one needs (in-process stock) come
-            // back too; they were reported in their own step.
-            let reports = st
-                .session
-                .calculate_monitored(&Targets::Toolpaths(vec![id.clone()]), &JobMonitor(cx));
-            if reports.iter().any(|r| r.state == JobState::Cancelled) {
-                self.snapshot();
-                return Outcome::Cancelled;
-            }
-            for report in reports.into_iter().filter(|r| r.toolpath == id) {
-                let ok = matches!(report.state, JobState::Done { .. });
-                *done.entry(plan_id(&id).to_owned()).or_insert(true) &= ok;
-                st.reports.insert(
-                    report.toolpath.clone(),
-                    Report {
-                        hash: hash.clone(),
-                        report,
-                    },
-                );
-            }
-            cx.progress.advance();
-            self.snapshot();
-        }
-        if let Some(st) = self.state.as_mut() {
-            st.add_whole_program_warnings();
-            self.snapshot();
-        }
-        Outcome::Calculated {
-            count: done.values().filter(|ok| **ok).count(),
-        }
-    }
-
     /// A shipped definition may have changed in its file since the window
     /// last looked (#226).
     fn refresh_built_in(&mut self) {
@@ -1493,61 +1506,25 @@ impl Worker {
         })
     }
 
-    /// Calculates what is stale (with progress and cancel), then posts.
-    fn post(&mut self, cx: &JobCx, req: &PostRequest) -> Outcome {
+    /// Starts the job that posts, with the post decided here.
+    fn post(&mut self, cx: JobCx, req: PostRequest) {
         self.refresh_built_in();
         // Decided here, from the project this program is made of (#127).
         let Some(st) = self.state.as_ref() else {
-            return Outcome::Failed(vec![no_project()]);
+            return self.finish(&cx, Outcome::Failed(vec![no_project()]));
         };
         let post = match &req.post {
             Some(p) => p.clone(),
             None => match st.session.post_in_use() {
                 Ok(p) => p.reference,
-                Err(d) => return Outcome::Failed(vec![d]),
+                Err(d) => return self.finish(&cx, Outcome::Failed(vec![d])),
             },
         };
         self.send(Event::Posting {
             job: cx.id,
             post: post.clone(),
         });
-        match self.calculate(cx, &CalcTargets::All, 0) {
-            Outcome::Calculated { .. } => {}
-            other => return other,
-        }
-        let Some(st) = self.state.as_mut() else {
-            return Outcome::Failed(vec![no_project()]);
-        };
-        let opts = PostOptions {
-            date: req.date.clone(),
-            time: req.time.clone(),
-            notes: String::new(),
-        };
-        // Built-in posts, then the project's `posts/` (D06 section 4.1).
-        let store = st.session.library.mem_store(DefKind::Post);
-        let (output, reports) = match st.session.post(&post, &store, &opts) {
-            Ok(o) => o,
-            Err(d) => return Outcome::Failed(d),
-        };
-        let Some(first) = &req.output else {
-            let mut unchecked = st.session.simulation_checks(&st.sim_settings);
-            unchecked.retain(|c| !matches!(c.state, SimState::Done { errors: 0, .. }));
-            let id = post.split('@').next().unwrap_or(&post);
-            let posts = st.posts.choices(&st.session.library);
-            return Outcome::Programmed(Box::new(Program {
-                extension: crate::posts::extension_in(posts, id),
-                named: req.post.is_some(),
-                made_with: st.session.definitions_key(&post),
-                post: post.clone(),
-                files: output.files,
-                warnings: output.warnings,
-                unchecked,
-                risks: fluut_core::machine_risks(&reports),
-                project: st.session.project.clone(),
-            }));
-        };
-        let files = fluut_core::post_files(first, output.files.len());
-        write_program(&output.files, files, Vec::new(), output.warnings)
+        self.start_with(cx, |st| Work::Post(post, req, st.sim_settings));
     }
 
     /// Builds and sends a snapshot of the current state.

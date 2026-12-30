@@ -186,6 +186,7 @@ fn the_question_says_when_closing_stops_a_calculation() {
         kind: JobKind::Calculate,
         toolpath: None,
         subject: String::new(),
+        apart: false,
     });
     close_request(&mut h);
     h.get_by_label_contains("Closing the window stops it.");
