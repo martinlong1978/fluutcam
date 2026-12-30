@@ -474,3 +474,37 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   3. Glue it, and saw off what stands out.
 - **Expected:** Step 2: the plug goes in by hand and does not wobble. The gap between the sheets is 1 mm, more or less by the error of your work zeros. Step 3: no gap is seen round the star, and its points and inside corners are sharp.
 - [ ] Pass
+
+### UAT-SIM-52 The milled stock with no line over it
+
+- **Preconditions:** UAT-SIM-01 done.
+- **Steps:**
+  1. On the **Simulate** stage click **Show toolpaths** in the ribbon's **Show** group.
+  2. Play the simulation. Click a finding, if there is one.
+  3. Open the **Model** and **Toolpaths** stages.
+  4. Right-click the viewport without dragging and tick **Show toolpaths**.
+  5. Press Ctrl+K, type "show toolpaths" and press Enter.
+- **Expected:** Step 1: every drawn path is gone, and every eye of a toolpath in the Browser is struck through. The stock, the tool, the stock outline and the work zero stay. Step 2: the tool moves, and the view goes to the finding and marks it. Step 3: no paths are drawn there either. Steps 4 and 5 show and hide them again. No toolpath is out of date, and **Undo** is as it was.
+- [ ] Pass
+
+### UAT-SIM-53 One toolpath alone
+
+- **Preconditions:** `block.fluut` open, calculated.
+- **Steps:**
+  1. Click the eye of **Cut out** in the Browser, then click where its path was in the viewport.
+  2. Right-click **Pocket floor raster** and choose **Isolate**.
+  3. Click **Show all** in the ribbon's **Visibility** group.
+  4. Select **Pocket** and choose **Hide toolpath** from the inspector's **⋯** menu.
+  5. Calculate all, simulate and post.
+- **Expected:** Step 1: that path alone is gone, its row is greyed out and the click does not select it. Step 2: that path alone is drawn. Step 3: all are drawn. Step 4: the inspector says that the toolpath is hidden. Step 5: the simulation and the program hold the hidden toolpath too.
+- [ ] Pass
+
+### UAT-SIM-54 An eye while all toolpaths are off
+
+- **Preconditions:** `block.fluut` open, calculated.
+- **Steps:**
+  1. Untick **Show toolpaths** on the viewport's context menu.
+  2. Click the eye of **Pocket floor raster**.
+  3. Close the project and open it again.
+- **Expected:** Step 2: that toolpath is drawn alone, **Show toolpaths** is on again and the other eyes stay shut. Step 3: every toolpath is drawn.
+- [ ] Pass

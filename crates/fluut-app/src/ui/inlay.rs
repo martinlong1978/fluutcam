@@ -250,6 +250,10 @@ pub(super) fn inspector(
     let (jobs, state, dialogs) = run_with;
     title(ui, &i.title, (jobs, state, dialogs));
     ui.label(egui::RichText::new(&i.subtitle).color(c(p.weak_text)));
+    let row = state.selection.row_id();
+    if row.is_some_and(|id| !state.display.draws_row(&id)) {
+        ui.label(egui::RichText::new(tr("toolpath-hidden")).color(c(p.weak_text)));
+    }
     let selection = state.selection.clone();
     let vm = super::ribbon::vm_for(jobs, state, &selection);
     let commands = [Command::OtherHalf, Command::ShowFit];

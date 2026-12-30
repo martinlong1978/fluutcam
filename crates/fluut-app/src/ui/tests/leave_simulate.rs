@@ -32,7 +32,7 @@ fn stock_arrives(h: &mut Harness<'static, State>) {
 }
 
 /// The block, with its simulation but on the Toolpaths stage.
-fn left_simulate() -> Harness<'static, State> {
+pub(super) fn left_simulate() -> Harness<'static, State> {
     let mut h = harness();
     h.step();
     open(&mut h, project("block"));
@@ -226,7 +226,7 @@ fn simulating_from_another_stage_opens_simulate() {
     assert_eq!(on(&mut h), Stage::Simulate);
 }
 
-fn viewport_menu(h: &mut Harness<'static, State>) {
+pub(super) fn viewport_menu(h: &mut Harness<'static, State>) {
     let at = h.get_by_label("3-D viewport").rect().center();
     h.hover_at(at);
     for pressed in [true, false] {

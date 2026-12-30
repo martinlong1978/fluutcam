@@ -47,6 +47,7 @@ mod ribbon_layout;
 mod setup_edit;
 mod sheet;
 mod shortcuts;
+mod show_toolpaths;
 mod stepped_loop;
 mod templates;
 mod timeline;

@@ -106,8 +106,14 @@ pub(super) fn name_row(
         rename_field(ui, jobs, state);
         return None;
     }
+    let hidden = item
+        .row_id()
+        .is_some_and(|id| !state.display.draws_row(&id));
+    let weak = c(Palette::get(state.dark).weak_text);
+    let text = egui::RichText::new(label);
+    let text = if hidden { text.color(weak) } else { text };
     let r = ui
-        .selectable_label(selected, label)
+        .selectable_label(selected, text)
         .interact(Sense::click_and_drag());
     reveal(state, &r, item);
     // The menu of one of several selected rows is for all of them.
@@ -347,6 +353,7 @@ fn toolpaths(
 ) {
     for t in rows {
         ui.horizontal(|ui| {
+            path_eye(ui, jobs, state, dialogs, t);
             status_icon(ui, t.status, &t.status_text);
             if let Some(half) = t.half {
                 half_icon(ui, half, t.enabled, state.dark);
@@ -363,6 +370,32 @@ fn toolpaths(
         for part in &t.parts {
             part_row(ui, jobs, state, dialogs, part);
         }
+    }
+}
+
+/// The eye of a toolpath's row (#247): it shows or hides the path with the
+/// ribbon's own command.
+fn path_eye(
+    ui: &mut egui::Ui,
+    jobs: &mut Jobs,
+    state: &mut UiState,
+    dialogs: &mut Dialogs,
+    t: &ToolpathRow,
+) {
+    let shown = state.display.draws_row(&t.id);
+    let look = Eye {
+        shown,
+        warn: false,
+        label: tr_args("browser-toolpath-shown", &[("name", &t.label)]),
+        hover: tr(if shown {
+            "browser-toolpath-hide"
+        } else {
+            "browser-toolpath-show"
+        }),
+    };
+    if eye(ui, &look, Palette::get(state.dark)) {
+        let vm = ribbon::vm_for(jobs, state, &t.item);
+        ribbon::run(Command::ToggleBody, &vm, jobs, state, dialogs);
     }
 }
 
@@ -395,7 +428,7 @@ fn part_row(
 ) {
     let weak = c(Palette::get(state.dark).weak_text);
     ui.horizontal(|ui| {
-        ui.add_space(18.0);
+        ui.add_space(38.0);
         status_icon(ui, part.status, &part.status_text);
         let time = egui::RichText::new(&part.time).small().color(weak);
         let time = egui::WidgetText::from(time).into_galley(

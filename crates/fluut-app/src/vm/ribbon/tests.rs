@@ -117,6 +117,7 @@ fn ids_are_pinned_and_unique() {
         (Command::RollAnticlockwise, "view.roll_ccw"),
         (Command::MachineAxes, "view.machine_axes"),
         (Command::ShowStock, "view.show_stock"),
+        (Command::ShowToolpaths, "view.show_toolpaths"),
         (Command::Rename, "selection.rename"),
         (Command::MoveUp, "selection.move_up"),
         (Command::MoveDown, "selection.move_down"),
@@ -285,7 +286,11 @@ fn stages_hold_their_commands() {
             "simulation.step_forward",
             "view.machine_axes",
             "view.show_stock",
+            "view.show_toolpaths",
             "view.timeline",
+            "model.toggle_body",
+            "model.isolate_body",
+            "model.show_all_bodies",
             "edit.undo",
             "edit.redo",
             "edit.history",
@@ -336,6 +341,7 @@ fn stages_hold_their_commands() {
             GroupId::Show,
             GroupId::Templates,
             GroupId::Selected,
+            GroupId::Visibility,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -541,6 +547,7 @@ fn galleries_show_the_types_of_the_setup_kind() {
             GroupId::Show,
             GroupId::Templates,
             GroupId::Selected,
+            GroupId::Visibility,
             GroupId::Edit,
             GroupId::Job
         ]
@@ -1047,7 +1054,7 @@ fn body_visibility_follows_the_selection_and_what_is_hidden() {
     assert!(!r.enabled(Command::ToggleBody));
     assert_eq!(
         r.why_not(Command::ToggleBody).as_deref(),
-        Some("Select a body in the Browser, or a face of it in the viewport.")
+        Some("Select a body or a toolpath in the Browser, or a face or toolpath in the viewport.")
     );
     assert!(!r.enabled(Command::ShowAllBodies));
     let body = Selection::Body("b-494".into());
@@ -1076,6 +1083,36 @@ fn body_visibility_follows_the_selection_and_what_is_hidden() {
     let r = vm_shown(&j, &face, &hidden);
     assert_eq!(r.body.as_deref(), Some("b-494"));
     assert_eq!(r.label(Command::ToggleBody), "Show body");
+}
+
+/// The same commands for a selected toolpath (#247), and the switch of all.
+#[test]
+fn toolpath_visibility_follows_the_selection_and_what_is_hidden() {
+    let j = opened("block");
+    let t1 = Selection::Toolpath("t1".into());
+    let none = Display::default();
+    let r = vm_shown(&j, &t1, &none);
+    assert_eq!(r.label(Command::ToggleBody), "Hide toolpath");
+    assert!(r.enabled(Command::ToggleBody) && r.enabled(Command::IsolateBody));
+    assert!(!r.enabled(Command::ShowAllBodies));
+    assert_eq!(
+        r.why_not(Command::ShowAllBodies).as_deref(),
+        Some("Nothing is hidden.")
+    );
+    assert!(r.item(Command::ShowToolpaths).checked);
+    // All switched off: the toolpath shows as hidden, and Show all is back.
+    let off = Display {
+        paths_off: true,
+        ..Display::default()
+    };
+    let r = vm_shown(&j, &t1, &off);
+    assert_eq!(r.label(Command::ToggleBody), "Show toolpath");
+    assert!(r.enabled(Command::ShowAllBodies) && !r.enabled(Command::IsolateBody));
+    assert!(!r.item(Command::ShowToolpaths).checked);
+    assert_eq!(
+        r.why_not(Command::IsolateBody).as_deref(),
+        Some("The other toolpaths are hidden already.")
+    );
 }
 
 /// Measure and Section view are toggles of the view: on with a project,
