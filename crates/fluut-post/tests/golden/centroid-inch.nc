@@ -1,4 +1,4 @@
-;FluutCAM 0.2.0-beta.5
+;FluutCAM 0.2.0-beta.6
 ;Project: Reference suite
 ;Post: test/centroid-inch
 ;Layers: fluut/gcode@1.12, fluut/centroid@1.0, fluut/mixin/inch@1.0,

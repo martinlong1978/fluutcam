@@ -46,6 +46,11 @@
   <url type="vcs-browser">https://github.com/martinlong1978/fluutcam</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0-beta.6" date="2026-12-31" type="development">
+      <description>
+        <p>Beta for testing, with safety fixes: 3D pocket and 3D optimised load could cut into the part, and 2D toolpaths could cut a stepped loop to its lowest edge. Calculate and post such projects again. New: V inlays, and built-in posts and machines as files you can edit.</p>
+      </description>
+    </release>
     <release version="0.2.0-beta.5" date="2026-12-28" type="development">
       <description>
         <p>Beta for testing. New: cut flat stock from drawings, with pockets, cut-out parts and V-carvings. V tools with a round tip cut too wide in older versions: do not run such programs.</p>
