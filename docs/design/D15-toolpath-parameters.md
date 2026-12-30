@@ -199,7 +199,7 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 
 | Key | Type | Range | Default | Expr | Depends on | Class |
 |---|---|---|---|---|---|---|
-| `drive_faces` | Selection (faces) | faces of the Setup's bodies | 3-D types: empty = all faces of the Setup's bodies [S 03 §3.3]. 2-D types: empty = none | — | Setup `geometry` | R |
+| `drive_faces` | Selection (faces) | faces of the Setup's bodies | 3-D types: empty = all faces of the Setup's bodies [S 03 §3.3]; with picked faces the 3-D roughing types clear the stock over them only (D15b §4). 2-D types: empty = none | — | Setup `geometry` | R |
 | `drive_curves` | Selection (curves) | edges, wire curves, planar faces | empty | — | Setup `geometry` | R |
 | `check_faces` | Selection (faces) | | all faces not in `drive_faces` or `excluded_faces` [S 03 §3.3] | — | `drive_faces`, `excluded_faces` | R |
 | `excluded_faces` | Selection (faces) | | empty | — | — | R |

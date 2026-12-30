@@ -3,7 +3,9 @@
 //! The `guitar-body` project, a large real part (#237): every toolpath in it
 //! calculates with every level, and the simulation finds no gouge, no
 //! collision and no rapid in stock in any Setup, but for a graze ([`GRAZE`]). A
-//! toolpath that is added to the project is checked without a change here.
+//! toolpath that is added to the project is checked without a change here. The
+//! 3D pocket is calculated once more for the whole body, for the way it goes
+//! between its cuts (#245).
 //!
 //! Run it with
 //! `cargo test --release -p fluut-cli --test guitar_body -- --ignored --nocapture`.
@@ -55,13 +57,14 @@ fn every_toolpath_calculates_and_simulates_clean() {
         .collect();
     let mut bad = Vec::new();
     let reports = s.calculate(&Targets::All);
-    // The 3D pocket clears round the whole body, in many rooms and round many
-    // islands. Ring after ring over all of them took 467 m of rapid moves; one
-    // room after the other takes 44 m (#245).
     let rough = reports.iter().find(|r| r.toolpath == "t5").unwrap();
-    let rapid = rough.stats.as_ref().map_or(0.0, |s| s.rapid_length);
-    if rapid > 50e3 {
-        bad.push(format!("t5: {rapid} mm of rapid moves"));
+    let rough = rough.stats.as_ref().unwrap();
+    // The faces it is for cover some 1 % of the stock (#241).
+    if !(20e3..150e3).contains(&rough.cut_length) || rough.rapid_length > 4e3 {
+        bad.push(format!(
+            "t5: cut {} mm, rapid {} mm",
+            rough.cut_length, rough.rapid_length
+        ));
     }
     for r in &reports {
         let cut = r.stats.as_ref().map_or(0.0, |t| t.cut_length);
@@ -112,4 +115,38 @@ fn every_toolpath_calculates_and_simulates_clean() {
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The 3D pocket without a limit to faces clears round the whole body, in
+/// many rooms and round many islands: 5.3 km of cuts. Ring after ring over all of them
+/// took 1718 m of rapid moves in 8285 links; one room after the other takes
+/// 50 m (#245).
+#[test]
+#[ignore = "takes minutes: run with --release"]
+fn the_whole_body_is_roughed_one_place_after_the_other() {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guitar_whole_body");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(from.join("guitar-body.step"), dir.join("guitar-body.step")).unwrap();
+    let text = std::fs::read_to_string(from.join("guitar-body.fluut")).unwrap();
+    let (before, after) = text.split_once("    drive_faces = ").unwrap();
+    let (faces, after) = after.split_once('\n').unwrap();
+    assert!(before.ends_with("\"fluut/starter#ball-6\"\n\n    [setup.toolpath.geometry]\n"));
+    assert!(faces.contains("f-12019.67"));
+    let file = dir.join("guitar-body.fluut");
+    std::fs::write(
+        &file,
+        format!("{before}    drive_faces = [{{ body = \"b-12019\" }}]\n{after}"),
+    )
+    .unwrap();
+    let mut s = Session::open(&file, &[]).unwrap();
+    let r = s.calculate(&Targets::Toolpaths(vec!["t5".into()]));
+    let stats = r[0].stats.as_ref().unwrap();
+    println!(
+        "cut {:.0} mm, rapid {:.0} mm",
+        stats.cut_length, stats.rapid_length
+    );
+    assert!(stats.cut_length > 5e6, "{} mm", stats.cut_length);
+    assert!(stats.rapid_length < 60e3, "{} mm", stats.rapid_length);
 }

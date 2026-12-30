@@ -361,6 +361,21 @@ impl Writer {
         self.face(&[b], s, true);
     }
 
+    /// As [`Writer::cylinder_face`], facing the axis: a groove.
+    pub fn groove_face(
+        &mut self,
+        edges: &[([f64; 3], [f64; 3], Kind)],
+        o: [f64; 3],
+        axis: [f64; 3],
+        x: [f64; 3],
+        r: f64,
+    ) {
+        let b = self.bound(edges, true);
+        let ax = self.placement(o, axis, x);
+        let s = self.add(&format!("CYLINDRICAL_SURFACE('',#{ax},{r:?})"));
+        self.face(&[b], s, false);
+    }
+
     /// A spherical face of radius `r` about `centre`, facing away from it,
     /// bounded by `edges` (counter-clockwise seen from outside).
     pub fn sphere_face(&mut self, edges: &[([f64; 3], [f64; 3], Kind)], centre: [f64; 3], r: f64) {
@@ -438,6 +453,77 @@ pub fn deep_pocket(shift: [f64; 3]) -> String {
     w.walls(&pocket, 10.0, 40.0, false);
     w.cap(&pocket, &[], 10.0, true);
     w.finish("deep_pocket")
+}
+
+/// A block of 60 x 40 x 20 mm with a round groove along X from end to end in its
+/// top, of radius `r` about the line at Y 20, Z 20 (up to 19). Face 0 is the
+/// groove.
+pub fn grooved(r: f64) -> String {
+    let mut w = Writer::new([0.0; 3]);
+    let l = Kind::Line;
+    let arc = |x: f64, way: f64| Kind::Arc3 {
+        centre: [x, 20.0, 20.0],
+        axis: [way, 0.0, 0.0],
+    };
+    let (y0, y1) = (20.0 - r, 20.0 + r);
+    let at = |x: f64, y: f64, z: f64| [x, y, z];
+    let (a0, a1) = (at(0.0, y0, 20.0), at(60.0, y0, 20.0));
+    let (b0, b1) = (at(0.0, y1, 20.0), at(60.0, y1, 20.0));
+    // Round each end from the near side, under the axis, to the far side.
+    w.groove_face(
+        &[
+            (a0, a1, l),
+            (a1, b1, arc(60.0, 1.0)),
+            (b1, b0, l),
+            (b0, a0, arc(0.0, -1.0)),
+        ],
+        [0.0, 20.0, 20.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.0, -1.0],
+        r,
+    );
+    w.cap(&Profile::rect(0.0, 0.0, 60.0, 40.0), &[], 0.0, false);
+    w.cap(&Profile::rect(0.0, 0.0, 60.0, y0), &[], 20.0, true);
+    w.cap(&Profile::rect(0.0, y1, 60.0, 40.0), &[], 20.0, true);
+    for (y, x0, x1, n) in [(0.0, 0.0, 60.0, -1.0), (40.0, 60.0, 0.0, 1.0)] {
+        let (p, q) = (at(x0, y, 0.0), at(x1, y, 0.0));
+        let (r, s) = (at(x1, y, 20.0), at(x0, y, 20.0));
+        let along = [-n, 0.0, 0.0];
+        w.plane_face(
+            &[(p, q, l), (q, r, l), (r, s, l), (s, p, l)],
+            [0.0, n, 0.0],
+            along,
+        );
+    }
+    let (c, d) = (at(60.0, 0.0, 0.0), at(60.0, 40.0, 0.0));
+    let (e, f) = (at(60.0, 40.0, 20.0), at(60.0, 0.0, 20.0));
+    w.plane_face(
+        &[
+            (c, d, l),
+            (d, e, l),
+            (e, b1, l),
+            (b1, a1, arc(60.0, -1.0)),
+            (a1, f, l),
+            (f, c, l),
+        ],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+    );
+    let (c, d) = (at(0.0, 0.0, 0.0), at(0.0, 40.0, 0.0));
+    let (e, f) = (at(0.0, 40.0, 20.0), at(0.0, 0.0, 20.0));
+    w.plane_face(
+        &[
+            (d, c, l),
+            (c, f, l),
+            (f, a0, l),
+            (a0, b0, arc(0.0, 1.0)),
+            (b0, e, l),
+            (e, d, l),
+        ],
+        [-1.0, 0.0, 0.0],
+        [0.0, -1.0, 0.0],
+    );
+    w.finish("grooved")
 }
 
 /// Radius of the [`ridge`] top.

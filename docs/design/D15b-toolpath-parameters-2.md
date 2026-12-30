@@ -757,18 +757,41 @@ drive faces, grown by `stock_to_leave`, and the check faces, with no allowance. 
 are left out of the sections, so the tool may cut through them (for example a cap face over a
 pocket).
 
+**Picked faces limit the area (#241).** With `drive_faces` set, and no whole body in it, only the stock
+over the faces is cleared, from `top` down:
+
+- S is what the picked faces (less the excluded ones) cover seen from above: their *shadow*. A part
+  of a face that stands upright or looks down adds nothing. If S is empty, the toolpath is an error
+  that says what to pick, not the whole stock.
+- The tool centre stays in machinable(z), as ever: nothing of the part, picked or not, is cut.
+- Where the tool can cut over the faces without leaving S, it does. Beside a wall, on a narrow ledge
+  or in a corner of S it goes out of S, by no more than it needs to, in steps of a quarter of its
+  radius.
+- Where it has to do that at a lower level, the levels above clear the same place, so no level cuts
+  through more than its own step.
+- `heights.bottom` is by default `selection`, the lowest point of the picked faces, and not
+  `model_bottom`. A value in the project wins.
+- `flat_detection` looks at the picked faces only.
+- `boundary` limits the area further. `stock_to_leave`, `check_faces` and `rest_from` mean what they
+  mean without a limit. The warnings `region.unreachable` and `incomplete` speak of the material over
+  the faces only.
+
+No pick, or a whole body among the picks, is no limit: the whole stock is cleared down to `bottom`.
+All faces picked one by one are still a limit, to their shadow.
+
 **Common fields used (both):** item keys; all of `tool_params`; `drive_faces`, `check_faces`,
 `excluded_faces`, `boundary`, `rest_from`; all heights; `machining_tolerance`,
 `max_segment_length`, `output_arcs`, `stock_to_leave`, `stock_to_leave_axial`; all of
 `linking`. **Not used:** `drive_curves`. `pass_layout` is used by `pocket_3d` raster only.
 
 **Type defaults for common fields (both):** `heights.top = { ref = "stock_top" }`,
-`heights.bottom = { ref = "model_bottom" }`, `lead_in.kind = "none"`, `ramp.kind = "helix"`,
+`heights.bottom = { ref = "model_bottom" }`, or `{ ref = "selection" }` with picked faces (above),
+`lead_in.kind = "none"`, `ramp.kind = "helix"`,
 `stock_to_leave = 0` (D15 §7, decision 2), `order = "by_level"`.
 
 **Levels (both):** `layout(top, bottom, step_down)` in even mode, plus, with
-`flat_detection`, the Z + `stock_to_leave_axial` of every horizontal planar face between top and
-bottom [S 04 §4.4]. Flat levels use CH-03 handling (D09 §4.1). Mesh bodies find flats by the
+`flat_detection`, the Z + `stock_to_leave_axial` of every horizontal planar face (of the picked ones,
+if faces are picked) between top and bottom [S 04 §4.4]. Flat levels use CH-03 handling (D09 §4.1). Mesh bodies find flats by the
 heuristic of [S 04 §4.4].
 
 ### 4.1 `optimised_load_3d`
@@ -804,7 +827,7 @@ stock by the width of the tool, §2.2) are entered from outside.
 | `param.optimised_load_3d.min_cutting_radius.large` | W | `min_cutting_radius` > tool radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
 | `cam.optimised_load_3d.incomplete` | W | material above tolerance is left standing, because no way was found to cut it at `optimal_load` (CH-16); gives the number of places, and the size and the place of the largest (#202) |
-| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
+| `cam.optimised_load_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it, nor just below it without taking room from the tool (D09 §4.1); the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
 | `cam.linking.ramp_fallback` | W | the helix does not fit and a plunge was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
@@ -860,9 +883,10 @@ use a ramp where clear(z) cannot be reached from outside the stock (D09 §4.1).
 | `param.passes.stepover.max` | E | `stepover` > tool diameter |
 | `param.passes.stepover.flat_width` | W | `stepover` > D − 2·corner radius |
 | `param.passes.step_down.flute` | W | `step_down` > flute length |
-| `cam.pocket_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
-| `cam.optimised_load_3d.region.unreachable` | W | part of a level, inside the boundary, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
-| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it; the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
+| `param.geometry.drive_faces.not_from_above` | E | faces are picked and none of them can be seen from above (#241); both types |
+| `cam.pocket_3d.region.unreachable` | W | part of a level, inside the boundary and over the picked faces, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
+| `cam.optimised_load_3d.region.unreachable` | W | part of a level, inside the boundary and over the picked faces, is narrower than the tool, or lies under an overhang, and is left uncut; gives the first place (#183) |
+| `cam.pocket_3d.section.open` | W | the plane section of the part does not close at a level, nor up to half the machining tolerance above it, nor just below it without taking room from the tool (D09 §4.1); the message says which levels are cut in its place, between which heights material is left, and below which nothing is cut (#208) |
 | `cam.linking.ramp_fallback` | W | the ramp does not fit and a fallback was used |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 

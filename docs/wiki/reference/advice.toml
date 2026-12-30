@@ -192,6 +192,10 @@ match = "cam.pocket_3d.section.open"
 text = "See `cam.<type>.section.open` above."
 
 [[advice]]
+match = "param.geometry.drive_faces.not_from_above"
+text = "3D pocket and 3D optimised load clear the stock over the faces you pick, as seen from above. An upright wall or the underside of the part has nothing over it that the tool could clear. Pick the floor, slope or rounded face that the tool is to reach. To clear the stock over the whole model, remove all picks."
+
+[[advice]]
 match = "cam.<type>.section.open"
 text = "The faces of the model do not meet at the heights named, so the part cannot be cut with a flat plane there. The message says which levels are cut instead, between which heights material is left, and below which height nothing is cut. No level goes deeper than the step-down. Export the model again as one closed solid, or repair it. In versions up to 0.2.0-beta.2 the level below such a one cut through two steps at once: see Known limits."
 

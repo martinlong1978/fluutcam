@@ -260,25 +260,22 @@ fn a_lip_above_the_top_level_is_not_cut() {
 
 #[test]
 fn a_lip_keeps_its_stock_when_other_faces_are_check_faces() {
-    // The stem is cut to 0.5 mm, the disc above it is a check face.
+    // The stem is cut to 0.5 mm, the disc above it is a check face, which gets no
+    // allowance though the body is picked.
     let part = mushroom();
     let BodyGeom::Brep(b) = &part.geometry.bodies[0].geom else {
         panic!("a solid");
     };
-    let list = |stem: bool| -> String {
-        let ids: Vec<String> = (0..b.faces.len() as u32)
-            .filter(|&f| {
-                let s = &b.surfaces[b.faces[f as usize].surface as usize];
-                matches!(s, Surface::Cylinder { r, .. } if *r == 8.0) == stem
-            })
-            .map(|f| format!("{{ face = \"{}\" }}", face_id("b-t", f)))
-            .collect();
-        ids.join(", ")
-    };
+    let check: Vec<String> = (0..b.faces.len() as u32)
+        .filter(|&f| {
+            let s = &b.surfaces[b.faces[f as usize].surface as usize];
+            !matches!(s, Surface::Cylinder { r, .. } if *r == 8.0)
+        })
+        .map(|f| format!("{{ face = \"{}\" }}", face_id("b-t", f)))
+        .collect();
     let groups = format!(
-        "[geometry]\ndrive_faces = [{}]\ncheck_faces = [{}]\n",
-        list(true),
-        list(false)
+        "[geometry]\ndrive_faces = [{{ body = \"b-t\" }}]\ncheck_faces = [{}]\n",
+        check.join(", ")
     );
     let r = run(&part.geometry, "pocket_3d", "f6", 0.5, &groups, stock());
     assert!(into_part(&part, &r, 3.5, 0.5) <= TOL);

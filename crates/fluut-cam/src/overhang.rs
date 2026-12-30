@@ -124,6 +124,27 @@ fn turn([a, b, c]: [Point3; 3]) -> f64 {
     p.x() * q.y() - p.y() * q.x()
 }
 
+/// Which parts of a face are wanted.
+#[derive(Clone, Copy, Debug)]
+enum Look {
+    Up,
+    Down,
+}
+
+/// What the parts of `faces` that look up cover seen from above, with the id
+/// of the body of each face: the area to clear over picked faces (#241). Its
+/// true outline is within about `4 · tol`.
+pub fn seen_from_above(
+    faces: &[(&str, &BrepBody, u32)],
+    tol: f64,
+) -> Result<Result<Region2, RegionFailure>, String> {
+    let all = Faces::of(faces, Look::Up, f64::NEG_INFINITY, tol)?;
+    Ok(all
+        .band(f64::NEG_INFINITY, f64::INFINITY, tol)
+        .and_then(|(r, _)| without_slits(&r, SLIT.min(4.0 * tol)))
+        .map(|r| fitted(r, tol)))
+}
+
 /// The faces of a Setup's solids that look down, prepared once for every
 /// level.
 #[derive(Debug)]
@@ -143,10 +164,21 @@ impl Faces {
                 jobs.extend((0..body.faces.len() as u32).map(|f| (b.id.as_str(), body, f)));
             }
         }
-        let parts: Vec<Vec<Piece>> = jobs
+        Faces::of(&jobs, Look::Down, floor, tol)
+    }
+
+    /// The parts of `faces`, each with the id of its body, that look `look`
+    /// and reach above `floor`.
+    fn of(
+        faces: &[(&str, &BrepBody, u32)],
+        look: Look,
+        floor: f64,
+        tol: f64,
+    ) -> Result<Faces, String> {
+        let parts: Vec<Vec<Piece>> = faces
             .par_iter()
             .map(|&(id, body, f)| {
-                face_pieces(body, f, tol).map_err(|e| {
+                face_pieces(body, f, look, tol).map_err(|e| {
                     format!(
                         "face {} cannot be looked at from above: {e}",
                         face_id(id, body.pick_id(f))
@@ -280,6 +312,24 @@ impl Above {
             error: 0.0,
             bands: Vec::new(),
         })
+    }
+
+    /// Without what lies outside the rectangle from `lo` to `hi`: the answers
+    /// are right inside it only.
+    pub fn within(mut self, lo: Point2, hi: Point2) -> Above {
+        let beside = |pts: &[Point3]| {
+            let out = |f: &dyn Fn(&Point3) -> bool| pts.iter().all(f);
+            out(&|p| p.x() < lo.x())
+                || out(&|p| p.x() > hi.x())
+                || out(&|p| p.y() < lo.y())
+                || out(&|p| p.y() > hi.y())
+        };
+        self.faces.pieces.retain(|p| match &p.shape {
+            // A hole does not reach beyond the loop round it.
+            Shape::Loops(v) => !v.iter().all(|l| beside(l)),
+            Shape::Triangle(t) => !beside(t),
+        });
+        self
     }
 
     /// Prepares the next calls of [`Above::down_to`], for the heights `zs`,
@@ -491,11 +541,15 @@ fn add(cover: &mut Cover, l: &[Point3], z: Interval, lo: f64, hi: f64) {
     cover.add(0, c.iter().map(xy));
 }
 
-/// The pieces of face `f` that look down.
-fn face_pieces(b: &BrepBody, f: u32, tol: f64) -> Result<Vec<Piece>, String> {
+/// The pieces of face `f` that look down, or up.
+fn face_pieces(b: &BrepBody, f: u32, look: Look, tol: f64) -> Result<Vec<Piece>, String> {
     let face = &b.faces[f as usize];
     let s = &b.surfaces[face.surface as usize];
-    let sense = if face.same_sense { 1.0 } else { -1.0 };
+    // The side the face looks to, turned round to ask for what looks up.
+    let sense = match (face.same_sense, look) {
+        (true, Look::Down) | (false, Look::Up) => 1.0,
+        _ => -1.0,
+    };
     let plane = match s {
         Surface::Plane { frame } => Some(frame.z.get().z()),
         _ => None,

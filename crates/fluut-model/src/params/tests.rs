@@ -188,6 +188,39 @@ fn metadata_lookup() {
     );
 }
 
+/// The 3-D roughing types go down to the lowest picked face, unless a whole
+/// body is picked or nothing is (#241). Other types keep their default.
+#[test]
+fn the_default_bottom_of_roughing_follows_the_picked_faces() {
+    let bottom = |p: &Params| match p.default_of("heights.bottom") {
+        Some(DefaultRule::Const(ConstVal::Height(r, _))) => r,
+        d => panic!("{d:?}"),
+    };
+    for t in [
+        ToolpathTypeId::Pocket3d,
+        ToolpathTypeId::OptimisedLoad3d,
+        ToolpathTypeId::Parallel,
+    ] {
+        let rough = t != ToolpathTypeId::Parallel;
+        let mut p = Params::new(t);
+        assert!(!p.limited_to_faces());
+        assert_eq!(bottom(&p), "model_bottom");
+        let mut pick = |s: &[Sel]| {
+            let v = Some(PValue::Selection(s.to_vec()));
+            p.set("geometry.drive_faces", v).unwrap();
+            (p.limited_to_faces(), bottom(&p))
+        };
+        let (face, body) = (Sel::Face("f-1.2".into()), Sel::Body("b-1".into()));
+        let faces = pick(std::slice::from_ref(&face));
+        assert_eq!(
+            faces,
+            (rough, if rough { "selection" } else { "model_bottom" })
+        );
+        assert_eq!(pick(&[face, body]), (false, "model_bottom"));
+        assert_eq!(pick(&[]), (false, "model_bottom"));
+    }
+}
+
 #[test]
 fn only_the_feed_height_may_refer_to_top() {
     let mut p = Params::new(ToolpathTypeId::Pocket2d);

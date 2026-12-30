@@ -4,6 +4,8 @@
 
 Type id `pocket_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
+**2D pocket or 3D pocket?** Use 2D pocket for an area with upright walls and a flat floor: you pick the floor or its outline, and the tool goes straight down to that depth. Use [3D pocket](Toolpath-pocket-3d) where the floor or the walls slope or curve, or where one toolpath is to clear floors at several depths: you pick the faces, and at each level the tool goes only where the model leaves room for it. 3D pocket takes longer to calculate.
+
 Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick, and cuts a part of the model that hangs over the floor or stands in the way: a warning then gives the depth and the place. **Bottom** at `Selection` needs each picked loop to be at one height. A loop that steps down or slopes, for example round the end of a channel in the floor, does not say how deep to cut: the message on the **Bottom** row names the offsets from Model top of its highest and lowest edge, and you choose one of them or type another. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.

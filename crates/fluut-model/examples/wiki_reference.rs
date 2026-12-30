@@ -394,6 +394,11 @@ fn default_text(d: DefaultRule) -> String {
         }
         DefaultRule::FromTool(k) => format!("from the tool's cutting data (`{k}`)"),
         DefaultRule::Computed(t) => format!("calculated from {t}"),
+        DefaultRule::ByFaces { whole, picked } => format!(
+            "{}; with picked faces {}",
+            default_text(DefaultRule::Const(whole)),
+            default_text(DefaultRule::Const(picked))
+        ),
     }
 }
 

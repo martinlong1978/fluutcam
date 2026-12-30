@@ -197,6 +197,18 @@ const fn top(r: &'static str) -> FieldMeta {
 const fn bottom(r: &'static str) -> FieldMeta {
     f("bottom", Heights, Height, height(r, 0.0), R, false)
 }
+/// Of the 3-D roughing types: down to the lowest picked face (#241).
+const BOTTOM_OF_FACES: FieldMeta = f(
+    "bottom",
+    Heights,
+    Height,
+    DefaultRule::ByFaces {
+        whole: ConstVal::Height("model_bottom", 0.0),
+        picked: ConstVal::Height("selection", 0.0),
+    },
+    R,
+    false,
+);
 
 // ── Passes group, common fields (§2.5): all class R ─────────────────
 
@@ -1174,7 +1186,7 @@ pub(crate) const OPTIMISED_LOAD_3D: &[FieldMeta] = &[
     RETRACT_H,
     FEED_H,
     top("stock_top"),
-    bottom("model_bottom"),
+    BOTTOM_OF_FACES,
     MACHINING_TOLERANCE,
     MAX_SEGMENT_LENGTH,
     OUTPUT_ARCS,
@@ -1236,7 +1248,7 @@ pub(crate) const POCKET_3D: &[FieldMeta] = &[
     RETRACT_H,
     FEED_H,
     top("stock_top"),
-    bottom("model_bottom"),
+    BOTTOM_OF_FACES,
     MACHINING_TOLERANCE,
     MAX_SEGMENT_LENGTH,
     OUTPUT_ARCS,
