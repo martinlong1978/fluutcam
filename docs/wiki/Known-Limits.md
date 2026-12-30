@@ -207,7 +207,8 @@ Small thing you may notice: some error messages, such as a bad STEP file, show i
 ## Saving and recovery
 
 - The undo history is not saved with the project.
-- **Confirm picks** clicked while a calculation runs is not in the recovery file until the calculation ends. After a crash in that time, FluutCAM asks you to confirm the picks again.
+- **Cancel** does not stop the work of opening, importing or updating a model: it runs to its end, and **Save** waits for it.
+- Work that **Cancel** had to drop can use the processor and memory until FluutCAM is closed.
 
 ## Platforms
 

@@ -14,13 +14,13 @@ Keep the folder together. To move or share a project, move or zip the whole fold
 
 ## Save
 
-**Save** in the Model stage of the ribbon (**Ctrl+S**) writes the project file. The title bar shows `*` after the name while there are changes you have not saved, also changes you make while a calculation runs, and the star goes away when you save. If you undo back to the saved state, the star goes away too.
+**Save** in the Model stage of the ribbon (**Ctrl+S**) writes the project file. The title bar shows `*` after the name while there are changes you have not saved, also changes you make while a calculation runs, and the star goes away when you save.
+
+**Save** and **Save as** also work while a calculation, a simulation or a post runs. They write what the window shows, the changes made during the work included, and the work goes on. The status bar says "Saved" beside the progress. A toolpath that is still being calculated is kept in `name.fluut-cache` when it is done. If you undo back to the saved state, the star goes away too.
 
 FluutCAM saves safely: it writes a new file first, keeps the old file as `name.fluut.bak`, and only then puts the new file in place. A power cut during a save leaves the old file or the new one, not half of each. Saving a project that has not changed gives exactly the same file.
 
 **Save as** (**Ctrl+Shift+S**), which opens a file dialog, saves under a new name or in a new folder. When the folder is new, FluutCAM copies what the project needs next to it: the model files and the `tools/`, `machines/`, `posts/` and `templates/` folders. The new project opens just as the old one did. Tool libraries the project refers to in other folders are not copied; their paths are rewritten so that they still point to the same files.
-
-If you start a calculation, a simulation or a post while the **Save as** dialog is open, the file is written when that work has ended, with every change you made until then. A window says so. **Stop the work now** stops the work, so that the file is written at once; **Cancel** (or **Esc**) saves nothing and lets the work go on.
 
 A new project (**New project**, **Ctrl+N**) is saved at once, empty, so the file exists from the start.
 
@@ -66,11 +66,10 @@ Closing the window, **New project** and **Open** (the ribbon, **Ctrl+N** and **C
 
 **Save** is the default button, so **Enter** presses it. The keys **S**, **D** and **C** choose Save, Don't save and Cancel, and **Esc** cancels. This covers the close button, **Alt+F4** and a quit from the taskbar or the system.
 
-**While a calculation, a simulation or a post runs.** You can go on changing the project. The window shows most changes only when the work has ended, but they count as unsaved from the moment you make them, so the question always comes. It also says that work is running:
+**While a calculation, a simulation or a post runs.** You can go on changing the project. You can go on changing the project; the changes are made at once, and are in the recovery file at once. The question also says that work is running:
 
-- **Save** and **Don't save** stop the work, so you never wait for a long calculation only to leave. The toolpaths that are done are kept. After **Save**, FluutCAM makes the changes that wait, saves them all, and then goes on. If the work needs a moment to stop, a window says so, and **Cancel** there (or **Esc**) stays in the project. The work is stopped by then; your changes are kept.
+- **Save** and **Don't save** stop the work, so you never wait for a long calculation only to leave. The toolpaths that are done are kept. After **Save**, FluutCAM saves your changes and then goes on. If the work needs a moment to stop, a window says so, and **Cancel** there (or **Esc**) stays in the project. The work is stopped by then; your changes are kept. Work that does not stop is dropped after about 2 seconds, so closing always works.
 - **Cancel** lets the work go on.
-- A change that waited can turn out to be impossible, such as a change to a toolpath that another change deleted. The question then comes back and says why, before anything is saved. **Save** saves the rest.
 
 With nothing unsaved there is no question: **New project** and **Open** then stop the work and go on. While another project is being opened you cannot change the one you leave; the status bar says so.
 

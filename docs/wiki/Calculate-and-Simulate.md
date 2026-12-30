@@ -10,7 +10,8 @@ While it runs:
 
 - the status bar shows a progress bar and "Calculating Parallel 1 (1 of 3)"; the bar moves while each toolpath calculates, not only between toolpaths;
 - each toolpath's Browser icon shows a ring that fills;
-- **Calculate all** and **Open** are greyed out, and **Cancel** is available.
+- **Calculate all** and **Open** are greyed out, and **Cancel** is available;
+- you can go on changing the project, and **Save** and **Save as** work.
 
 When it ends the status bar says "Calculated 3 toolpaths". Each toolpath gets an icon:
 
@@ -81,6 +82,8 @@ See [Known limits](Known-Limits) for what else it does not do.
 ### Cancel
 
 Click **Cancel** (in the ribbon or the status bar) to stop. Every toolpath type stops part way through, within a moment: the rotary types, the 3-D roughing types, the 3-D finishing types (Parallel, Contour, Scallop, Spiral, Steep and shallow, Horizontal) and the 2-D types, and the holder and shank check after each of them. The progress bar moves while each of them calculates: level by level, pass by pass, or along the passes for Parallel, Scallop and Spiral, whose passes can be very long. It never steps back, also when a scallop height adds levels to a Contour or Steep and shallow toolpath on the way. When the check runs, it fills the last tenth of the bar. The next toolpath does not start. The status bar says "Cancelled". Toolpaths that finished keep their paths; the one that was stopped and the rest stay not calculated.
+
+**Cancel** always gives the window back. If the work has not stopped about 2 seconds after you click it, FluutCAM drops it: the status bar says "The job did not stop: it is dropped, with its result. You can go on working", and you can edit, save, calculate again, post and close as usual. Nothing that the dropped work makes later goes into the project, the kept toolpaths or a program. The same holds for **Simulate**, **Show fit** and **Post**. The dropped work can still use the processor and memory until you close FluutCAM: if the computer stays slow, save and start FluutCAM again. A job that does not stop is a fault; please report it, with the project.
 
 ## Simulate
 

@@ -537,9 +537,8 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
 - **Preconditions:** As in UAT-PRJ-51.
 - **Steps:**
   1. Click **Save as**. Leave the file dialog open, click **Calculate all** in the FluutCAM window, and rename "Rest rough" to "Rest A". Choose the new name `copy.fluut` in the dialog.
-  2. Click **Stop the work now**.
-  3. Do step 1 again with the names "Rest B" and `copy2.fluut`, and click **Cancel** in place of step 2.
-- **Expected:** Step 1: the window "One moment" says that `copy.fluut` is saved as soon as the work has ended, and the calculation goes on. Step 2: the calculation stops, `copy.fluut` is written and is the open project, and its toolpath is called "Rest A". Step 3: the calculation goes on, and there is no `copy2.fluut`. If your system does not let you use the window behind a file dialog, skip this case and say so.
+  2. Wait until the calculation ends.
+- **Expected:** Step 1: `copy.fluut` is written at once and is the open project, with the toolpath called "Rest A". The calculation goes on. Step 2: the title bar has no `*`. If your system does not let you use the window behind a file dialog, skip this case and say so.
 - [ ] Pass
 
 ### UAT-PRJ-53 A crash during a calculation loses no change
@@ -588,5 +587,26 @@ Use the value the test names instead of `stack-overflow`. Start FluutCAM *withou
 - **Steps:**
   1. Click **Calculate all**. While it runs, select artwork, type another **X**, and click **Turn 90°**.
   2. Wait until the calculation ends. Look at the artwork and at the toolpaths that use it.
-- **Expected:** The changes are made when the calculation ends, and none is lost. The toolpaths that use the artwork are out of date.
+- **Expected:** The changes are made at once, and none is lost. The toolpaths that use the artwork are out of date when the calculation ends.
+- [ ] Pass
+
+### UAT-PRJ-58 Save while a calculation runs
+
+- **Preconditions:** A copy of a project whose calculation takes at least 20 seconds, saved.
+- **Steps:**
+  1. Click **Calculate all**. While it runs, rename the project's Setup.
+  2. Press **Ctrl+S**.
+  3. While it still runs, press **Ctrl+Shift+S** and save under a new name.
+  4. Wait until the calculation ends. Close FluutCAM and open the new file.
+- **Expected:** Step 2: the `*` after the name goes away at once, the status bar says "Saved" beside the progress, and the calculation goes on. Step 3: the new file is written at once. Step 4: there is no `*` when the calculation ends. The new file has the new Setup name, and its toolpaths are marked done.
+- [ ] Pass
+
+### UAT-PRJ-59 Cancel gives the window back
+
+- **Preconditions:** A project with a toolpath that takes long to calculate. A job that does not look for **Cancel** is a fault; without one, only step 3 can be seen.
+- **Steps:**
+  1. Click **Calculate all**, then **Cancel**.
+  2. Change a setting, press **Ctrl+S**, undo, and calculate and post another toolpath.
+  3. Start the long calculation again and close the window. Choose **Don't save**.
+- **Expected:** Step 1: the status bar says "Cancelled" within about a second, or after about 2 seconds "The job did not stop: it is dropped, with its result". Step 2: all work as usual, and the dropped work changes nothing later. Step 3: the window closes, FluutCAM ends (the task manager shows no process), and no `.fluut.lock` or recovery file is left beside the project.
 - [ ] Pass
