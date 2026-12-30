@@ -1259,7 +1259,7 @@ enabled = false
     Shot {
         name: "inspector-menu",
         shows: "The menu ⋯ at the right of the name in the inspector: the commands of the toolpath, as on its context menu in the Browser",
-        crop: Some((830, 190, 450, 500)),
+        crop: Some((830, 190, 450, 650)),
         run: |r| {
             r.open_sample("block");
             if r.h.query_by_label("Don't save").is_some() {

@@ -1,6 +1,6 @@
 # Inspect the model
 
-The Model stage of the ribbon has three tools for looking at the model before you machine it: **Body visibility** (show and hide bodies), **Measure**, and **Section view**. All three change only what the viewport shows. They are not saved in the project, they are not undo steps, and they do not change any Setup, toolpath, simulation or G-code.
+The Model stage of the ribbon has three tools for looking at the model before you machine it: **Visibility** (show and hide bodies), **Measure**, and **Section view**. All three change only what the viewport shows. They are not saved in the project, they are not undo steps, and they do not change any Setup, toolpath, simulation or G-code.
 
 ## Show and hide bodies
 
@@ -8,11 +8,11 @@ Each body under **Model** in the Browser has an eye in front of its name. Click 
 
 The same commands are in three other places. Each one acts on the selected body, or on the body of the selected face:
 
-- the ribbon's **Body visibility** group on the Model stage: **Hide body** (it says **Show body** when the body is hidden), **Isolate** and **Show all**;
+- the ribbon's **Visibility** group (Model, Toolpaths and Simulate stages): **Hide body** (it says **Show body** when the body is hidden), **Isolate** and **Show all**;
 - the context menu of a body in the Browser, and of a face in the viewport (right-click it);
 - the inspector of a body: click the body's name in the Browser.
 
-**Isolate** shows the body alone and hides every other body. **Show all** shows every body again; it is also on the menu of the **Model** row and on the viewport's menu.
+**Isolate** shows the body alone and hides every other body. **Show all** shows everything that is hidden, bodies and [toolpaths](Calculate-and-Simulate#hide-the-toolpaths); it is also on the menu of the **Model** row and on the viewport's menu.
 
 A hidden body is still part of its Setups. Its toolpaths still cut it, Calculate still uses it and Simulate still checks against it; you only stop seeing it. The inspector of a hidden body says so. A hidden body cannot be picked in the viewport, except while you pick the bodies of a Setup: then every body shows.
 

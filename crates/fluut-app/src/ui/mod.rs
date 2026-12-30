@@ -491,6 +491,8 @@ impl FluutApp {
         // Bodies no longer in the model are not hidden any more.
         let all = crate::vm::bodies::all(&s);
         self.ui.display.hidden.retain(|b| all.contains(b));
+        let rows = crate::vm::paths::all(&s);
+        self.ui.display.hidden_paths.retain(|t| rows.contains(t));
         if !valid {
             self.ui.selection = s
                 .project
