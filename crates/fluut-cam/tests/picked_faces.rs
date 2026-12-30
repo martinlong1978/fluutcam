@@ -476,17 +476,26 @@ fn a_boundary_and_the_message_about_what_is_left() {
 #[test]
 fn the_lowest_line_of_a_groove_is_no_fault() {
     let stock = Stock::new([-5.0, -5.0, 0.0], [65.0, 45.0, 22.0]).model(0.0, 20.0);
-    for r in [4.0, 6.35, 9.0, 16.0] {
-        let g = load(&step::grooved(r));
+    // The tolerance of the first is finer than the step at the end of the
+    // groove, so no section closes at the lowest line or just above it.
+    for (r, up, tol) in [
+        (4.3, 7e-4, 1e-3),
+        (6.35, 0.0, 0.01),
+        (9.0, 0.0, 0.01),
+        (16.0, 0.0, 0.01),
+    ] {
+        let g = load(&step::grooved(r, up));
         for (kind, tool) in KINDS.into_iter().flat_map(|k| [(k, "f6"), (k, "b6")]) {
             // The other type takes long at this in a build that is not optimised.
             if kind != KINDS[0] && (r != 6.35 || tool != "f6") {
                 continue;
             }
             let body = &g.bodies[0].id;
-            let face = fluut_cam::geometry::face_id(body, 0);
-            let pick = format!("[geometry]\ndrive_faces = [{{ face = \"{face}\" }}]\n");
-            let t = tp(kind, tool, &format!("{pick}{}", passes(kind, 2.5)));
+            let faces = [0, 1].map(|f| fluut_cam::geometry::face_id(body, f));
+            let pick = faces.map(|f| format!("{{ face = \"{f}\" }}")).join(", ");
+            let pick = format!("[geometry]\ndrive_faces = [{pick}]\n");
+            let fine = format!("machining_tolerance = {tol}\n");
+            let t = tp(kind, tool, &format!("{pick}{}{fine}", passes(kind, 2.5)));
             let res = run(&g, &t, stock);
             let told = codes(&res);
             assert!(
@@ -497,14 +506,14 @@ fn the_lowest_line_of_a_groove_is_no_fault() {
                 let k = (22.0 - z) / ((2.0 + r) / ((2.0 + r) / 2.5).ceil());
                 assert!((k - k.round()).abs() < 1e-6, "{kind} {r}: a level at Z {z}");
             }
-            // The groove is open at both ends; at its sides the tool, a
-            // cylinder of its radius, stays in it.
+            // The tool, a cylinder of its radius, stays in the groove at its
+            // sides and at its round end.
             let mut lowest = f64::INFINITY;
             for s in cuts(&res) {
                 for l in linearize(s, 1e-3) {
                     let p = end(&l);
                     lowest = lowest.min(p.z());
-                    let off = (p.y() - 20.0).abs() + R;
+                    let off = libm::hypot((20.0 - p.x()).max(0.0), p.y() - 20.0) + R;
                     // At the height of its rim the tool is over the part.
                     let down = 20.0 - p.z();
                     if down < 1e-3 {

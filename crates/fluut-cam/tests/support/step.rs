@@ -385,6 +385,14 @@ impl Writer {
         self.face(&[b], s, true);
     }
 
+    /// As [`Writer::sphere_face`], facing the centre.
+    pub fn hollow_face(&mut self, edges: &[([f64; 3], [f64; 3], Kind)], centre: [f64; 3], r: f64) {
+        let b = self.bound(edges, true);
+        let ax = self.placement(centre, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let s = self.add(&format!("SPHERICAL_SURFACE('',#{ax},{r:?})"));
+        self.face(&[b], s, false);
+    }
+
     /// Leaves the last face added out of the solid, opening its shell.
     pub fn drop_last_face(&mut self) {
         self.faces.pop();
@@ -455,44 +463,71 @@ pub fn deep_pocket(shift: [f64; 3]) -> String {
     w.finish("deep_pocket")
 }
 
-/// A block of 60 x 40 x 20 mm with a round groove along X from end to end in its
-/// top, of radius `r` about the line at Y 20, Z 20 (up to 19). Face 0 is the
-/// groove.
-pub fn grooved(r: f64) -> String {
+/// A block of 60 x 40 x 20 mm with a round groove along X in its top, of radius
+/// `r` (up to 19) about the line at Y 20, Z 20. It begins at X 20 with a quarter
+/// of a ball and runs out at X 60. Faces 0 and 1 are the groove and its round
+/// end. The ball lies `up` too high, as it can by a little in a file from a
+/// modeller: a plane at the lowest line then meets the groove only.
+pub fn grooved(r: f64, up: f64) -> String {
     let mut w = Writer::new([0.0; 3]);
     let l = Kind::Line;
     let arc = |x: f64, way: f64| Kind::Arc3 {
         centre: [x, 20.0, 20.0],
         axis: [way, 0.0, 0.0],
     };
+    let rim = |ccw: bool| Kind::Arc {
+        centre: [20.0, 20.0],
+        ccw,
+    };
     let (y0, y1) = (20.0 - r, 20.0 + r);
     let at = |x: f64, y: f64, z: f64| [x, y, z];
-    let (a0, a1) = (at(0.0, y0, 20.0), at(60.0, y0, 20.0));
-    let (b0, b1) = (at(0.0, y1, 20.0), at(60.0, y1, 20.0));
+    let (a0, a1) = (at(20.0, y0, 20.0), at(60.0, y0, 20.0));
+    let (b0, b1) = (at(20.0, y1, 20.0), at(60.0, y1, 20.0));
     // Round each end from the near side, under the axis, to the far side.
     w.groove_face(
         &[
             (a0, a1, l),
             (a1, b1, arc(60.0, 1.0)),
             (b1, b0, l),
-            (b0, a0, arc(0.0, -1.0)),
+            (b0, a0, arc(20.0, -1.0)),
         ],
         [0.0, 20.0, 20.0],
         [1.0, 0.0, 0.0],
         [0.0, 0.0, -1.0],
         r,
     );
+    w.hollow_face(
+        &[(a0, b0, arc(20.0, 1.0)), (b0, a0, rim(true))],
+        [20.0, 20.0, 20.0 + up],
+        r,
+    );
     w.cap(&Profile::rect(0.0, 0.0, 60.0, 40.0), &[], 0.0, false);
-    w.cap(&Profile::rect(0.0, 0.0, 60.0, y0), &[], 20.0, true);
-    w.cap(&Profile::rect(0.0, y1, 60.0, 40.0), &[], 20.0, true);
-    for (y, x0, x1, n) in [(0.0, 0.0, 60.0, -1.0), (40.0, 60.0, 0.0, 1.0)] {
-        let (p, q) = (at(x0, y, 0.0), at(x1, y, 0.0));
-        let (r, s) = (at(x1, y, 20.0), at(x0, y, 20.0));
-        let along = [-n, 0.0, 0.0];
+    let top = Profile {
+        pts: vec![
+            [0.0, 0.0],
+            [60.0, 0.0],
+            [60.0, y0],
+            [20.0, y0],
+            [20.0, y1],
+            [60.0, y1],
+            [60.0, 40.0],
+            [0.0, 40.0],
+        ],
+        kinds: vec![l, l, l, rim(false), l, l, l, l],
+    };
+    w.cap(&top, &[], 20.0, true);
+    let sides = [
+        ([0.0, 0.0], [60.0, 0.0], [0.0, -1.0]),
+        ([60.0, 40.0], [0.0, 40.0], [0.0, 1.0]),
+        ([0.0, 40.0], [0.0, 0.0], [-1.0, 0.0]),
+    ];
+    for ([px, py], [qx, qy], [nx, ny]) in sides {
+        let (p, q) = (at(px, py, 0.0), at(qx, qy, 0.0));
+        let (r, s) = (at(qx, qy, 20.0), at(px, py, 20.0));
         w.plane_face(
             &[(p, q, l), (q, r, l), (r, s, l), (s, p, l)],
-            [0.0, n, 0.0],
-            along,
+            [nx, ny, 0.0],
+            [-ny, nx, 0.0],
         );
     }
     let (c, d) = (at(60.0, 0.0, 0.0), at(60.0, 40.0, 0.0));
@@ -508,20 +543,6 @@ pub fn grooved(r: f64) -> String {
         ],
         [1.0, 0.0, 0.0],
         [0.0, 1.0, 0.0],
-    );
-    let (c, d) = (at(0.0, 0.0, 0.0), at(0.0, 40.0, 0.0));
-    let (e, f) = (at(0.0, 40.0, 20.0), at(0.0, 0.0, 20.0));
-    w.plane_face(
-        &[
-            (d, c, l),
-            (c, f, l),
-            (f, a0, l),
-            (a0, b0, arc(0.0, 1.0)),
-            (b0, e, l),
-            (e, d, l),
-        ],
-        [-1.0, 0.0, 0.0],
-        [0.0, -1.0, 0.0],
     );
     w.finish("grooved")
 }
