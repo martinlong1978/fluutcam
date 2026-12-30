@@ -37,7 +37,8 @@ fn from_axis(s: &Segment, [px, py]: [f64; 2]) -> f64 {
     } else {
         0.0
     };
-    (px - ax - dx * t).hypot(py - ay - dy * t)
+    let (x, y) = (px - ax - dx * t, py - ay - dy * t);
+    (x * x + y * y).sqrt()
 }
 
 #[test]

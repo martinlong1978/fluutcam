@@ -441,7 +441,7 @@ fn cut_corners(rng: &mut Rng, lo: [f64; 2], hi: [f64; 2]) -> Vec<[f64; 2]> {
     let mut out = Vec::new();
     for (i, c) in corners.into_iter().enumerate() {
         let (before, after) = (to[(i + 3) % 4], to[i]);
-        let c1 = 0.02 * 300.0f64.powf(rng.at(0.0, 1.0));
+        let c1 = 0.02 * libm::pow(300.0, rng.at(0.0, 1.0));
         match rng.pick(3) {
             0 => out.push(c),
             1 => {
@@ -471,11 +471,11 @@ fn the_outline_has_every_side_of_the_body() {
     let (cases, seed) = (env("SECTION_CASES", 300), env("SECTION_SEED", 1));
     for case in 0..cases {
         let mut rng = Rng::new(seed * 1_000_000 + case);
-        let states = 10.0f64.powf(rng.at(-7.0, -1.0));
+        let states = libm::pow(10.0, rng.at(-7.0, -1.0));
         let off = if rng.chance(0.3) {
             0.0
         } else {
-            10.0f64.powf(rng.at(-6.0, -2.3))
+            libm::pow(10.0, rng.at(-6.0, -2.3))
         };
         let mut rings = vec![Rough::new(
             &mut rng,
@@ -491,7 +491,7 @@ fn the_outline_has_every_side_of_the_body() {
             let mut ring = cut_corners(&mut rng, [x, y], hi);
             ring.reverse();
             rings.push(Rough::new(&mut rng, ring, off));
-            x += w + 0.03 * 100.0f64.powf(rng.at(0.0, 1.0));
+            x += w + 0.03 * libm::pow(100.0, rng.at(0.0, 1.0));
         }
         let mut w = step::Writer::new([0.0; 3]);
         for r in &rings {
