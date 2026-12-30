@@ -4,7 +4,7 @@
 
 Type id `pocket_2d` · category: 2-D · runs in Setups of kind: three_axis, indexed, sheet
 
-Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick, and cuts a part of the model that hangs over the floor or stands in the way: a warning then gives the depth and the place. A roughing type.
+Clears the inside of a closed shape, level by level, down to a flat floor. The tool follows the outline inward, or runs straight passes. It follows the shape you pick, and cuts a part of the model that hangs over the floor or stands in the way: a warning then gives the depth and the place. **Bottom** at `Selection` needs each picked loop to be at one height. A loop that steps down or slopes, for example round the end of a channel in the floor, does not say how deep to cut: the message on the **Bottom** row names the offsets from Model top of its highest and lowest edge, and you choose one of them or type another. A roughing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
@@ -50,7 +50,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Retract | `heights.retract` | height: a `ref` and an `offset` in mm | `stock_top` + 5 | The height the tool rises to between cuts. It must not be below the feed height. Where it is below the material on the way, the tool goes over the material instead, and a warning says so. Allowed: ≥ `feed`. Depends on: stock. |
 | Feed | `heights.feed` | height: a `ref` and an `offset` in mm | `top` + 2 | The height where the tool changes from rapid to cutting feed on its way down. It is measured from the top height. Only this height may use the reference "Top height". Allowed: ≥ `top`. Depends on: `top`. |
 | Start depth | `heights.top` | height: a `ref` and an `offset` in mm | `stock_top` | Where the pocket starts. For a pocket inside another one, give the depth of the floor of that one. An earlier toolpath must have cleared the material above; a warning says so if there is some left. Allowed: > `bottom` (≥ for `parallel`). Depends on: per type. |
-| Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `selection` | The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them. Depends on: per type. |
+| Bottom | `heights.bottom` | height: a `ref` and an `offset` in mm | `selection` | The bottom of the cut: the lowest point the tool reaches. In the 2-D and hole types the reference `selection` takes each floor, curve or hole you pick down to its own height; any other reference is for all of them. The edges of one picked loop must then be at one height: for a loop that steps or slopes, as round the end of a channel, the toolpath is not calculated until you choose another reference, such as Model top, and give the offset. Depends on: per type. |
 
 ## Passes
 

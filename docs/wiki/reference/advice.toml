@@ -120,6 +120,10 @@ match = "cam.geometry.chains_cross"
 text = "Two closed curves of the drawing cross each other, at the place the message gives, so FluutCAM cannot tell what is inside the shape. Join them to one outline where the drawing was made, move them apart, or give each its own toolpath. Curves that lie inside each other, or only touch, are fine."
 
 [[advice]]
+match = "cam.geometry.chain_heights"
+text = "The edges of one picked loop or chain are not at one height, so the selection does not say how deep to cut, and nothing is calculated. This happens with edges that step down or slope, as round the end of a channel that runs out through a wall. On the **Heights** tab, change the list of **Bottom** (of **Top** for a V-carving) from Selection to Model top, and type one of the two offsets of the message, or the depth you want. To follow a sloping curve in height, use **Trace** with the depth mode `curve`. Or pick other edges."
+
+[[advice]]
 match = "cam.geometry.chains_double"
 text = "A curve is there twice, one exactly over the other. This is common in DXF files; picking a curve by itself and also with its layer does it too. FluutCAM uses it once, so the toolpath is right. To be rid of the message, delete the copy where the drawing was made, or pick the curve once."
 

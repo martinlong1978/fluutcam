@@ -5,7 +5,7 @@
 //! compensation and tabs. What a curve holds is cut before the curve itself
 //! (see [`super::profiles`]).
 
-use super::depths::{bottom_at, by_level};
+use super::depths::{Depth, bottom_at, by_level, uneven};
 use super::profiles::{self, Nesting, Parts};
 use crate::chain::{Chain, Piece, chain_pieces, crossing};
 use crate::control;
@@ -157,7 +157,23 @@ impl ToolpathType for Contour2d {
             Compensation::Control => stl,
             _ => r + stl,
         };
-        // Every chain goes down to its own bottom height.
+        // Every chain goes down to its own bottom height, which a sloping or
+        // stepped one does not give.
+        let curves = curve_pieces(
+            g,
+            &r0.geometry.drive_curves,
+            tol / 4.0,
+            "geometry.drive_curves",
+        )
+        .map_err(|d| fail(vec![d]))?;
+        let walls = wall_pieces(
+            g,
+            &r0.geometry.drive_faces,
+            &r0.geometry.excluded_faces,
+            tol / 4.0,
+        )
+        .map_err(|d| fail(vec![d]))?;
+        errors.extend(uneven(input, p, Depth::Bottom, &chains, &curves, &walls));
         let mut bottoms = Vec::new();
         for ch in &chains {
             match bottom_at(input, p, ch.z, h.top, "a chain") {

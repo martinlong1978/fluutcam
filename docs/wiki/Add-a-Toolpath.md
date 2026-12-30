@@ -152,6 +152,8 @@ Select the toolpath. The browser also lets you rename, duplicate, reorder, disab
 
 **Heights.** On the **Heights** tab each height has a list and a number box. The list picks what the height is measured from: Setup clearance, Stock top, Stock bottom, Model top, Model bottom, Work zero, Selection (the picked faces) and, for **Feed** only, Top height. The box is the **offset** from it, in the project unit. The offset may be negative: `-2` is 2 mm below. Under each height a grey line shows its default, for example "stock_top + 5 mm".
 
+**A loop that is not at one height.** With **Bottom** at Selection, **2D pocket**, **2D optimised load**, **2D contour**, **Trace** (depth mode `heights`), **Bore** and **Drill** cut each picked loop down to its own height. A loop whose edges step down or slope, for example round the end of a channel that runs out through a wall, has no one height, so the toolpath is not calculated. The message on the **Bottom** row says between which heights the edges lie and where the lowest is, and gives both as offsets from Model top: choose **Model top** in the list and type one of them, with its `mm`, or the depth you want. A V-carving does the same for **Top**. Walls picked as faces are not asked about.
+
 ![The Heights tab](images/toolpath-heights.png)
 
 **Text, durations and points.** A text setting (a comment) is a text box. A duration is a number of seconds. A point is typed as `x y z` with spaces, and a list of points as `x y z; x y z`. Spaces separate the numbers because some countries write a decimal comma.
