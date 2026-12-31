@@ -258,7 +258,10 @@ impl<'a> Waterline<'a> {
         }
     }
 
+    /// The tip height at `p`. Looks for a cancel, as [`Waterline::side`]
+    /// does: every long loop here takes drops, so none runs on after one.
     fn tau(&self, p: Point2) -> f64 {
+        self.check();
         self.q
             .drop(p.x(), p.y())
             .map_or(f64::NEG_INFINITY, |h| h.tip)
@@ -301,6 +304,7 @@ impl<'a> Waterline<'a> {
     /// The side of level `z` at `p` (classified at z + δ), with τ − (z + δ)
     /// clamped to the window.
     fn side(&self, p: Point2, z: f64) -> Side {
+        self.check();
         self.q
             .above(p.x(), p.y(), z + DELTA, WINDOW * self.max_step)
     }

@@ -14,7 +14,7 @@ mod support;
 
 use fluut_cam::geometry::{SetupGeometry, face_id};
 use fluut_cam::{CamError, Generated, Monitor, StrategyInput, calculate};
-use fluut_geom::Affine;
+use fluut_geom::{Affine, Surface};
 use fluut_model::project::{SetupKind, Toolpath};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -335,6 +335,98 @@ fn waterline_types_report_and_cancel_inside_their_levels() {
         "[passes]\nthreshold_deg = 30\nsteep = { step_down = 2 }\nshallow = { stepover = 1.5 }\n",
     );
     check_family("steep_and_shallow", 20, &on_model(&g, &sns));
+}
+
+/// Counts the checks made at each step of the progress.
+#[derive(Default)]
+struct Stages {
+    done: AtomicU64,
+    total: AtomicU64,
+    checks: Mutex<std::collections::BTreeMap<u64, u64>>,
+}
+
+impl Monitor for Stages {
+    fn cancelled(&self) -> bool {
+        let mut checks = self.checks.lock().unwrap();
+        *checks.entry(self.done.load(Relaxed)).or_default() += 1;
+        false
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        // The type takes nine tenths of the bar. What comes after it has a
+        // total of its own.
+        let first = self.total.compare_exchange(0, total / 10, Relaxed, Relaxed);
+        if first.is_ok() || first == Err(total / 10) {
+            self.done.store(done / 9, Relaxed);
+        }
+    }
+}
+
+/// A contour that is cut on some of the walls only: every stage of it takes
+/// steps, looks for a cancel, and stops in its middle. Finding where the
+/// cuts start and end did none of it, and on a large part it took most of
+/// the time: Cancel did nothing for minutes (#265).
+#[test]
+fn every_stage_of_a_contour_stops() {
+    let g = finish::dome();
+    // The upper half ball and one half of the boss under it.
+    let mut drive = finish::faces_where(&g, |s| matches!(s, Surface::Sphere { .. }));
+    let sides = finish::faces_where(&g, |s| matches!(s, Surface::Cylinder { .. }));
+    drive.push(sides[0].clone());
+    let drive: Vec<String> = (drive.iter())
+        .map(|f| format!("{{ face = \"{f}\" }}"))
+        .collect();
+    let drive = drive.join(", ");
+    for (kind, passes) in [
+        ("contour", "step_down = 2"),
+        (
+            "steep_and_shallow",
+            "threshold_deg = 30\nsteep = { step_down = 2 }\nshallow = { stepover = 3 }",
+        ),
+    ] {
+        let t = finish::tp(
+            kind,
+            "b6",
+            &format!(
+                "[geometry]\ndrive_faces = [{drive}]\n\
+                 [heights]\nbottom = {{ ref = \"work_zero\", offset = 0 }}\n\
+                 [passes]\n{passes}\n"
+            ),
+        );
+        let go = on_model(&g, &t);
+        // One thread: the same checks in the same order each time.
+        let one = pool(1);
+        let seen = Stages::default();
+        assert!(one.install(|| go(Some(&seen))).is_ok());
+        let checks = seen.checks.into_inner().unwrap();
+        // From 28 down to 0 mm by 2.
+        let levels = 14;
+        let link = fluut_cam::follow::LINK_STEPS;
+        let lines = seen.total.load(Relaxed) - link - 3 * levels;
+        let mut from = 0;
+        for (stage, steps) in [
+            ("seed lines", lines),
+            ("levels", levels),
+            ("pockets", levels),
+            ("starts and ends", levels),
+            ("linking", link),
+        ] {
+            let count = |r: std::ops::Range<u64>| checks.range(r).map(|c| c.1).sum::<u64>();
+            let (before, here) = (count(0..from), count(from..from + steps));
+            assert!(here > steps, "{kind}, {stage}: {here} checks");
+            let half = Gauge::new(before + here / 2);
+            let r = one.install(|| go(Some(&half)));
+            assert!(matches!(r, Err(CamError::Cancelled)), "{kind}, {stage}");
+            let at = half.reports().last().unwrap().0 / 9;
+            assert!(
+                (from..from + steps).contains(&at),
+                "{kind}, {stage}: stopped at {at} of {from} to {}",
+                from + steps
+            );
+            assert!(half.stopped.load(Relaxed) <= 64, "{kind}, {stage}");
+            from += steps;
+        }
+    }
 }
 
 #[test]

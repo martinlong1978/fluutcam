@@ -1109,6 +1109,7 @@ impl Linker<'_> {
             })
             .collect();
         for (i, run) in runs.iter().enumerate() {
+            check(self.pl.monitor);
             let start = run.pts[0];
             match (out.cur(), &stays[i]) {
                 (Some(_), Some(path)) => {
@@ -1319,6 +1320,7 @@ impl Linker<'_> {
     fn gouges(&self, l: &Lead3) -> bool {
         let step = drop_spacing(self.pl.q.radius(), self.pl.tol);
         l.points(step).iter().any(|p| {
+            check(self.pl.monitor);
             self.pl
                 .q
                 .drop(p.x(), p.y())

@@ -245,6 +245,7 @@ impl<'a> Search<'a> {
     /// one per level and smallest square.
     fn square(&self, sq: Square, levels: &[usize], out: &mut Vec<Spot>) {
         let wl = self.wl;
+        wl.check();
         let (c, side) = (sq.c, 2.0 * sq.half);
         let e = sq.half * std::f64::consts::SQRT_2;
         let (mut within, mut cut_through) = (true, false);
