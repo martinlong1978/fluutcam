@@ -1126,11 +1126,14 @@ impl<'a> Skin<'a> {
 
     /// The path along the surface through `line`: exact at every point and
     /// within a quarter of the tolerance between. In pieces where a place
-    /// cannot be passed so.
+    /// cannot be passed so. `share` counts two units for a point of `line`.
     pub fn trace(&self, line: &[Node], share: Option<&Share>) -> Vec<Vec<Point3>> {
         let exact: Vec<(Node, Option<Vec3>)> = (self.within(line).iter())
             .filter_map(|&(p, n)| {
                 check(self.monitor);
+                if let Some(s) = share {
+                    s.add(1);
+                }
                 let s = self.settle(p, n, 2.5 * self.e, SIDE)?;
                 // Rounding must not put it below the bottom.
                 Some(((lift(xy(s.p), s.p.z().max(self.bottom)), n), s.face))

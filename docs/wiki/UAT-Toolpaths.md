@@ -1738,7 +1738,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Hold the pointer on the amber triangle beside "Pocket" in the Browser.
   3. Select "Pocket" and read the top of the inspector.
   4. Set `flute_length` to the length that the message gives, open the project again and calculate.
-- **Expected:** Steps 2 and 3 both say that the tool above its flute length would go into the stock, that material is left there because the flutes are too short, and that a flute length of at least 4.0 mm would clear it. In step 4 the message is gone.
+- **Expected:** Steps 2 and 3 both say first that 70 % of the cutting is left out, and then that the tool above its flute length would go into the stock, that material is left there because the flutes are too short, and that a flute length of at least 4.0 mm would clear it. In step 4 the message is gone.
 - [ ] Pass
 
 ### UAT-TP-239 Stock that an earlier toolpath left on a wall

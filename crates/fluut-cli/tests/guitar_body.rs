@@ -24,6 +24,14 @@ use std::time::{Duration, Instant};
 /// pockets after it.
 const GRAZE: f64 = 0.02;
 
+/// Each test uses all of the computer and some measure times: one at a time.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    // One that failed must not fail the others.
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// How far `p` is from the tool axis on the straight move `s`, seen from
 /// above; 0 for any other move, which no graze is allowed.
 fn from_axis(s: &Segment, [px, py]: [f64; 2]) -> f64 {
@@ -93,6 +101,7 @@ fn longest(r: &ToolpathResult) -> Vec<f64> {
 #[test]
 #[ignore = "takes many minutes: run with --release"]
 fn every_toolpath_calculates_and_simulates_clean() {
+    let _alone = alone();
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body/guitar-body.fluut");
     let mut s = Session::open(&file, &[]).unwrap();
@@ -236,6 +245,7 @@ impl fluut_cam::Monitor for CancelAt {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_contour_of_the_rounded_edges_ends_and_stops() {
+    let _alone = alone();
     // On threads of its own, as every job of the window has them: a thread that
     // waits for a piece of this takes on work of the tests beside it, and is
     // not back before that is done.
@@ -248,6 +258,7 @@ fn the_contour_of_the_rounded_edges_ends_and_stops() {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_scallop_of_the_rounded_edges_ends_and_stops() {
+    let _alone = alone();
     let pool = rayon::ThreadPoolBuilder::new().build().unwrap();
     let before = ["t6", "t5", "t1", "t2", "t3", "t4", "t7"];
     pool.install(|| ends_and_stops("t8", &before, 70e3..100e3));
@@ -308,6 +319,7 @@ fn ends_and_stops(id: &str, before: &[&str], cut: std::ops::Range<f64>) {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_whole_body_is_roughed_one_place_after_the_other() {
+    let _alone = alone();
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guitar_whole_body");
     let _ = std::fs::remove_dir_all(&dir);

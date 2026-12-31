@@ -143,7 +143,7 @@ impl Loops {
         // other side.
         let flip = (self.direction == OffsetOrder::OutsideIn)
             == (self.cut_direction == CutDirection::Climb);
-        let long = lines.iter().map(|l| l.pts.len() as u64).sum();
+        let long = lines.iter().map(|l| 2 * l.pts.len() as u64).sum();
         let of = Share::new(steps, size - few - many, long);
         let traced: Vec<Vec<Vec<Point3>>> = (lines.par_iter())
             .map(|l| {
