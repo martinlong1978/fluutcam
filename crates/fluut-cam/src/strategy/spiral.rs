@@ -146,6 +146,7 @@ impl ToolpathType for Spiral {
             "spiral",
             None,
             None,
+            None,
             Some(&steps),
         )
     }

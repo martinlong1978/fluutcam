@@ -77,7 +77,10 @@ fn path(ways: &[Vec<Segment>]) -> Vec<Pass> {
 }
 
 fn messages(r: &Generated) -> Vec<&str> {
-    r.diagnostics.iter().map(|d| d.message.as_str()).collect()
+    (r.diagnostics.iter())
+        .filter(|d| d.code != "cam.collision.mostly_left_out")
+        .map(|d| d.message.as_str())
+        .collect()
 }
 
 /// The path is as it was, and nothing is said.

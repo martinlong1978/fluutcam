@@ -4,7 +4,7 @@
 
 Type id `scallop` · category: 3-D finishing · runs in Setups of kind: three_axis, indexed
 
-Passes that follow the outline of the region inward over the surface, with an even distance between them measured along the surface. A finishing type.
+Rings that follow the outline of the picked faces inward over the surface. The distance between them is measured along the surface, so it is the same on flat, sloped and upright parts. A closed band of rounded edges gets long closed rings. Between the last rings and in their corners the tool adds short cuts, so that no strip is left. Without picked faces the rings cover the whole model. A finishing type: clear the stock beside deep edges with a roughing toolpath first.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Follows the surface of the model: stock to leave is measured along the surface normal.

@@ -55,7 +55,10 @@
 //!   within the part's width in Y, #104), across, and plunges down; to the toolpath's top (its clearance) when nothing lower clears.
 //!   Straight up and down is clear where its ends are, because a part that
 //!   clears the model at one height clears it higher up too.
-//! - **Report.** One warning per part with the number of places, the length
+//!   Where [`MOSTLY`] of the cutting is left out, in more than [`MANY`]
+//!   pieces, every gap is crossed at the top: the toolpath is of no use then.
+//! - **Report.** Where much is left out, first the share of it, the reason
+//!   and what to do (#268). One warning per part with the number of places, the length
 //!   of cutting moves left out, the first place, and the stick-out (holder)
 //!   or flute length (flute, shank) that would clear every place.
 
@@ -137,6 +140,12 @@ const UNSEEN: f64 = 0.02;
 /// entry exactly ([`contact`]): the entry between two checked places that are
 /// free, where the whole way between them could not be shown to be.
 const UNSEEN_ENTRY: f64 = 5e-4;
+/// The part of the cutting that is left out from which that is the first
+/// thing to say.
+const MOSTLY: f64 = 0.25;
+/// With so much left out, and in more pieces than this, the tool goes from
+/// one to the next at the top.
+const MANY: usize = 1000;
 /// The shortest piece the bound search makes, mm.
 const MIN_STEP: f64 = 0.05;
 /// Whether the parts meeting the stock are trimmed like the parts meeting
@@ -376,7 +385,12 @@ impl<'a> Check<'a> {
             bridge_map.map(|m| (m, self.stock.as_ref().and_then(StockStart::layers))),
             FLUTE_GAP,
         );
-        bridges.plan(&gaps(&checked), steps);
+        let share = left_out(g.result.passes(), &checked);
+        let gaps = gaps(&checked);
+        // Little is left between them: not worth the time to find how low
+        // the tool can cross each.
+        bridges.high = share >= MOSTLY && gaps.len() > MANY;
+        bridges.plan(&gaps, steps);
         // A rotary type rapids down to just above what is left at each place
         // (#217): the highest of these says nothing about another place.
         let floor = if self.rotary { f64::INFINITY } else { floor };
@@ -407,6 +421,11 @@ impl<'a> Check<'a> {
         let result = ToolpathResult::new(b.passes).map_err(CamError::Path)?;
         let mut diagnostics = g.diagnostics;
         diagnostics.extend(report(&parts, &zones, &kept, self.rotary));
+        if share >= MOSTLY
+            && let Some(d) = mostly(&parts, &zones, share)
+        {
+            diagnostics.insert(0, d);
+        }
         Ok(Generated {
             result,
             diagnostics,
@@ -992,6 +1011,9 @@ struct Bridges<'w> {
     profile: Profile,
     rotary: bool,
     safety: f64,
+    /// Every bridge is at the top, and only the way down from it is worked
+    /// out.
+    high: bool,
 }
 
 impl<'w> Bridges<'w> {
@@ -1056,6 +1078,7 @@ impl<'w> Bridges<'w> {
             profile: check.profile,
             rotary: check.rotary,
             safety: check.safety,
+            high: false,
         }
     }
 
@@ -1163,7 +1186,7 @@ impl<'w> Bridges<'w> {
     /// The lowest tip height at which no part meets the stock along the
     /// move (−∞ when no stock is near).
     fn stock_need(&self, a: &AxisPos, b: &AxisPos) -> f64 {
-        let Some((map, layers)) = &self.stock else {
+        let Some((map, layers)) = self.stock.as_ref().filter(|_| !self.high) else {
             return f64::NEG_INFINITY;
         };
         let planar = !self.rotary && map.kind == MapKind::Planar;
@@ -1196,6 +1219,9 @@ impl<'w> Bridges<'w> {
     /// The lowest tip height at which no part meets the model along the
     /// move (−∞ when the model is not near).
     fn model_need(&self, a: &AxisPos, b: &AxisPos) -> f64 {
+        if self.high {
+            return f64::INFINITY;
+        }
         match self.model {
             None => f64::NEG_INFINITY,
             Some(Model::Rotary(r)) => {
@@ -1922,6 +1948,24 @@ impl World<'_> {
     }
 }
 
+/// How much of the cutting of `passes` the check left out, 0 to 1.
+fn left_out(passes: &[Pass], checked: &[PassOut]) -> f64 {
+    let length = |s: &Segment| match s {
+        Segment::Cycle { cycle, .. } => (cycle.top_z - cycle.depth_z).abs(),
+        _ if s.motion().is_some_and(|m| m.motion != Motion::Rapid) => s.length(),
+        _ => 0.0,
+    };
+    let all: f64 = (passes.iter())
+        .flat_map(|p| p.segments.iter().map(move |s| (p.kind, s)))
+        .filter(|(k, s)| cutting(*k) || matches!(s, Segment::Cycle { .. }))
+        .map(|(_, s)| length(s))
+        .sum();
+    let out: f64 = (checked.iter().flat_map(|c| &c.zones))
+        .map(|z| z.length)
+        .sum();
+    if all > 0.0 { out / all } else { 0.0 }
+}
+
 /// The gaps the [`Builder`] links round, in its order: where the kept moves
 /// stop and where they start again (as [`Builder::push`] finds them).
 fn gaps(checked: &[PassOut]) -> Vec<(AxisPos, AxisPos)> {
@@ -2215,6 +2259,53 @@ impl<'w> Builder<'w> {
     }
 }
 
+/// What to use so that a part of kind `kind` stays clear: `need` of its
+/// lowest height above the tip.
+fn longer(kind: PartKind, need: f64) -> String {
+    // Up to 0.1 mm; a part within EPS of the model clears it.
+    let need = libm::ceil((need - EPS) * 10.0) / 10.0;
+    match kind {
+        PartKind::Holder => format!("a stick-out (overall length) of at least {need:.1} mm"),
+        PartKind::Flute | PartKind::Shank => format!("a flute length of at least {need:.1} mm"),
+    }
+}
+
+/// The first message where `share` of the cutting was left out in `zones`:
+/// the part that most of it is for, and what to do.
+fn mostly(parts: &[Part], zones: &[Zone], share: f64) -> Option<Diagnostic> {
+    let of = |k: usize| zones.iter().filter(move |z| z.what.bad & (1 << k) != 0);
+    let (_, k) = (0..parts.len())
+        .map(|k| (of(k).map(|z| z.length).sum::<f64>(), k))
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+    let kind = parts[k].kind;
+    let need = of(k).map(|z| z.what.need[k]).fold(0.0, f64::max);
+    let stock: f64 = (of(k).filter(|z| z.what.stock & (1 << k) != 0))
+        .map(|z| z.length)
+        .sum();
+    let stock = stock > 0.5 * of(k).map(|z| z.length).sum::<f64>();
+    let verb = match kind {
+        PartKind::Flute => "go into",
+        _ => "touch",
+    };
+    let (what, first) = if stock {
+        (
+            "stock that is still there",
+            "clear the stock there first with a roughing toolpath, or use",
+        )
+    } else {
+        ("the model", "use")
+    };
+    Some(Diagnostic::warning(
+        "cam.collision.mostly_left_out",
+        format!(
+            "{:.0} % of the cutting is left out, because the {} would {verb} {what}: {first} a tool with {}",
+            100.0 * share,
+            kind.words(),
+            longer(kind, need)
+        ),
+    ))
+}
+
 /// One warning per part: the places where its moves were left out (`zones`,
 /// they met the model or the stock) and the places where it meets the stock
 /// and its moves were kept (`kept`, with [`TRIM_STOCK`] off), with the
@@ -2248,8 +2339,6 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
             .chain(&only)
             .map(|z| z.what.need[k])
             .fold(f64::NEG_INFINITY, f64::max);
-        // Up to 0.1 mm; a part within EPS of the model clears it.
-        let need = libm::ceil((need - EPS) * 10.0) / 10.0;
         let part = p.kind.words();
         let mut found = Vec::new();
         if let Some(first) = mine.first() {
@@ -2284,17 +2373,12 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
             ));
         }
         let found = found.join("; it ");
-        let fix = match p.kind {
-            PartKind::Holder => format!("a stick-out (overall length) of at least {need:.1} mm"),
-            PartKind::Flute | PartKind::Shank => {
-                let why = if mine.is_empty() {
-                    ""
-                } else {
-                    "material is left there because the flutes are too short: "
-                };
-                format!("{why}a flute length of at least {need:.1} mm")
-            }
+        let why = if p.kind == PartKind::Holder || mine.is_empty() {
+            ""
+        } else {
+            "material is left there because the flutes are too short: "
         };
+        let fix = format!("{why}{}", longer(p.kind, need));
         let caveat = if only.is_empty() {
             ""
         } else {

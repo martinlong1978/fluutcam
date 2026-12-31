@@ -358,6 +358,7 @@ Every type's result is checked against the parts of the tool that do not cut (S 
 | Code | Sev | Rule |
 |---|---|---|
 | `cam.collision.trimmed` | W | the cutter above its flute length, a wider shank or the holder would meet the model (those cutting moves were left out and linked round) or the stock (left out and linked round the same way; the stock follows every earlier toolpath and the toolpath's own earlier passes, #47; the cutter above its flute length may touch the stock and only not go into it, #248) |
+| `cam.collision.mostly_left_out` | W | a quarter or more of the cutting is left out for one of those reasons; the first message of the toolpath, with the share, the reason and what to do: clear the stock there first, or a longer tool (#268) |
 | `cam.collision.compensation` | E | moves would be left out of a pass with `control` compensation (after the gap the control would put the tool down on the edge) |
 
 ## 3. `contour_2d`

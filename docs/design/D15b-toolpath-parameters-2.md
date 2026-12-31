@@ -1094,7 +1094,7 @@ An Archimedean spiral from a centre point, clipped to the region, following the 
 
 ### 5.4 `scallop`
 
-Passes offset inward from the region boundary over the surface at constant 3-D stepover
+Passes from the outline of the picked faces inwards over the surface at a constant 3-D stepover
 (D09 §4.7, [S 04 §4.3.4]).
 
 **Not used** besides the shared list: `pass_layout`, `order`.
@@ -1111,14 +1111,14 @@ Passes offset inward from the region boundary over the surface at constant 3-D s
 | `min_slope_deg` | Angle | [0, 90] | `0` | yes | `max_slope_deg` | R |
 | `max_slope_deg` | Angle | [0, 90] | `90` | yes | `min_slope_deg` | R |
 
-- **Stepover** is measured along the surface. Pass 0 is the region boundary dropped onto the
-  surface; pass k+1 is pass k offset in XY by s·cos(slope), conservatively by the smallest such
-  value over the pass, with extra passes where the 3-D gap still exceeds s (CH-18).
+- **Stepover** is the distance in space between neighbouring passes, the same on flats, slopes
+  and walls. Pass 0 is the outline of the drive faces: the last places from which the tool
+  touches one of them. Pass k+1 is the line of all places one stepover from pass k.
 - `direction` sets the order of the loops; `inside_out` cuts the same loops in reverse order.
 - `cut_direction` sets the travel direction along each loop (climb: the uncut side on the
   right, spindle M3).
-- `continuous` joins consecutive loops into one spiral by blending over one step, with no
-  retracts.
+- `continuous` ends each loop one step early and goes on to the next along the surface. The
+  tool stays down where the drive faces are in one piece.
 - Slope limits as `parallel` (D15 §5.1).
 
 #### Validation
@@ -1131,7 +1131,7 @@ Passes offset inward from the region boundary over the surface at constant 3-D s
 | `param.scallop.slope.order` | E | `min_slope_deg` ≥ `max_slope_deg` |
 | `param.scallop.slope.range` | E | a slope limit outside [0, 90] |
 | `param.passes.stepover.max` | E | given or computed stepover > tool diameter |
-| `cam.scallop.extra_passes` | W | passes were inserted to keep the 3-D stepover (informational, CH-18) |
+| `cam.scallop.empty` | W | no part of the drive faces is cut with these slope limits, heights and boundary |
 
 #### Example
 
@@ -1172,9 +1172,10 @@ shallow settings are inline tables; each key is optional on its own.
 | `shallow.direction` | Enum `zigzag` \| `climb` \| `conventional` | | `zigzag` (parallel), `climb` (scallop) | — | `shallow.pattern` | R |
 
 - **Split.** A contact is steep when its slope (D15 §5.1) is ≥ `threshold_deg`. Steep parts are
-  cut as `contour` (§5.1) with slope limits [`threshold_deg`, 90]. The shallow region is the
-  XY projection of the shallow parts, grown by `overlap`, and cut as `parallel` (D15 §5) or
-  `scallop` (§5.4) inside it.
+  cut as `contour` (§5.1) with slope limits [`threshold_deg`, 90]. With `parallel`
+  (D15 §5) the shallow region is the XY projection of the shallow parts, grown by `overlap`.
+  With `scallop` (§5.4) the shallow part is all that is less steep than `threshold_deg`, and
+  `overlap` more along the surface.
 - `steep.*` and `shallow.*` keys mean what the matching keys of those types mean.
 - `region_order` sets which part runs first.
 

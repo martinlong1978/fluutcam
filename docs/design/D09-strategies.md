@@ -534,23 +534,66 @@ middle.
 
 ### 4.7 `scallop`
 
-Passes at constant 3-D stepover, offset inward from the region boundary over the surface.
+Passes at a constant 3-D stepover, from the outline of the picked faces inwards over the
+surface (#268, #49).
 
 ```
-pass 0 = CL boundary loop (region boundary projected onto CL surface by drop sampling)
-pass k+1 = offset of pass k by a variable 2-D distance s_xy(p) = s · cos(slope at p)
-           (s = 3-D stepover; slope from the contact normal) so the 3-D distance between passes ≈ s
-until empty; continuous option: connect consecutive loops into a spiral by blending over 1 step
+surface  = the tool-centre (CL) surface where the tool touches a picked face within the slope
+           limits, the boundary and the heights, with its upright parts
+pass 0   = the line where that surface ends
+pass k+1 = the places, not yet passed, whose distance in space to pass k is the stepover s
+until nothing is left; then one more pass where a place is farther than 0.55 s from all of them
+continuous option: end each ring one step early and go on to the next along the surface
 ```
 
-Variable-distance offsetting is not supported by `cavalier_contours` (uniform offsets only).
-Design: approximate each pass as an offset of the previous one by the minimum `s_xy` over that
-pass (conservative: scallop never exceeds the target), then insert extra passes where the 3-D
-gap exceeds `s` (CH-18).
+The outline belongs to the CL surface, not to the faces: it is the last place from which the tool
+still touches a picked face, and not only an edge that the face shares with one that is not
+picked. So a closed band of rounded edges gets closed rings, a pick of one face stays on that
+face, and a wall is followed down to `bottom`. Without picks the faces are all faces of the
+bodies, and the tool centre stays over them. The tool touches a face from up to its radius
+beside it, so the outline of the passes is that much larger than the faces seen from above. A
+boundary limits it.
 
-**M6 (2026-11-01).** The step is s·cos θ, θ the steepest cut contact on passes k and k+1,
-rechecked against the next pass; it is never below s/10 ([plan](../plan/2026-11-01-m6-3d-finishing.md), CH-18). `continuous`
-ends a loop one step early and links along the surface to the next.
+**The surface as a mesh** (`skin.rs`). The height of a drop has one value over a point of the XY
+plane, so passes that are laid out in XY cannot be spaced on a wall. The CL surface is made into
+triangles whose sides are about as long on a wall as on a flat:
+
+- A drop at each point of a square grid, cell `e = min(s / 2.2, r / 8)`, at most 8 million points.
+- A cell side that rises by more than 1.5 `e` gets corners at each `e` of height. Where the drop
+  jumps, the corners are beside the cliff, and what the tool touches there is asked as in
+  `contour` (§4.4).
+- The place where the cut ends is found to half the tolerance on each side between a corner that
+  is cut and one that is not.
+
+**The passes on the mesh** (`rings.rs`). The distance from each corner to the last pass is exact
+and taken as linear along the sides. The next pass is a level line of it, so it is closed where
+the surface is, it splits where two parts of it meet, and its number does not depend on the
+slope. Two passes that meet have up to 2 `s` between them. A line along the middle, the places
+whose nearest points of the passes are on two sides, is added where it is farther than 0.55 `s`
+from all passes. A short one, as in a corner of the rings, is a way out and back of the pass next
+to it, so the tool stays down.
+
+**The path** (`Skin::trace`). The mesh only says where a pass goes. Each point is moved along the
+normal of the mesh onto the true CL surface. A chord is kept when drops along it, close enough to
+see every corner of the part, find it within a quarter of the tolerance of that surface, upright
+parts included, and when the slopes of the surface at them leave no room for a crease between
+them; else it is halved. Thus no error of the mesh can become a gouge.
+
+**What it holds.**
+
+- Neighbouring passes are `s` apart within about 3 %, on a flat as on a wall. No place of the cut
+  is farther than about 0.7 `s` from a pass (0.55 `s` but in the corners of rings).
+- The length of the passes is about the area of the CL surface divided by `s`, and up to half the
+  length of the outline more.
+- The distance is between places of the tool tip. The CL surface is larger than the part where
+  the part is convex and smaller where it is concave. So the ridges between passes are a little
+  lower on a rounded edge than on a flat, and a little higher in a hollow.
+- A part of the cut that is narrower than a cell, or whose outline is shorter than `s` / 2, may
+  get no pass.
+
+**Before (M6, 2026-11-01).** Each pass was the box round the picked faces, offset inwards in XY
+by `s`·cos θ, θ the steepest contact on it. One steep place slowed all passes down, up to ten
+times, and the box cut a band of edges into thousands of pieces.
 
 ### 4.8 `steep_and_shallow`
 
@@ -559,9 +602,14 @@ classify drive-face area by slope: steep if contact normal angle to Z ≥ thresh
     (per face for analytic faces with constant slope; by sampling + bisection for others);
     shallow region in XY = projection of shallow parts, unioned, offset by `overlap`
 steep part: contour (§4.4) restricted to steep areas (slope limit = threshold)
-shallow part: parallel (§4.3) or scallop (§4.7) restricted to the shallow region
+shallow part: parallel (§4.3) restricted to the shallow region, or scallop (§4.7) up to the
+              threshold
 order: steep first by default (param)
 ```
+
+With the pattern `scallop` the shallow part is §4.7 with the threshold as its upper slope limit.
+Its outline is the threshold curve itself, moved outwards along the surface by `overlap`
+(#268). What follows is for the pattern `parallel`.
 
 **M6 (2026-11-01).** The shallow region is not traced as an iso-slope curve. It is the cut
 runs of a probe `parallel` (slopes up to the threshold), widened into strips one stepover

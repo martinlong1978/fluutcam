@@ -108,6 +108,13 @@ continuous = true
 {LEADS}"
             ),
         ),
+        (
+            "steep_and_shallow",
+            "[passes]
+shallow = { pattern = \"scallop\", stepover = 2 }
+"
+            .into(),
+        ),
     ]
 }
 

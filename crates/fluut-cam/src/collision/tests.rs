@@ -670,6 +670,7 @@ mod rotary_bridges {
             profile: Profile::flat(3.0),
             rotary: true,
             safety: 1.0,
+            high: false,
         };
         let from = at_y(40.0, 0.0, 90.0);
         for turn in [30.0, 179.0] {

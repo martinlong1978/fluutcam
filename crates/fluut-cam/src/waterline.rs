@@ -145,6 +145,31 @@ struct SeedLine {
     prof: Vec<(f64, f64)>,
 }
 
+/// The slope and the drive flag of the wall beside the tool with its axis at
+/// `p` and its tip at `z`, where the tip just inside, along `n`, is at `tip`.
+/// `None` unless that is a cliff (τ jumps: a vertical wall). The probe there
+/// touches the top of the wall, so they come from the wall face at the level:
+/// the tool's side is at it when it is within the tolerance `tol`. The faces
+/// of a real part meet only within a model gap, and the tool may be held off
+/// the wall by one that stands out over it (#265). Where the wall goes back
+/// below, as at a rounded lower edge, they are those of the lowest place above
+/// the level that the side is at, a quarter of the radius at a time.
+pub(crate) fn wall(
+    q: &SurfaceQuery,
+    p: Point2,
+    n: Vec2,
+    tip: f64,
+    z: f64,
+    tol: f64,
+) -> Option<(f64, bool)> {
+    if tip <= z + CLIFF {
+        return None;
+    }
+    let step = 0.25 * q.radius();
+    let n_up = ((tip - z) / step) as usize;
+    (0..=n_up).find_map(|i| q.wall_at(p, n, z + i as f64 * step, tol))
+}
+
 /// Waterlines of one surface query over a region.
 #[derive(Debug)]
 pub struct Waterline<'a> {
@@ -576,28 +601,16 @@ impl<'a> Waterline<'a> {
         None
     }
 
-    /// A contour point at `p` from the probe just inside. At a cliff (τ
-    /// jumps: a vertical wall), the probe touches the top of the wall, so
-    /// the slope and drive flag come from the wall face at the level: the
-    /// tool's side is at it when it is within the tolerance. The faces of a
-    /// real part meet only within a model gap, and the tool may be held off
-    /// the wall by one that stands out over it (#265). Where the wall goes
-    /// back below, as at a rounded lower edge, they are those of the lowest
-    /// place above the level that the side is at, a quarter of the radius at
-    /// a time.
+    /// A contour point at `p` from the probe just inside; at a cliff the
+    /// slope and the drive flag are those of the wall ([`wall`]).
     fn point(&self, p: Point2, pin: &Probe, n_old: Vec2, z: f64) -> WPoint {
         let n = if pin.toward.length() > 0.5 {
             pin.toward
         } else {
             n_old
         };
-        let (mut slope, mut drive) = (pin.slope, pin.drive);
-        if pin.tip > z + CLIFF {
-            let step = 0.25 * self.q.radius();
-            let n_up = ((pin.tip - z) / step) as usize;
-            let wall = (0..=n_up).find_map(|i| self.q.wall_at(p, n, z + i as f64 * step, self.tol));
-            (slope, drive) = wall.unwrap_or((slope, drive));
-        }
+        let (slope, drive) =
+            wall(self.q, p, n, pin.tip, z, self.tol).unwrap_or((pin.slope, pin.drive));
         WPoint { p, slope, drive, n }
     }
 

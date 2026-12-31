@@ -1364,6 +1364,34 @@ fn line_hits(s: &Seg2, p: Point2, dir: Vec2) -> Vec<f64> {
     }
 }
 
+/// The point of a segment nearest `p`.
+pub(crate) fn seg_nearest(s: &Seg2, p: Point2) -> Point2 {
+    let end = if p.distance(s.a) <= p.distance(s.b) {
+        s.a
+    } else {
+        s.b
+    };
+    match s.arc() {
+        None => {
+            let d = s.b - s.a;
+            let l2 = d.dot(d);
+            if l2 > 0.0 {
+                s.a + d * ((p - s.a).dot(d) / l2).clamp(0.0, 1.0)
+            } else {
+                end
+            }
+        }
+        Some(g) => {
+            let ang = libm::atan2(p.y() - g.centre.y(), p.x() - g.centre.x());
+            if g.contains_angle(ang) {
+                g.point(ang)
+            } else {
+                end
+            }
+        }
+    }
+}
+
 /// Distance from `p` to a segment.
 pub fn seg_distance(s: &Seg2, p: Point2) -> f64 {
     match s.arc() {

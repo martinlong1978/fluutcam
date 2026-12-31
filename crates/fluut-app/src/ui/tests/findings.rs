@@ -152,7 +152,9 @@ fn a_short_flute_length_is_told_in_the_browser_and_the_inspector() {
         &h,
         "material is left there because the flutes are too short: a flute length of at least 4.0 mm",
     );
-    let icon = |t: &&String| t.starts_with("Calculated with warnings\nthe tool above its flute");
+    let icon = |t: &&String| {
+        t.starts_with("Calculated with warnings\n") && t.contains("\nthe tool above its flute")
+    };
     // The icon of the row, and the message in the inspector and in the list of
     // findings.
     let of = |told: &[String]| {
@@ -160,6 +162,12 @@ fn a_short_flute_length_is_told_in_the_browser_and_the_inspector() {
         (icons, told.len() - icons)
     };
     assert_eq!(of(&told), (1, 2), "{told:?}");
+    // Most of the pocket is left out: that comes first (#268).
+    let share = labels(
+        &h,
+        "70 % of the cutting is left out, because the tool above",
+    );
+    assert_eq!(of(&share), (1, 2), "{share:?}");
     // The raster of the floor goes into the 0.2 mm that the pocket leaves on
     // its walls, and says so; the pocket, which is selected, and the cut-out
     // have nothing to say.

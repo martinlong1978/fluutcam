@@ -192,39 +192,38 @@ pub fn reference<'a>(g: &'a SetupGeometry, tl: &Tool, stock: f64) -> SurfaceQuer
 /// Dense drops along every segment: the tool is never into the surface by
 /// more than `tol` (D08 §11 gouge check), measured along the contact
 /// normal: (τ − z)·cos β for a contact of slope β, so a steep chord whose
-/// vertical error is large but whose normal error is small passes. On a
-/// horizontal move (a waterline) or a (near) vertical one (along or down
-/// a wall) the
-/// error is sideways, so a point may instead be within `tol` sideways of
-/// where the tool clears.
+/// vertical error is large but whose normal error is small passes. Beside a
+/// wall the error is sideways, so a point may instead be within `tol`
+/// sideways of where the tool clears.
 pub fn assert_no_gouge(g: &SetupGeometry, r: &Generated, tl: &Tool, stock: f64, tol: f64) {
+    use rayon::prelude::*;
     let q = reference(g, tl, stock);
-    for s in r.result.segments() {
+    let segments: Vec<&Segment> = r.result.segments().collect();
+    segments.par_iter().for_each(|s| {
         for p in fluut_path::linearize(s, 1e-3) {
             let (a, b) = (p.start().unwrap().xyz, p.end().unwrap().xyz);
-            // Horizontal or vertical: the error is sideways.
-            let xy = libm::hypot(a.x() - b.x(), a.y() - b.y());
-            let level =
-                (a.z() - b.z()).abs() < 1e-12 || xy < 1e-5 || (a.z() - b.z()).abs() > 100.0 * xy;
             for k in 0..=10 {
                 let x = a.lerp(b, k as f64 / 10.0);
-                if let Some(h) = q.drop(x.x(), x.y()) {
-                    let sideways = level
-                        && q.probe(x.x(), x.y()).is_some_and(|pr| {
-                            let y = x - Vec3::new(pr.toward.x(), pr.toward.y(), 0.0) * tol;
-                            q.drop(y.x(), y.y()).is_none_or(|h| h.tip <= x.z() + 1e-6)
-                        });
-                    let depth = (h.tip - x.z()) * libm::cos(h.slope);
-                    assert!(
-                        depth <= tol || x.z() >= h.tip - tol || sideways,
-                        "gouge {:.6} (normal {depth:.6}) at {x:?} on {a:?}..{b:?} ({:?})",
-                        h.tip - x.z(),
-                        s.motion()
-                    );
+                let Some(h) = q.drop(x.x(), x.y()) else {
+                    continue;
+                };
+                let depth = (h.tip - x.z()) * libm::cos(h.slope);
+                if depth <= tol || x.z() >= h.tip - tol {
+                    continue;
                 }
+                let sideways = q.probe(x.x(), x.y()).is_some_and(|pr| {
+                    let y = x - Vec3::new(pr.toward.x(), pr.toward.y(), 0.0) * tol;
+                    q.drop(y.x(), y.y()).is_none_or(|h| h.tip <= x.z() + 1e-6)
+                });
+                assert!(
+                    sideways,
+                    "gouge {:.6} (normal {depth:.6}) at {x:?} on {a:?}..{b:?} ({:?})",
+                    h.tip - x.z(),
+                    s.motion()
+                );
             }
         }
-    }
+    });
 }
 
 /// Moving the part by [`SHIFT`] moves every coordinate by the same offset,

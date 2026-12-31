@@ -24,6 +24,14 @@ use std::time::{Duration, Instant};
 /// pockets after it.
 const GRAZE: f64 = 0.02;
 
+/// Each test uses all of the computer and some measure times: one at a time.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    // One that failed must not fail the others.
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// How far `p` is from the tool axis on the straight move `s`, seen from
 /// above; 0 for any other move, which no graze is allowed.
 fn from_axis(s: &Segment, [px, py]: [f64; 2]) -> f64 {
@@ -76,9 +84,24 @@ fn levels(r: &ToolpathResult) -> Vec<[f64; 4]> {
     found.into_iter().map(|l| l.1).collect()
 }
 
+/// The lengths of the pieces of cutting between other moves, longest first.
+fn longest(r: &ToolpathResult) -> Vec<f64> {
+    let mut out = vec![0.0];
+    for s in r.segments() {
+        if s.motion().is_some_and(|m| m.motion == Motion::Cut) {
+            *out.last_mut().unwrap() += s.length();
+        } else if out.last() != Some(&0.0) {
+            out.push(0.0);
+        }
+    }
+    out.sort_by(|a, b| b.total_cmp(a));
+    out
+}
+
 #[test]
 #[ignore = "takes many minutes: run with --release"]
 fn every_toolpath_calculates_and_simulates_clean() {
+    let _alone = alone();
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body/guitar-body.fluut");
     let mut s = Session::open(&file, &[]).unwrap();
@@ -114,6 +137,17 @@ fn every_toolpath_calculates_and_simulates_clean() {
             let same = |w: &[f64; 4]| (0..4).all(|i| (w[i] - walls[0][i]).abs() < 0.02);
             if left || walls.len() < 5 || !walls.iter().all(same) {
                 bad.push(format!("{}: a step on the walls: {walls:?}", r.toolpath));
+            }
+        }
+        // Long closed rings on the rounded edges, not thousands of pieces
+        // over the box round them (#268).
+        if r.toolpath == "t8" {
+            let t = r.stats.as_ref().unwrap();
+            println!("  rapid {:.0} mm", t.rapid_length);
+            let long = longest(&s.result("t8").unwrap());
+            println!("  {} pieces, the longest {:.0?}", long.len(), &long[..20]);
+            if !(70e3..100e3).contains(&cut) || t.rapid_length > 20e3 || long[15] < 1000.0 {
+                bad.push("t8: the rings are in pieces".into());
             }
         }
         // Warnings are expected: the contour goes down in a slot of its own
@@ -211,23 +245,37 @@ impl fluut_cam::Monitor for CancelAt {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_contour_of_the_rounded_edges_ends_and_stops() {
+    let _alone = alone();
     // On threads of its own, as every job of the window has them: a thread that
     // waits for a piece of this takes on work of the tests beside it, and is
     // not back before that is done.
     let pool = rayon::ThreadPoolBuilder::new().build().unwrap();
-    pool.install(contour_ends_and_stops);
+    // 165 m, when it cut the wall under the rounded edges too.
+    pool.install(|| ends_and_stops("t7", &["t6", "t5", "t1", "t2", "t3", "t4"], 25e3..40e3));
 }
 
-fn contour_ends_and_stops() {
+/// The same for the scallop of these edges, which was 923 m long (#268).
+#[test]
+#[ignore = "takes minutes: run with --release"]
+fn the_scallop_of_the_rounded_edges_ends_and_stops() {
+    let _alone = alone();
+    let pool = rayon::ThreadPoolBuilder::new().build().unwrap();
+    let before = ["t6", "t5", "t1", "t2", "t3", "t4", "t7"];
+    pool.install(|| ends_and_stops("t8", &before, 70e3..100e3));
+}
+
+/// Cancels the toolpath `id` in many places, then lets it end; those `before`
+/// it are calculated for the stock they leave. Its length is in `cut`.
+fn ends_and_stops(id: &str, before: &[&str], cut: std::ops::Range<f64>) {
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body/guitar-body.fluut");
     let mut s = Session::open(&file, &[]).unwrap();
-    // Those before it are calculated for the stock they leave: not again.
-    let before = ["t6", "t5", "t1", "t2", "t3", "t4"].map(String::from);
-    let r = s.calculate(&Targets::Toolpaths(before.to_vec()));
+    // Not again each time.
+    let list = before.iter().map(|t| t.to_string()).collect();
+    let r = s.calculate(&Targets::Toolpaths(list));
     let done = |r: &JobReport| matches!(r.state, JobState::Done { .. });
     assert!(r.len() == before.len() && r.iter().all(done));
-    let only = Targets::Toolpaths(vec!["t7".into()]);
+    let only = Targets::Toolpaths(vec![id.into()]);
     let mut bad = Vec::new();
     // The first seconds go on the stock, with the bar at its start.
     let early = [100, 500, 1000, 2000, 3000, 4000].map(|t| (2.0, Some(Duration::from_millis(t))));
@@ -243,7 +291,7 @@ fn contour_ends_and_stops() {
             began.elapsed()
         );
         let last = &r[r.len() - 1];
-        let stopped = last.toolpath == "t7" && matches!(last.state, JobState::Cancelled);
+        let stopped = last.toolpath == id && matches!(last.state, JobState::Cancelled);
         if !stopped || late > Duration::from_secs(1) {
             bad.push(format!("{}: {:?} after {late:?}", m.at, last.state));
         }
@@ -258,8 +306,7 @@ fn contour_ends_and_stops() {
         "{took:?}, the bar stood still for {still:?}, cut {:.0} mm, rapid {:.0} mm",
         stats.cut_length, stats.rapid_length
     );
-    // 165 m, when it cut the wall under the rounded edges too.
-    assert!((25e3..40e3).contains(&stats.cut_length));
+    assert!(cut.contains(&stats.cut_length));
     assert!(took < Duration::from_secs(300), "{took:?}");
     assert!(still < Duration::from_secs(20), "{still:?}");
     assert!(bad.is_empty(), "{bad:#?}");
@@ -272,6 +319,7 @@ fn contour_ends_and_stops() {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_whole_body_is_roughed_one_place_after_the_other() {
+    let _alone = alone();
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guitar_whole_body");
     let _ = std::fs::remove_dir_all(&dir);
