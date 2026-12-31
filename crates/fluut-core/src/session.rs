@@ -2086,6 +2086,13 @@ impl Session {
         let meeting = self.halves_that_meet(&divided, &resolved);
         // The final in-process stock of each Setup a later one carries.
         let mut finals: BTreeMap<String, LayeredStock> = BTreeMap::new();
+        // Once a cancel is seen it stays: the stock may then be cut in part,
+        // and nothing more is calculated with it.
+        let mut stopped = false;
+        let mut go = || {
+            stopped |= monitor.cancelled();
+            !stopped
+        };
         for (si, (s, rs)) in project.setups.iter().zip(&resolved).enumerate() {
             let SetupPlan {
                 wanted,
@@ -2166,7 +2173,7 @@ impl Session {
                         && let (Some(st), Some(tool), Ok(rs)) =
                             (stock.as_mut(), self.tools.get(t.tool_ref()), &rs)
                     {
-                        update_stock(st, &c.result, t, tool, rs);
+                        update_stock(st, &c.result, t, tool, rs, &mut go);
                     }
                     let st = *c.result.stats();
                     let mut diagnostics = c.diagnostics;
@@ -2237,6 +2244,10 @@ impl Session {
                         continue;
                     }
                 };
+                if !go() {
+                    reports.push(report(JobState::Cancelled, Vec::new(), None));
+                    return reports;
+                }
                 // Artwork that is not there, or picks of another kind of
                 // Setup: said here by name.
                 let mut wrong = crate::artwork::wrong_picks(project, &self.store, rs, t);
@@ -2300,7 +2311,7 @@ impl Session {
                         }
                         self.calculated += 1;
                         if feeds_stock && let Some(st) = stock.as_mut() {
-                            update_stock(st, &g.result, t, tool, rs);
+                            update_stock(st, &g.result, t, tool, rs, &mut go);
                         }
                         if let Some(d) = self.disk.as_ref().filter(|_| !self.read_only) {
                             put(d, &hash, &g.result, &g.diagnostics);
@@ -3214,13 +3225,15 @@ fn carried_stock(
 /// Takes what `result` cut out of `stock` (D08 §7): out of its top map for
 /// every type that cuts, and out of its layers for the 2-D and roughing
 /// types (#47). The stock keeps the toolpath's tolerance, for the rest
-/// roughing that reads it (#55).
+/// roughing that reads it (#55). It stops when `go` says so: the stock is
+/// then of no use.
 fn update_stock(
     stock: &mut LayeredStock,
     result: &ToolpathResult,
     t: &fluut_model::project::Toolpath,
     tool: &fluut_model::tools::Tool,
     rs: &ResolvedSetup,
+    go: &mut dyn FnMut() -> bool,
 ) {
     let p = resolve(&t.params, tool, rs.material.as_deref());
     let tol = p.passes.machining_tolerance.max(1e-4);
@@ -3234,8 +3247,9 @@ fn update_stock(
         // Nothing counts as cut then.
         Some(Err(_)) => return,
     };
-    if t.kind().updates_layers() {
-        stock.apply(result, Sweep::of(tool), tol);
+    let whole = !t.kind().updates_layers() || stock.apply_while(result, Sweep::of(tool), tol, go);
+    if !whole || !go() {
+        return;
     }
     stock.carve(result, &Profile::of(tool));
 }

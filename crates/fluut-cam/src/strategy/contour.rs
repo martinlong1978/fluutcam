@@ -11,11 +11,11 @@
 //! cut-off points.
 
 use crate::drive::is_horizontal_plane;
-use crate::follow::{Linker, Run, Sampler, Setup, merge, setup};
+use crate::follow::{LINK_STEPS, Linker, Run, Sampler, Setup, merge, setup};
 use crate::layout::levels;
 use crate::leads::drop_spacing;
 use crate::link::StockFloor;
-use crate::monitor::{Share, Steps};
+use crate::monitor::{Monitor, Share, Steps, check};
 use crate::moves::finish;
 use crate::surface::SurfaceQuery;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
@@ -25,6 +25,7 @@ use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
 use fluut_model::resolve::{CutDirection, Order, RetractPolicy};
 use fluut_path::ToolpathResult;
+use rayon::prelude::*;
 
 #[derive(Debug)]
 pub struct Contour;
@@ -74,9 +75,10 @@ impl ToolpathType for Contour {
             ));
         }
         let clear = |a: Point3, b: Point3| {
-            outlines.clear(&st.q, a, b, st.params.passes.machining_tolerance)
+            let tol = st.params.passes.machining_tolerance;
+            outlines.clear(&st.q, a, b, tol, input.monitor)
         };
-        let out = link_runs(
+        link_runs(
             &st,
             input,
             &region,
@@ -85,10 +87,8 @@ impl ToolpathType for Contour {
             "contour",
             Some(&clear),
             None,
-            None,
-        );
-        steps.tick();
-        out
+            Some(&steps),
+        )
     }
 }
 
@@ -105,13 +105,21 @@ impl Outlines {
     /// contour of the level away from `a`, and the drops along it, close
     /// enough together to see anything the tool would go into by `tol/4`,
     /// are not above it. The contours alone will not do: one may be open, or
-    /// too small for the seed lines.
-    pub fn clear(&self, q: &SurfaceQuery, a: Point3, b: Point3, tol: f64) -> bool {
+    /// too small for the seed lines. Stops when `m` says so.
+    pub fn clear(
+        &self,
+        q: &SurfaceQuery,
+        a: Point3,
+        b: Point3,
+        tol: f64,
+        m: Option<&dyn Monitor>,
+    ) -> bool {
         let z = a.z();
         let Some((_, lines)) = self.levels.iter().find(|(lz, _)| (lz - z).abs() <= 1e-9) else {
             return false;
         };
         let inside = |p: Point3| {
+            check(m);
             q.drop(p.x(), p.y())
                 .is_some_and(|h| h.tip > z + crate::waterline::DELTA)
         };
@@ -234,8 +242,8 @@ pub(crate) fn waterline<'a>(
 }
 
 /// The steps of a waterline type: the seed lines, the levels, the search for
-/// what the lines miss at them, the levels a
-/// scallop height may add ([`Levels::added_steps`]) and the linking.
+/// what the lines miss at them, the runs of each, the levels a scallop height
+/// may add ([`Levels::added_steps`]) and the linking.
 pub(crate) fn waterline_steps<'a>(
     st: &Setup,
     input: &'a StrategyInput,
@@ -245,9 +253,9 @@ pub(crate) fn waterline_steps<'a>(
     let r = input.tool.radius();
     let zs = levels.zs(st);
     let n = Waterline::seed_lines(region, 0.5 * r)
-        + 2 * zs.len() as u64
+        + 3 * zs.len() as u64
         + levels.added_steps(st, input, &zs)
-        + 1;
+        + LINK_STEPS;
     Steps::new(input.monitor, 0, n)
 }
 
@@ -492,16 +500,31 @@ impl Levels {
         if !k.is_finite() {
             k = 0.0;
         }
+        // Every end of a run takes some hundred drops, and there can be many:
+        // in parallel, a step a planned level, in order.
+        let share = Share::new(steps, zs.len() as u64, traced.len() as u64);
+        let mut cuts: Vec<Vec<_>> = traced
+            .par_iter()
+            .map(|t| {
+                let cut =
+                    |p: &WPoint| self.cut(p) && t.gap.is_none_or(|g| libm::sin(p.slope) * k < g);
+                let c = (t.contours.par_iter())
+                    .map(|c| split(wl, c, t.z, &cut, tol))
+                    .collect();
+                share.add(1);
+                c
+            })
+            .collect();
+        share.finish();
         for (li, t) in traced.iter().enumerate() {
-            let cut = |p: &WPoint| self.cut(p) && t.gap.is_none_or(|g| libm::sin(p.slope) * k < g);
-            for c in &t.contours {
+            for (c, rs) in t.contours.iter().zip(&mut cuts[li]) {
                 if t.gap.is_none()
                     && c.pts.iter().any(|p| self.cut(p))
                     && c.pts.iter().any(|p| !self.cut(p))
                 {
                     cut_short = true;
                 }
-                let mut rs = split(wl, c, t.z, &cut, tol);
+                let mut rs = std::mem::take(rs);
                 if rs.is_empty() {
                     continue;
                 }
@@ -635,7 +658,7 @@ fn split(
     wl: &Waterline,
     c: &crate::waterline::Contour,
     z: f64,
-    cut: &impl Fn(&WPoint) -> bool,
+    cut: &(impl Fn(&WPoint) -> bool + Sync),
     tol: f64,
 ) -> Vec<Vec<Point3>> {
     let mut pts = c.pts.clone();
@@ -656,17 +679,28 @@ fn split(
         pts = v;
     }
     let flags: Vec<bool> = pts.iter().map(cut).collect();
-    let mut runs = Vec::new();
-    let mut cur: Vec<Point3> = Vec::new();
-    for i in 0..pts.len() {
-        if i > 0 && flags[i] != flags[i - 1] {
+    // Where the cut starts and ends: the points `i` that differ from the one
+    // before, with the exact place.
+    let ends: Vec<usize> = (1..pts.len())
+        .filter(|&i| flags[i] != flags[i - 1])
+        .collect();
+    let ends: Vec<(usize, Point2)> = ends
+        .into_par_iter()
+        .map(|i| {
             let (inn, outp) = if flags[i] {
                 (pts[i], pts[i - 1])
             } else {
                 (pts[i - 1], pts[i])
             };
-            let b = wl.cutoff(inn, outp, z, cut);
-            cur.push(lift(b.p, z));
+            (i, wl.cutoff(inn, outp, z, cut).p)
+        })
+        .collect();
+    let mut ends = ends.into_iter().peekable();
+    let mut runs = Vec::new();
+    let mut cur: Vec<Point3> = Vec::new();
+    for i in 0..pts.len() {
+        if let Some((_, b)) = ends.next_if(|e| e.0 == i) {
+            cur.push(lift(b, z));
             if !flags[i] {
                 runs.push(std::mem::take(&mut cur));
             }

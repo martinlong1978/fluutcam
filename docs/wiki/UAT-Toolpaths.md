@@ -1699,3 +1699,23 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   3. Pick the floor of the pocket too, and calculate.
 - **Expected:** Step 2 gives an error at **Drive faces** that none of the picked faces can be seen from above and what to pick; the stock is not cleared. Step 3 clears the pocket.
 - [ ] Pass
+
+### UAT-TP-235 A Contour of the rounded edges of a large part
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`). Its **Contour 1** has the three rounded faces round the top edge of the body picked.
+- **Steps:**
+  1. Select **Contour 1** and click **Calculate selected**. Watch the progress bar.
+  2. Look at the path from the side and from above.
+  3. Simulate the Setup.
+- **Expected:** The calculation ends in about a minute on a computer with 12 threads, and the bar moves all the time. The passes follow the rounded edges only: below them, on the upright wall that is not picked, there are none. Most levels are one or two pieces; only where the lower edge of a rounding is almost level is a pass cut in short pieces. The simulation finds no gouge and no collision.
+- [ ] Pass
+
+### UAT-TP-236 Cancel a Contour at any moment
+
+- **Preconditions:** As UAT-TP-235.
+- **Steps:**
+  1. Calculate **Contour 1**, and click **Cancel** when the bar is at about 10%.
+  2. Do the same at about 40%, 60% and 80%.
+  3. Save the project.
+- **Expected:** Each time the status bar says "Cancelled" within about a second, and the toolpath has no path. The project is saved.
+- [ ] Pass

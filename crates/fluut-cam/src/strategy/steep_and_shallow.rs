@@ -142,8 +142,8 @@ impl ToolpathType for SteepAndShallow {
             ));
         }
         let outlines = lr.outlines;
-        let clear = |a: Point3, b: Point3| outlines.clear(&st.q, a, b, tol);
-        let out = link_runs(
+        let clear = |a: Point3, b: Point3| outlines.clear(&st.q, a, b, tol, input.monitor);
+        link_runs(
             &st,
             input,
             &wide,
@@ -152,10 +152,8 @@ impl ToolpathType for SteepAndShallow {
             "steep_and_shallow",
             Some(&clear),
             None,
-            None,
-        );
-        steps.tick();
-        out
+            Some(&steps),
+        )
     }
 }
 

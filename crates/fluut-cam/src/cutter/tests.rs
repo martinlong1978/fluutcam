@@ -989,3 +989,186 @@ fn an_edge_that_leaves_the_footprint_for_a_moment_holds_the_tool() {
     low.sort_by(|a, b| b.0.total_cmp(&a.0));
     assert!(low.is_empty(), "{} low, {:?}", low.len(), low.first());
 }
+
+/// XY poles of the outline of a body, as a guitar's: round, with a waist.
+fn outline() -> Vec<(f64, f64)> {
+    vec![
+        (60.0, 0.0),
+        (62.0, 30.0),
+        (30.0, 55.0),
+        (0.0, 38.0),
+        (-35.0, 60.0),
+        (-70.0, 25.0),
+        (-65.0, -10.0),
+    ]
+}
+
+/// The side of a body with that [`outline`]: one B-spline face that runs
+/// from Z 0 to −45 and leans out by `lean` mm over that, trimmed to what a
+/// rounding leaves of it, between a top edge that goes up and down and a
+/// bottom edge. The edges are `gap` mm inside the surface.
+fn spline_wall(gap: f64, lean: f64) -> BrepBody {
+    use fluut_geom::{BSplineCurve3, BSplineSurface};
+    use std::sync::Arc;
+    let ps = outline();
+    let n = ps.len();
+    let k = vec![0.0, 0.0, 0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0, 1.0, 1.0];
+    let grown = |(x, y): (f64, f64), by: f64, z: f64| {
+        let r = libm::hypot(x, y);
+        Point3::new(x * (1.0 + by / r), y * (1.0 + by / r), z)
+    };
+    let poles: Vec<Point3> = (ps.iter())
+        .flat_map(|&p| [grown(p, 0.0, 0.0), grown(p, lean, -45.0)])
+        .collect();
+    let s =
+        BSplineSurface::new(3, 1, k.clone(), vec![0.0, 0.0, 1.0, 1.0], poles, n, 2, None).unwrap();
+    let edge = |z: &dyn Fn(usize) -> f64| {
+        let pts = (ps.iter().enumerate())
+            .map(|(i, &p)| grown(p, lean * z(i) / -45.0 - gap, z(i)))
+            .collect();
+        Curve3::BSpline(Arc::new(
+            BSplineCurve3::new(3, k.clone(), pts, None).unwrap(),
+        ))
+    };
+    let (top, bottom) = (edge(&wall_top), edge(&|_| -34.0));
+    let mut b = Builder::new("spline wall");
+    let r = iv(0.0, 1.0);
+    let e0 = b.edge(Some(top.clone()), r, top.eval(0.0));
+    let e1 = b.edge(Some(bottom.clone()), r, bottom.eval(0.0));
+    let mut side = |t: f64| {
+        let (c, r) = super::synth::line(top.eval(t), bottom.eval(t)).unwrap();
+        b.edge(Some(c), r, top.eval(t))
+    };
+    let (e2, e3) = (side(0.0), side(1.0));
+    b.face(
+        Surface::BSpline(Arc::new(s)),
+        true,
+        &[vec![(e0, true), (e3, true), (e1, false), (e2, false)]],
+    );
+    b.build()
+}
+
+/// The heights of the poles of the top edge of a [`spline_wall`].
+fn wall_top(i: usize) -> f64 {
+    -14.0 + 3.0 * libm::sin(2.0 * i as f64)
+}
+
+/// The side of a body is upright, but written as a free-form face. A ball
+/// that only just goes into it rests on the top of the face, which the edge
+/// misses by a model gap. The proof had to find that place on the trim by
+/// halving cells, thousands to a drop, and a contour of such points took
+/// minutes (#265).
+#[test]
+fn a_ball_that_grazes_an_upright_free_form_wall_is_quick() {
+    for lean in [0.0, 1e-9, 1e-7, 1e-5, 1e-3, 0.1] {
+        let body = spline_wall(3e-5, lean);
+        let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
+        let s = &g.body.surfaces[0];
+        let c = Cutter::ball(6.0).unwrap();
+        // The top of the wall, as the trim has it: over the same parameter.
+        let top: Vec<Point3> = (0..=40_000)
+            .map(|i| {
+                let u = f64::from(i) / 40_000.0;
+                let z = g.body.curves[0].eval(u).z();
+                s.eval(u, z / -45.0)
+            })
+            .collect();
+        let (mut most, mut all) = (0, 0);
+        for i in 1..20 {
+            let d = s.derivs(f64::from(i) / 20.0, 0.3);
+            let len = libm::hypot(d.su.x(), d.su.y());
+            let (nx, ny) = (d.su.y() / len, -d.su.x() / len);
+            for into in [-1e-4, -1e-6, -1e-7, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 0.1] {
+                let (x, y) = (d.p.x() + nx * (3.0 - into), d.p.y() + ny * (3.0 - into));
+                let ax = Axis { x, y };
+                let want = (top.iter())
+                    .filter_map(|p| ax.tau(&c, *p))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let mut st = SolveStats::default();
+                let hit = drop(&g, &c, x, y, &DropOptions::default(), &mut st);
+                let got = hit.map_or(f64::NEG_INFINITY, |h| h.tau);
+                assert!(
+                    got >= want - 5e-3,
+                    "lean {lean}, {i}, {into}: {got}, must be {want}"
+                );
+                if lean == 0.0 {
+                    assert!(got <= want + 5e-3, "{i}, {into}: {got} over {want}");
+                }
+                assert_eq!(st.unproved, 0);
+                most = most.max(st.proof_cells);
+                all += st.proof_cells;
+            }
+        }
+        assert!(most < 1000, "lean {lean}: {most} cells for one drop");
+        assert!(all < 50_000, "lean {lean}: {all} cells in all");
+    }
+}
+
+/// The side of a body where a rounding runs into an upright wall: 4 mm high,
+/// with the lines of the surface at a slant to the level. It is upright at
+/// the parameters `at` alone, and there it stands out farthest. That is at
+/// (300, 300, 0): on a real part the coordinates carry rounding too.
+fn rounding(at: (f64, f64)) -> (Surface, [Curve3; 4]) {
+    use fluut_geom::{BSplineCurve3, BSplineSurface};
+    use glam::DVec3;
+    use std::sync::Arc;
+    let point = |u: f64, v: f64| {
+        let (u, v) = (u - at.0, v - at.1);
+        Point3::new(
+            300.0 - 10.0 * u * u + 0.2 * u * v - 0.15 * v * v,
+            300.0 - u + 10.0 * v + 0.5 * u * u - 0.3 * u * v,
+            14.0 * u + 0.7 * v + 4.0 * u * u - 0.15 * v * v,
+        )
+    };
+    let (us, vs) = ([0.0, 0.3], [-0.6, 0.6]);
+    let knots = |[lo, hi]: [f64; 2]| vec![lo, lo, lo, hi, hi, hi];
+    let mid = |[lo, hi]: [f64; 2]| [lo, 0.5 * (lo + hi), hi];
+    // The poles of the parabola through three points.
+    let poles = |[a, b, c]: [DVec3; 3]| [a, b * 2.0 - (a + c) * 0.5, c];
+    let rows = mid(us).map(|u| poles(mid(vs).map(|v| point(u, v).0)));
+    let cols: [[DVec3; 3]; 3] = std::array::from_fn(|j| poles(std::array::from_fn(|i| rows[i][j])));
+    let grid = (0..3)
+        .flat_map(|i| (0..3).map(move |j| (i, j)))
+        .map(|(i, j)| Point3(cols[j][i]))
+        .collect();
+    let s = BSplineSurface::new(2, 2, knots(us), knots(vs), grid, 3, 3, None).unwrap();
+    let curve = |r: [f64; 2], f: &dyn Fn(f64) -> Point3| {
+        let p = poles(mid(r).map(|t| f(t).0)).map(Point3).to_vec();
+        Curve3::BSpline(Arc::new(BSplineCurve3::new(2, knots(r), p, None).unwrap()))
+    };
+    let edges = [
+        curve(us, &|t| point(t, vs[0])),
+        curve(vs, &|t| point(us[1], t)),
+        curve(us, &|t| point(t, vs[1])),
+        curve(vs, &|t| point(us[0], t)),
+    ];
+    (Surface::BSpline(Arc::new(s)), edges)
+}
+
+/// A ball beside such a side, a fraction of a micrometre off it, touches
+/// nothing. The bounds of the distance from the axis were of the first order
+/// along at least one side of a cell, so the proof cut the cells into ever
+/// narrower strips all round the nearest point; forty thousand were not
+/// enough, and the drop then took a bound for the tip height (#265).
+#[test]
+fn a_ball_just_beside_a_rounding_is_quick() {
+    let c = Cutter::ball(6.0).unwrap();
+    for at in [(1.7e-5, 0.01), (0.1, 0.13), (0.2857, -0.2)] {
+        let (s, edges) = rounding(at);
+        let mut b = Builder::new("rounding");
+        b.bspline_patch(s, edges);
+        let body = b.build();
+        let g = QueryGeometry::new(&body, &BuildOptions::default()).unwrap();
+        for gap in [1e-3, 1e-5, 1e-6, 1e-7, 1e-8, 1e-9] {
+            let mut st = SolveStats::default();
+            let hit = drop(&g, &c, 303.0 + gap, 300.0, &DropOptions::default(), &mut st);
+            assert_eq!(st.unproved, 0, "{at:?} {gap}");
+            assert!(hit.is_none(), "{at:?} {gap}: {hit:?}");
+            assert!(
+                st.proof_cells < 1000,
+                "{at:?} {gap}: {} cells",
+                st.proof_cells
+            );
+        }
+    }
+}

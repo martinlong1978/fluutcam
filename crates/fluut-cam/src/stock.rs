@@ -751,15 +751,35 @@ impl LayeredStock {
     /// Takes out what `result` cut with a tool that sweeps as `sweep`.
     /// `tol` is the chord tolerance for arcs.
     pub fn apply(&mut self, result: &ToolpathResult, sweep: Sweep, tol: f64) {
+        let _ = self.apply_while(result, sweep, tol, &mut || true);
+    }
+
+    /// As [`LayeredStock::apply`], as long as `go` says so. Returns whether
+    /// it came to the end; a stock that is cut in part is of no use.
+    #[must_use = "the stock is of no use when this is false"]
+    pub fn apply_while(
+        &mut self,
+        result: &ToolpathResult,
+        sweep: Sweep,
+        tol: f64,
+        go: &mut dyn FnMut() -> bool,
+    ) -> bool {
         let cuts = match self.frame {
-            StockFrame::Planar => planar_cuts(result, sweep, tol),
-            StockFrame::Cylindrical => cylindrical_cuts(result, sweep, tol),
+            StockFrame::Planar => planar_cuts(result, sweep, tol, go),
+            StockFrame::Cylindrical => Some(cylindrical_cuts(result, sweep, tol)),
+        };
+        let Some(cuts) = cuts else {
+            return false;
         };
         // From the top down, so each cut sees fewer slabs to clip.
         for (k, parts) in cuts.into_iter().rev() {
+            if !go() {
+                return false;
+            }
             let swept = union_all(parts);
             self.remove_swept(k.0 + sweep.lift, &swept);
         }
+        true
     }
 }
 
@@ -986,8 +1006,13 @@ fn cuts(seg: &Segment) -> bool {
 
 /// Swept regions of the planar moves of `result`, keyed by tip Z. Level
 /// runs are joined into polylines; a sloped move counts at the lowest
-/// level run at or above its top (or not at all).
-fn planar_cuts(result: &ToolpathResult, sweep: Sweep, tol: f64) -> BTreeMap<Key, Vec<Region2>> {
+/// level run at or above its top (or not at all). `None` when `go` says to stop.
+fn planar_cuts(
+    result: &ToolpathResult,
+    sweep: Sweep,
+    tol: f64,
+    go: &mut dyn FnMut() -> bool,
+) -> Option<BTreeMap<Key, Vec<Region2>>> {
     let r = (sweep.radius - tol).max(0.0);
     let mut level: BTreeMap<Key, Vec<Region2>> = BTreeMap::new();
     let mut sloped: Vec<(f64, Point2, Point2)> = Vec::new();
@@ -1000,6 +1025,9 @@ fn planar_cuts(result: &ToolpathResult, sweep: Sweep, tol: f64) -> BTreeMap<Key,
         run.clear();
     };
     for seg in result.segments() {
+        if !go() {
+            return None;
+        }
         if let Segment::Cycle { at, cycle, .. } = seg {
             flush(&mut run, run_z, &mut level);
             level
@@ -1043,7 +1071,7 @@ fn planar_cuts(result: &ToolpathResult, sweep: Sweep, tol: f64) -> BTreeMap<Key,
             level.entry(*k).or_default().push(stadium(a, b, r));
         }
     }
-    level
+    Some(level)
 }
 
 /// Swept strips of the rotary moves of `result`, keyed by CL radius.

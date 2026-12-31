@@ -1176,6 +1176,18 @@ pub fn face_trimmed(
 pub fn rim(g: &QueryGeometry, face: u32, ax: Axis, c: &Cutter, above: f64) -> Option<Contact> {
     let q = g.faces[face as usize].as_ref()?;
     let s = &g.body.surfaces[g.body.faces[face as usize].surface as usize];
+    rim_of(q, face, s, ax, c, above)
+}
+
+/// [`rim`] of the face `q` on the surface `s`.
+pub(super) fn rim_of(
+    q: &QueryFace,
+    face: u32,
+    s: &Surface,
+    ax: Axis,
+    c: &Cutter,
+    above: f64,
+) -> Option<Contact> {
     let rad = ax.reach(c);
     let mut best: Option<Contact> = None;
     let mut floor = above;

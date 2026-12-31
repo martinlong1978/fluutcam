@@ -266,6 +266,64 @@ fn two_boxes(shift: [f64; 3]) -> SetupGeometry {
     }
 }
 
+/// A body that stands a few micrometres out over the one under it, as faces
+/// of a real part do that only meet within a model gap. The tool beside the
+/// lower wall is held off it by that much, and touches the upper one's edge
+/// high above the level: the wall at the level still says whether it is a
+/// drive face, not the edge (#265). Below, where the part goes back, the
+/// tool's side is at the lower wall, not only at the upper one.
+#[test]
+fn a_wall_under_a_lip_within_the_tolerance_is_its_own_face() {
+    for lip in [0.0, 0.0005, 0.003, 0.009] {
+        let body = |id: &str, lo: [f64; 3], hi: [f64; 3]| {
+            let mut b = Builder::new(id);
+            cuboid(
+                &mut b,
+                Point3::new(lo[0], lo[1], lo[2]),
+                Point3::new(hi[0], hi[1], hi[2]),
+            );
+            SetupBody {
+                id: id.into(),
+                geom: BodyGeom::Brep(b.build()),
+            }
+        };
+        let g = SetupGeometry {
+            bodies: vec![
+                body("b-1", [0.0, 0.0, 0.0], [40.0, 30.0, 10.0]),
+                body("b-3", [1.0, 1.0, -8.0], [39.0, 29.0, 0.0]),
+                body("b-2", [-lip, -lip, 10.0], [40.0 + lip, 30.0 + lip, 14.0]),
+            ],
+        };
+        let zs = |drive: &str| {
+            let t = contour(
+                "b6",
+                &format!(
+                    "[geometry]\ndrive_faces = [{{ body = \"{drive}\" }}]\n\
+                     [heights]\nbottom = {{ ref = \"model_bottom\" }}\n\
+                     [passes]\nstep_down = 0.95\n"
+                ),
+            );
+            let r = run(&g, &t);
+            let open = r
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "cam.contour.loop_open");
+            assert!(!open, "{lip} {drive}");
+            levels(&r)
+        };
+        // The ball touches with its side, 3 mm above the tip; no level is
+        // just where the walls meet.
+        let (upper, lower) = (zs("b-2"), zs("b-1"));
+        let (lo, hi) = (upper[upper.len() - 1], lower[0]);
+        assert!((lo - 7.0).abs() < 1.01, "{lip}: down to {lo}");
+        assert!((hi - 7.0).abs() < 1.01, "{lip}: from {hi}");
+        assert!(
+            (lower[lower.len() - 1] + 8.0).abs() < 1e-9,
+            "{lip}: {lower:?}"
+        );
+    }
+}
+
 #[test]
 fn order_by_level_and_by_area() {
     let g = two_boxes([0.0; 3]);

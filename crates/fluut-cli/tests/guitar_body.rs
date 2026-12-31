@@ -11,9 +11,11 @@
 //! `cargo test --release -p fluut-cli --test guitar_body -- --ignored --nocapture`.
 
 use fluut_core::fluut_sim::{Check, Quiet};
-use fluut_core::{JobState, Session, SimSettings, Targets};
+use fluut_core::{JobReport, JobState, Session, SimSettings, Targets};
 use fluut_path::Segment;
 use std::path::Path;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// How far a rapid may go into the stock at the side of the cutter, mm. A
 /// link that lands beside a wall at rapid does not see what is left on it when that is
@@ -117,6 +119,97 @@ fn every_toolpath_calculates_and_simulates_clean() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
+/// Cancels when the bar gets to `at` of its length, or at the time `by`.
+struct CancelAt {
+    at: f64,
+    by: Option<Instant>,
+    /// When it did, and when the bar last moved with the longest time that
+    /// it stood still.
+    since: Mutex<Option<Instant>>,
+    moved: Mutex<(Instant, Duration)>,
+}
+
+impl CancelAt {
+    fn new(at: f64, by: Option<Duration>) -> CancelAt {
+        CancelAt {
+            at,
+            by: by.map(|d| Instant::now() + d),
+            since: Mutex::new(None),
+            moved: Mutex::new((Instant::now(), Duration::ZERO)),
+        }
+    }
+}
+
+impl fluut_cam::Monitor for CancelAt {
+    fn cancelled(&self) -> bool {
+        let mut since = self.since.lock().unwrap();
+        if since.is_none() && self.by.is_some_and(|t| Instant::now() >= t) {
+            *since = self.by;
+        }
+        since.is_some()
+    }
+
+    fn progress(&self, done: u64, total: u64) {
+        let mut moved = self.moved.lock().unwrap();
+        *moved = (Instant::now(), moved.1.max(moved.0.elapsed()));
+        if done as f64 >= self.at * total as f64 {
+            self.since.lock().unwrap().get_or_insert_with(Instant::now);
+        }
+    }
+}
+
+/// The contour of the rounded edges did not finish in 25 minutes, and a
+/// cancel did nothing for most of them (#265). It cuts the rounded edges only,
+/// each level in one or a few pieces, and stops within a second anywhere.
+#[test]
+#[ignore = "takes minutes: run with --release"]
+fn the_contour_of_the_rounded_edges_ends_and_stops() {
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body/guitar-body.fluut");
+    let mut s = Session::open(&file, &[]).unwrap();
+    // Those before it are calculated for the stock they leave: not again.
+    let before = ["t6", "t5", "t1", "t2", "t3", "t4"].map(String::from);
+    let r = s.calculate(&Targets::Toolpaths(before.to_vec()));
+    let done = |r: &JobReport| matches!(r.state, JobState::Done { .. });
+    assert!(r.len() == before.len() && r.iter().all(done));
+    let only = Targets::Toolpaths(vec!["t7".into()]);
+    let mut bad = Vec::new();
+    // The first seconds go on the stock, with the bar at its start.
+    let early = [100, 500, 1000, 2000, 3000, 4000].map(|t| (2.0, Some(Duration::from_millis(t))));
+    let on_the_bar = (1..10).map(|n| (f64::from(n) / 10.0, None));
+    for (at, by) in early.into_iter().chain(on_the_bar).chain([(0.95, None)]) {
+        let m = CancelAt::new(at, by);
+        let began = Instant::now();
+        let r = s.calculate_monitored(&only, &m);
+        let late = m.since.lock().unwrap().unwrap().elapsed();
+        println!(
+            "cancelled at {:.2}, after {:?}: stopped after {late:?}",
+            m.at,
+            began.elapsed()
+        );
+        let last = &r[r.len() - 1];
+        let stopped = last.toolpath == "t7" && matches!(last.state, JobState::Cancelled);
+        if !stopped || late > Duration::from_secs(1) {
+            bad.push(format!("{}: {:?} after {late:?}", m.at, last.state));
+        }
+    }
+    let m = CancelAt::new(2.0, None);
+    let began = Instant::now();
+    let r = s.calculate_monitored(&only, &m);
+    let took = began.elapsed();
+    let still = m.moved.lock().unwrap().1;
+    let stats = r[r.len() - 1].stats.as_ref().unwrap();
+    println!(
+        "{took:?}, the bar stood still for {still:?}, cut {:.0} mm, rapid {:.0} mm",
+        stats.cut_length, stats.rapid_length
+    );
+    // 165 m, when it cut the wall under the rounded edges too.
+    assert!((25e3..40e3).contains(&stats.cut_length));
+    assert!(took < Duration::from_secs(300), "{took:?}");
+    assert!(still < Duration::from_secs(20), "{still:?}");
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
 /// The 3D pocket without a limit to faces clears round the whole body, in
 /// many rooms and round many islands: 5.3 km of cuts. Ring after ring over all of them
 /// took 1718 m of rapid moves in 8285 links; one room after the other takes
@@ -142,7 +235,9 @@ fn the_whole_body_is_roughed_one_place_after_the_other() {
     .unwrap();
     let mut s = Session::open(&file, &[]).unwrap();
     let r = s.calculate(&Targets::Toolpaths(vec!["t5".into()]));
-    let stats = r[0].stats.as_ref().unwrap();
+    // The face before it is calculated too, for the stock it leaves.
+    let r = r.iter().find(|r| r.toolpath == "t5").unwrap();
+    let stats = r.stats.as_ref().unwrap();
     println!(
         "cut {:.0} mm, rapid {:.0} mm",
         stats.cut_length, stats.rapid_length

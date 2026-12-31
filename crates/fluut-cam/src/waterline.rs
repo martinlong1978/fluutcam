@@ -258,7 +258,10 @@ impl<'a> Waterline<'a> {
         }
     }
 
+    /// The tip height at `p`. Looks for a cancel, as [`Waterline::side`]
+    /// does: every long loop here takes drops, so none runs on after one.
     fn tau(&self, p: Point2) -> f64 {
+        self.check();
         self.q
             .drop(p.x(), p.y())
             .map_or(f64::NEG_INFINITY, |h| h.tip)
@@ -301,6 +304,7 @@ impl<'a> Waterline<'a> {
     /// The side of level `z` at `p` (classified at z + δ), with τ − (z + δ)
     /// clamped to the window.
     fn side(&self, p: Point2, z: f64) -> Side {
+        self.check();
         self.q
             .above(p.x(), p.y(), z + DELTA, WINDOW * self.max_step)
     }
@@ -574,7 +578,13 @@ impl<'a> Waterline<'a> {
 
     /// A contour point at `p` from the probe just inside. At a cliff (τ
     /// jumps: a vertical wall), the probe touches the top of the wall, so
-    /// the slope and drive flag come from the wall face at the level.
+    /// the slope and drive flag come from the wall face at the level: the
+    /// tool's side is at it when it is within the tolerance. The faces of a
+    /// real part meet only within a model gap, and the tool may be held off
+    /// the wall by one that stands out over it (#265). Where the wall goes
+    /// back below, as at a rounded lower edge, they are those of the lowest
+    /// place above the level that the side is at, a quarter of the radius at
+    /// a time.
     fn point(&self, p: Point2, pin: &Probe, n_old: Vec2, z: f64) -> WPoint {
         let n = if pin.toward.length() > 0.5 {
             pin.toward
@@ -582,10 +592,11 @@ impl<'a> Waterline<'a> {
             n_old
         };
         let (mut slope, mut drive) = (pin.slope, pin.drive);
-        if pin.tip > z + CLIFF
-            && let Some((s, d)) = self.q.wall_at(p, n, z, 0.1 * self.tol.max(1e-3))
-        {
-            (slope, drive) = (s, d);
+        if pin.tip > z + CLIFF {
+            let step = 0.25 * self.q.radius();
+            let n_up = ((pin.tip - z) / step) as usize;
+            let wall = (0..=n_up).find_map(|i| self.q.wall_at(p, n, z + i as f64 * step, self.tol));
+            (slope, drive) = wall.unwrap_or((slope, drive));
         }
         WPoint { p, slope, drive, n }
     }
