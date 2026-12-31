@@ -14,6 +14,12 @@
 /// what calculation accepted (#96).
 pub const TOUCH: f64 = 1e-3;
 
+/// How far the cutter above its flutes may go into the side of the stock and
+/// still only touch it, mm. That part of the tool is as wide as the cutter, so
+/// it touches every wall that the same cutter has made. Calculation and
+/// Simulate both allow this much (#248).
+pub const FLUTE_GAP: f64 = 0.02;
+
 pub mod linearize;
 pub mod pass;
 pub mod segment;

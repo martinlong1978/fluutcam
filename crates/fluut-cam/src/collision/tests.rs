@@ -180,6 +180,7 @@ use std::sync::Mutex;
 // ── Rotary bridges over round faces (#97) ──────────────────────────────
 
 mod arms;
+mod contact;
 
 mod rotary_bridges {
     use super::super::radii::Radii;

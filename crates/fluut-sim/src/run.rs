@@ -18,7 +18,7 @@ use crate::time::{Feeds, Kinematics, rotary_ends, segment_times, unwind_time};
 use crate::tool::{Pose, Tool};
 use crate::verify::around::faces::FaceCheck;
 use crate::verify::{self, Part, PartHeights, RadialHeights, Rest, TurnedPart};
-use fluut_path::{Motion, Segment, TOUCH, ToolpathResult};
+use fluut_path::{FLUTE_GAP, Motion, Segment, TOUCH, ToolpathResult};
 use glam::DVec3;
 
 /// Bytes per ray of the stock, with room for spilled spans (S5: +20 %) and
@@ -327,7 +327,12 @@ pub(crate) fn probes(a: &Assembly, s: &Sweep, out: &mut Vec<(u8, Sweep)>) {
         if let Some(r) = a.shank.filter(|&r| r > a.tool.radius) {
             out.extend(band(s, r, from, below_holder).map(|x| (SHANK, x)));
         }
-        out.extend(band(s, a.tool.radius, from, below_holder).map(|x| (FLUTE, x)));
+        // As wide as the cutter, it touches every wall that the cutter made: it
+        // is as much slimmer as in calculation (#248).
+        let r = a.tool.radius - FLUTE_GAP;
+        if r > FLUTE_GAP {
+            out.extend(band(s, r, from, below_holder).map(|x| (FLUTE, x)));
+        }
     }
     if let Some((r, b, t)) = a.holder {
         out.extend(band(s, r, b, t).map(|x| (HOLDER, x)));

@@ -7,7 +7,7 @@ Type id `engrave` · category: 2-D · runs in Setups of kind: three_axis, indexe
 V-carves closed shapes. The V tool runs along the middle of each shape and cuts deeper where the shape is wider. Where a shape is wider than the largest depth allows, end mills or the V tool itself clear a flat area. It also cuts lines of one depth along open curves, and raises letters inside a border. A finishing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
-- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). The cutter above its flute length may touch a wall that has been cut, but not go into it.
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 

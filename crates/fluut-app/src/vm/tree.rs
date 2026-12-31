@@ -7,7 +7,7 @@ use super::Selection;
 use super::tool_libs::{self, ToolLibRow};
 use crate::jobs::{JobKind, Running};
 use crate::session::{Snapshot, ToolpathStatus};
-use crate::text::{data, tr, tr_args};
+use crate::text::{data, diagnostic, tr, tr_args};
 use crate::vm::artwork::{self, ArtworkRow};
 use crate::vm::playback::clock;
 use crate::vm::setup::sheet;
@@ -137,6 +137,21 @@ pub struct TreeVm {
     pub empty: Option<String>,
 }
 
+/// What the status icon of the toolpath (or the part of one) `id` says: its
+/// state and, when moves were left out for a part of the tool that does not
+/// cut, that material is left, why, and what would clear it (#248).
+fn status_text(s: &Snapshot, id: &str, status: RowStatus) -> String {
+    let mut text = status.text();
+    if status == RowStatus::Warning {
+        let left = s.diagnostics(id).iter();
+        for d in left.filter(|d| d.code == "cam.collision.trimmed") {
+            text.push('\n');
+            text.push_str(&diagnostic(d));
+        }
+    }
+    text
+}
+
 /// The toolpath that the running job calculates, or the part of one, and its
 /// percent.
 pub fn calculating(running: Option<&Running>) -> Option<(&str, u8)> {
@@ -160,7 +175,7 @@ pub fn parts(s: &Snapshot, id: &str, calculating: Option<(&str, u8)>) -> Vec<Par
             id: t.id.clone(),
             label: part_name(s, t),
             status,
-            status_text: status.text(),
+            status_text: status_text(s, &t.id, status),
             time: time.map_or_else(String::new, |t| clock(*t)),
         }
     })
@@ -231,7 +246,7 @@ fn toolpath_rows(
             label,
             detail,
             status,
-            status_text: status.text(),
+            status_text: status_text(s, &id, status),
             selected: *sel == item,
             enabled,
             parts: parts(s, &id, calculating),
