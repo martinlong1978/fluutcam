@@ -1588,6 +1588,7 @@ dependencies = [
  "fluut-post",
  "fluut-post-import",
  "fluut-script",
+ "rayon",
  "serde_json",
  "sha2",
  "winresource",

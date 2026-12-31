@@ -164,6 +164,14 @@ impl fluut_cam::Monitor for CancelAt {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_contour_of_the_rounded_edges_ends_and_stops() {
+    // On threads of its own, as every job of the window has them: a thread that
+    // waits for a piece of this takes on work of the tests beside it, and is
+    // not back before that is done.
+    let pool = rayon::ThreadPoolBuilder::new().build().unwrap();
+    pool.install(contour_ends_and_stops);
+}
+
+fn contour_ends_and_stops() {
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body/guitar-body.fluut");
     let mut s = Session::open(&file, &[]).unwrap();
