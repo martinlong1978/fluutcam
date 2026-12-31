@@ -1580,6 +1580,7 @@ version = "0.2.0-beta.5"
 dependencies = [
  "crc32fast",
  "flate2",
+ "fluut-cam",
  "fluut-core",
  "fluut-geom",
  "fluut-model",

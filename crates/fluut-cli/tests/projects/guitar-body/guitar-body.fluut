@@ -22,6 +22,15 @@ stock       = { kind = "block", margin = [20.0, 20.0, 5.0] }
 zero        = { method = "stock_top_corner", corner = "front_left" }
 
   [[setup.toolpath]]
+  id   = "t6"
+  name = "Face 1"
+  type = "face"
+  tool = "fluut/starter#flat-12"
+
+    [setup.toolpath.geometry]
+    boundary = { curves = [{ edge = "e-12019.134" }, { edge = "e-12019.132" }, { edge = "e-12019.135" }, { edge = "e-12019.136" }, { edge = "e-12019.137" }, { edge = "e-12019.138" }, { edge = "e-12019.249" }] }
+
+  [[setup.toolpath]]
   id   = "t5"
   name = "3D pocket 1"
   type = "pocket_3d"
@@ -68,6 +77,15 @@ zero        = { method = "stock_top_corner", corner = "front_left" }
 
     [setup.toolpath.geometry]
     drive_faces = [{ face = "f-12019.44" }]
+
+  [[setup.toolpath]]
+  id   = "t7"
+  name = "Contour 1"
+  type = "contour"
+  tool = "fluut/starter#ball-6"
+
+    [setup.toolpath.geometry]
+    drive_faces = [{ face = "f-12019.86" }, { face = "f-12019.85" }, { face = "f-12019.84" }]
 
 [[pick]]
 of    = "t1"
@@ -330,3 +348,86 @@ kind  = "plane"
 in    = "g1"
 dir   = [0, 0, 1]
 at    = [-44.299706, 165.828054, -15, 44.637234, 310.5, -15, 1.396594, 233.121913, -15, 773.35285]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.132"
+kind  = "curve"
+in    = "g1"
+at    = [-127.672274, 193.865267, 0, -104.079609, 290.390148, 0, -128.719601, 388.191263, 0, -101.404882, 417.312991, 0, -27.368094, 374.500345, 0, 404.864371]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.134"
+kind  = "curve"
+in    = "g1"
+at    = [28.00068, 331.314096, 0, 127.464389, 362.438012, 0, 110.897038, 217.744449, 0, 147.613773, 74.939219, 0, 26.450178, 10.189281, 0, 600.462714]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.135"
+kind  = "arc"
+in    = "g1"
+at    = [28.00068, 331.314096, 0, 27.622351, 329.149417, 0, 26.528863, 327.243307, 0, 24.851171, 325.824041, 0, 22.790192, 325.061587, 0, 8.833984]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.136"
+kind  = "arc"
+in    = "g1"
+at    = [22.790192, 325.061587, 0, 11.441535, 323.51742, 0, 0, 323, 0, -11.441535, 323.51742, 0, -22.790192, 325.061587, 0, 45.828514]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.137"
+kind  = "arc"
+in    = "g1"
+at    = [-22.790192, 325.061587, 0, -24.870047, 325.835099, 0, -26.556758, 327.277016, 0, -27.644347, 329.211251, 0, -28, 331.4016, 0, 8.921478]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.138"
+kind  = "line"
+in    = "g1"
+at    = [-28, 331.4016, 0, -27.368094, 374.500345, 0]
+
+[[pick]]
+of    = "t6"
+field = "geometry.boundary.curves"
+id    = "e-12019.249"
+kind  = "curve"
+in    = "g1"
+at    = [26.450178, 10.189281, 0, -57.171824, 9.8457, -8.697362, -133.056385, 37.186068, -24.125345, -151.866323, 114.22458, -10.221907, -127.672274, 193.865267, 0, 336.922573]
+
+[[pick]]
+of    = "t7"
+field = "geometry.drive_faces"
+id    = "f-12019.84"
+kind  = "surface"
+in    = "g1"
+dir   = [1]
+at    = [-139.445405, 193.865267, -11.1, -27.089806, 458.885278, 0, -105.175157, 350.500883, -5.314687, 866.54467, -100.910023, 385.616086, -4.80668, 76.694162]
+
+[[pick]]
+of    = "t7"
+field = "geometry.drive_faces"
+id    = "f-12019.85"
+kind  = "surface"
+in    = "g1"
+dir   = [1]
+at    = [-161.254578, -0.006096, -33.128783, 26.573586, 197.712439, 0.000282, -101.142053, 64.043522, -15.282046, 718.259292, -90.105824, 71.662425, -11.978896, 101.587893]
+
+[[pick]]
+of    = "t7"
+field = "geometry.drive_faces"
+id    = "f-12019.86"
+kind  = "surface"
+in    = "g1"
+dir   = [1]
+at    = [26.450178, 0.116578, -11.1, 160.142051, 394.495615, 0, 109.589641, 204.284685, -5.361531, 1274.876268, 100.500054, 291.664153, -4.690313, 134.068151]
