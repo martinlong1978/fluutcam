@@ -235,7 +235,9 @@ fn the_whole_body_is_roughed_one_place_after_the_other() {
     .unwrap();
     let mut s = Session::open(&file, &[]).unwrap();
     let r = s.calculate(&Targets::Toolpaths(vec!["t5".into()]));
-    let stats = r[0].stats.as_ref().unwrap();
+    // The face before it is calculated too, for the stock it leaves.
+    let r = r.iter().find(|r| r.toolpath == "t5").unwrap();
+    let stats = r.stats.as_ref().unwrap();
     println!(
         "cut {:.0} mm, rapid {:.0} mm",
         stats.cut_length, stats.rapid_length

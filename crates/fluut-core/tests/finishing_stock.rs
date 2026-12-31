@@ -259,7 +259,7 @@ fn a_cancel_while_the_stock_is_worked_out_stops_the_toolpath() {
             before: AtomicU64::new(0),
         };
         let r = s.calculate_monitored(&Targets::Toolpaths(vec!["t3".into()]), &m);
-        (r.last().unwrap().state.clone(), m.before.into_inner())
+        (r.last().unwrap().state, m.before.into_inner())
     };
     let (state, before) = run(u64::MAX);
     assert_eq!(state, JobState::Done { cached: false });

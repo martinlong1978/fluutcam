@@ -78,7 +78,7 @@ impl ToolpathType for Contour {
             let tol = st.params.passes.machining_tolerance;
             outlines.clear(&st.q, a, b, tol, input.monitor)
         };
-        let out = link_runs(
+        link_runs(
             &st,
             input,
             &region,
@@ -88,8 +88,7 @@ impl ToolpathType for Contour {
             Some(&clear),
             None,
             Some(&steps),
-        );
-        out
+        )
     }
 }
 
