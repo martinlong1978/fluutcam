@@ -211,7 +211,10 @@ contact near the sphere's seam (2 of 2 000 drops on the dome reference part, 18 
 the waterline turned those misses into stray loops. For the waterline at a cliff,
 `SurfaceQuery::wall_at` finds the face the side of the tool touches at a given tip height:
 the nearest face point to the side, at the top of the corner. Its trim test uses
-parameters in the face's base period, as the drop solvers do.
+parameters in the face's base period, as the drop solvers do. Since #265 "at the side" allows for
+twice the model tolerance of the body, by which two faces that meet can be apart, and a point no
+further than that past the edge of a face counts if no face has the point inside its trim (beside a
+corner of the part the point is on the edge, and rounding decided).
 
 **Patch solve cost (2026-11-02,** [plan](../plan/2026-11-02-waterline-flat-levels.md)**).** Most of a
 B-spline patch solve is surface evaluation: the vertical projections of the seed targets
@@ -337,6 +340,16 @@ only shrinks with the size of the cell, and thousands of cells would be needed. 
 profile is replaced by the paraboloid about the axis that touches it at the contact and lies below
 it everywhere (`Bowl`; `h` is convex in `d²`). Height minus paraboloid is a quadratic to third order,
 with its top at the contact, so a cell of a hundredth of the radius goes at once.
+
+*Beside a wall (2026-12-31, #265).* A waterline takes nearly all its drops within a few nanometres of
+a wall, and bound 1 had the same fault as bound 2: from the first derivatives alone it is of the first
+order along at least one side of the cell. Round the place where a free-form rounding is nearest to a
+tool that just misses it, the cells became ever narrower strips; 40 000 were not enough. The square of
+the distance from the axis is a quadratic to third order too, so its least value over the cell is taken
+the same way (`nearest`), for cells whose middle is beside the tool: 29 cells at 1 nm in place of
+40 000. A tool that just goes into an upright free-form wall rests on the top of the wall, on the trim.
+Where a model gap keeps the edge there out of reach, halving came to that place only after up to
+20 000 cells. After 64 cells the face's own boundary is now searched (`rim_of`): at most 464.
 
 *When it is not needed.* A plane, a ball on a sphere or cylinder and any tool on the outside of a
 sphere have closed forms. On the outside of a cylinder or cone `z − h(d)` is concave over the upper

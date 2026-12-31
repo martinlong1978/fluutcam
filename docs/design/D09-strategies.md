@@ -391,7 +391,7 @@ emits an arc directly (D08 §4.3).
 - *Steps* are at most R/2; a step is halved while the turn of the contact direction implies
   a sagitta over tol/4.
 - *Levels* are classified at z + 10⁻⁶ mm (CH-03).
-- *Cliffs.* Where τ jumps, slope and drive face come from the wall at the level.
+- *Cliffs.* Where τ jumps, slope and drive face come from the wall at the level (#265 below).
 - *Region:* the drive box grown by R + stock + tol, limited by the boundary.
 - *Links* between levels go across at the upper level, checked against that level's traced
   contours, then straight down.
@@ -467,6 +467,19 @@ both after the trace, by squares that it splits in four, from the tool's diamete
   joined to the open but for less than tol/4 is passed over.
 - *Cost.* On the largest body of the test parts (663 faces, 680 × 860 × 400 mm, 6 mm tool) 14 %
   more drops for `contour` and 15 % for `horizontal`.
+
+**Rounded edges over a wall (2026-12-31, #265).** On a body whose rounded edges run into free-form
+walls, a contour of the roundings did not finish in 25 minutes. Three causes:
+- *Drops.* The proof of a drop beside such a wall took up to 40 000 cells (D07 §4.5).
+- *Flicker.* Faces of a real part meet within a model gap only. The rounding stood 2 to 20 µm out over
+  the wall, held the tool off it, and no wall was found within a tenth of the tolerance at the level.
+  The point then had the drive flag of the rounding, tens of millimetres higher. So the contour was cut
+  in up to 94 pieces a level, on a wall that was not selected. The wall is now looked for within the
+  tolerance and the model gap. Where it goes back at the level, as at a rounded lower edge, the flags
+  are those of the lowest place above that the tool's side is at.
+- *One thread, no cancel.* The exact place where a cut starts or ends takes some hundred drops. These
+  were looked for one after the other, without a look for a cancel. Now they are found in parallel, with
+  a step of progress a level, and every drop of the waterline looks for a cancel.
 
 `contour` looks for room only. Its passes stay on the contours and its links are checked by drops,
 so a missed bump is not cut, only left.
