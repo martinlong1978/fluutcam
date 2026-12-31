@@ -26,7 +26,7 @@
 use super::drop::cell_bound;
 use super::geom::{QueryFace, SUB_GRID, SubBox, second_derivative_bounds};
 use super::profile::Cutter;
-use super::solve::{Axis, Contact, ContactOn, Seen, SolveStats, refine};
+use super::solve::{Axis, Contact, ContactOn, Seen, SolveStats, refine, rim_of};
 use fluut_geom::{Curve3, Interval, SurfDerivs, Surface, UvBox, Vec3};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -42,6 +42,13 @@ const SMALLEST: f64 = 1e-8;
 /// a hundred; the most are for a tool exactly over the middle of a hollow
 /// cone or bowl, which touches all round.
 const MOST_CELLS: usize = 40_000;
+
+/// Cells looked at before the boundary of the face is searched. A ball that
+/// only just goes into a wall that is upright, or all but, rests on the top
+/// of it, where the face is trimmed. If the edge there is out of reach by a
+/// model gap, halving cells comes to that place, on a line across them, only
+/// after thousands (#265).
+const RIM_CELLS: usize = 64;
 
 /// How the normal of a surface turns, where it is known in closed form.
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -358,46 +365,90 @@ impl Bowl {
         let [uu, uv, vv] = cell.bend.second;
         let second = 0.5 * (uu * a * a + vv * b * b) + uv * a * b;
         let off = third + mu * first * second;
-        // The quadratic over the box, or its top if it has one.
-        let mut most = gu.abs() * a
-            + gv.abs() * b
-            + 0.5 * (muu.max(0.0) * a * a + mvv.max(0.0) * b * b)
-            + muv.abs() * a * b;
-        // Along `v` first, then what that leaves along `u`; and the other
-        // way round. Along a level ridge, as the top of a lying cylinder or
-        // of a ring, one of them leaves nothing.
-        let one_side = |gu: f64, gv: f64, muu: f64, mvv: f64, a: f64| {
-            let (g, m) = (gu - gv * muv / mvv, muu - muv * muv / mvv);
-            let rest = if m < 0.0 && g.abs() < -m * a {
-                -0.5 * g * g / m
-            } else {
-                g.abs() * a + 0.5 * m * a * a
-            };
-            rest - 0.5 * gv * gv / mvv
-        };
-        if mvv < 0.0 {
-            most = most.min(one_side(gu, gv, muu, mvv, a));
-        }
-        if muu < 0.0 {
-            most = most.min(one_side(gv, gu, mvv, muu, b));
-        }
-        // How much of it depends on either side.
+        let (most, (x, y)) = quadratic_top((gu, gv), (muu, muv, mvv), (a, b));
         let (x, y) = (
-            gu.abs() * a + 0.5 * muu.max(0.0) * a * a,
-            gv.abs() * b + 0.5 * mvv.max(0.0) * b * b,
-        );
-        let part = if x + y > 0.0 { most / (x + y) } else { 0.0 };
-        let (x, y) = (
-            part * x
-                + round * (uuu * a * a * a + a * b * (2.0 * uuv * a + uvv * b))
+            x + round * (uuu * a * a * a + a * b * (2.0 * uuv * a + uvv * b))
                 + mu * d.su.length() * a * second,
-            part * y
-                + round * a * b * (uuv * a + 2.0 * uvv * b)
+            y + round * a * b * (uuv * a + 2.0 * uvv * b)
                 + k.length() * vvv * b * b * b
                 + mu * d.sv.length() * b * second,
         );
         (at + most + off, (x, y))
     }
+}
+
+/// No less than the most of `gu·x + gv·y + (muu·x² + mvv·y²)/2 + muv·x·y` for
+/// `|x| ≤ a` and `|y| ≤ b`, with how much of it depends on either side.
+fn quadratic_top(
+    (gu, gv): (f64, f64),
+    (muu, muv, mvv): (f64, f64, f64),
+    (a, b): (f64, f64),
+) -> (f64, (f64, f64)) {
+    let mut most = gu.abs() * a
+        + gv.abs() * b
+        + 0.5 * (muu.max(0.0) * a * a + mvv.max(0.0) * b * b)
+        + muv.abs() * a * b;
+    // Along `v` first, then what that leaves along `u`; and the other
+    // way round. Along a level ridge, as the top of a lying cylinder or
+    // of a ring, one of them leaves nothing.
+    let one_side = |gu: f64, gv: f64, muu: f64, mvv: f64, a: f64| {
+        let (g, m) = (gu - gv * muv / mvv, muu - muv * muv / mvv);
+        let rest = if m < 0.0 && g.abs() < -m * a {
+            -0.5 * g * g / m
+        } else {
+            g.abs() * a + 0.5 * m * a * a
+        };
+        rest - 0.5 * gv * gv / mvv
+    };
+    if mvv < 0.0 {
+        most = most.min(one_side(gu, gv, muu, mvv, a));
+    }
+    if muu < 0.0 {
+        most = most.min(one_side(gv, gu, mvv, muu, b));
+    }
+    let (x, y) = (
+        gu.abs() * a + 0.5 * muu.max(0.0) * a * a,
+        gv.abs() * b + 0.5 * mvv.max(0.0) * b * b,
+    );
+    let part = if x + y > 0.0 { most / (x + y) } else { 0.0 };
+    (most, (part * x, part * y))
+}
+
+/// How near `cell`, whose middle is `w` from the axis, gets to it: as
+/// [`Bowl::bound`] for the square of the distance. Exact to the third order
+/// beside the nearest point of the surface, where every bound that is of the
+/// first order along one side of the cell leaves cells ever narrower along
+/// that side (#265).
+fn nearest(d: &SurfDerivs, w: Vec3, cell: &Cell) -> (f64, (f64, f64)) {
+    let (a, b) = (cell.a, cell.b);
+    let flat = |x: Vec3, y: Vec3| x.x() * y.x() + x.y() * y.y();
+    let (most, (x, y)) = quadratic_top(
+        (-2.0 * flat(w, d.su), -2.0 * flat(w, d.sv)),
+        (
+            -2.0 * (flat(w, d.suu) + flat(d.su, d.su)),
+            -2.0 * (flat(w, d.suv) + flat(d.su, d.sv)),
+            -2.0 * (flat(w, d.svv) + flat(d.sv, d.sv)),
+        ),
+        (a, b),
+    );
+    let far = flat(w, w).sqrt();
+    let [uuu, uuv, uvv, vvv] = cell.bend.third;
+    let [uu, uv, vv] = cell.bend.second;
+    let second = 0.5 * (uu * a * a + vv * b * b) + uv * a * b;
+    // The third order of the surface along `w`, and what the first and the
+    // second make together.
+    let third_u = far * a * a * (uuu * a + 2.0 * uuv * b) / 3.0;
+    let third_v = far * b * b * (vvv * b + 2.0 * uvv * a) / 3.0;
+    let cross = far * a * b * (uuv * a + uvv * b) / 3.0;
+    let both_u = 2.0 * flat(d.su, d.su).sqrt() * a * second;
+    let both_v = 2.0 * flat(d.sv, d.sv).sqrt() * b * second;
+    let off = third_u + third_v + cross + both_u + both_v;
+    let near = (far * far - most - off).max(0.0).sqrt();
+    let half = 0.5 / far.max(f64::MIN_POSITIVE);
+    (
+        near,
+        (half * (x + third_u + both_u), half * (y + third_v + both_v)),
+    )
 }
 
 /// The bounds over `cell`, or `None` if nothing in it can hold the tool
@@ -462,7 +513,7 @@ fn look(
     };
     let by_side = parts(side);
     let (lu, lv) = (fu.length() * a + round, fv.length() * b + along);
-    let (near, by) = [
+    let (mut near, mut by) = [
         (d0 - by_side.0 - by_side.1, by_side),
         (to_side(fv, b) - lu - along, (lu, along)),
         (to_side(fu, a) - lv - round, (round, lv)),
@@ -474,6 +525,15 @@ fn look(
     let rad = ax.reach(c);
     if near > rad {
         return None;
+    }
+    if d0 > rad && cell.bend.third[0] < f64::INFINITY {
+        let (n, by_n) = nearest(&s.derivs(cell.u, cell.v), w, cell);
+        if n > rad {
+            return None;
+        }
+        if n > near {
+            (near, by) = (n, by_n);
+        }
     }
     // Each bound below is off by the way across the cell in some direction.
     // Every one says which side makes up more of that: they vote on the side
@@ -736,6 +796,17 @@ pub fn above(
             continue;
         }
         cells += 1;
+        if cells == RIM_CELLS {
+            stats.rims += 1;
+            if let Some(r) = rim_of(q, face, s, ax, c, beat) {
+                beat = r.tau + TOL;
+                bowl = Bowl::at(&r, Some(s), ax, c).or(bowl);
+                best = Some(r);
+            }
+            if bound <= beat {
+                continue;
+            }
+        }
         if cells >= MOST_CELLS / 2 {
             heap.extend(stack.drain(..).map(|(b, c)| Highest(b, c)));
         }
