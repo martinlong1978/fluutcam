@@ -129,13 +129,15 @@ jobs:
       - run: rustup show
       - run: cargo test --workspace --locked
 
-  # macOS is a job of its own, so that the repository variable SKIP_MACOS
-  # ("true") can skip it when GitHub is short of macOS runners. A skipped job
-  # does not fail the run. The steps are those of `test`.
+  # The macOS tests run only when this workflow is started by hand: GitHub is
+  # often short of macOS runners, and a job that gets none ends the run as
+  # cancelled. A skipped job does not. Start it on a branch before a release
+  # that has a macOS package. The repository variable SKIP_MACOS ("true") skips
+  # it then too. The steps are those of `test`.
   test-macos:
     name: test (macos-latest)
     needs: tested
-    if: ${{ vars.SKIP_MACOS != 'true' && needs.tested.outputs.already != 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.SKIP_MACOS != 'true' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
