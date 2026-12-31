@@ -8,6 +8,7 @@
 use fluut_core::{JobState, NodeId, Session, Targets};
 use fluut_path::{Motion, ToolpathResult};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// The reference project `sample` with its project file changed by `edit`
 /// and its tool library by `tools`, in a folder of its own.
@@ -217,4 +218,53 @@ fn an_indexed_setup_after_a_rotary_one_starts_from_its_finishing() {
         air(&finished) + plunges(&finished),
         air(&rough_only) + plunges(&rough_only)
     );
+}
+
+/// Says to stop once only, the `at`-th time it is asked, and counts how often
+/// it is asked before the first report of progress.
+struct Once {
+    at: u64,
+    asked: AtomicU64,
+    before: AtomicU64,
+}
+
+impl fluut_cam::Monitor for Once {
+    fn cancelled(&self) -> bool {
+        self.asked.fetch_add(1, Relaxed) + 1 == self.at
+    }
+
+    fn progress(&self, _: u64, _: u64) {
+        let _ = (self.before).compare_exchange(0, self.asked.load(Relaxed), Relaxed, Relaxed);
+    }
+}
+
+/// The stock that the earlier toolpaths leave took seconds to work out before
+/// a toolpath began, without a look for a cancel (#265). A cancel there stops
+/// the toolpath: it must not go on with a stock that is cut in part.
+#[test]
+fn a_cancel_while_the_stock_is_worked_out_stops_the_toolpath() {
+    // `dome` with a roughing in front, then flats and a spiral.
+    let rough = |t: String| {
+        t.replacen(r#"type = "contour""#, r#"type = "pocket_3d""#, 1)
+            .replacen("min_slope_deg       = 30", "", 1)
+    };
+    let run = |at| {
+        let mut s = sample("dome", &format!("stock-cancel-{at}"), rough, |t| t);
+        let r = s.calculate(&Targets::Toolpaths(vec!["t1".into(), "t2".into()]));
+        let done = |r: &fluut_core::JobReport| matches!(r.state, JobState::Done { .. });
+        assert!(r.len() == 2 && r.iter().all(done), "{r:?}");
+        let m = Once {
+            at,
+            asked: AtomicU64::new(0),
+            before: AtomicU64::new(0),
+        };
+        let r = s.calculate_monitored(&Targets::Toolpaths(vec!["t3".into()]), &m);
+        (r.last().unwrap().state.clone(), m.before.into_inner())
+    };
+    let (state, before) = run(u64::MAX);
+    assert_eq!(state, JobState::Done { cached: false });
+    assert!(before > 20, "asked {before} times before the first step");
+    for at in [1, before / 2, before] {
+        assert_eq!(run(at).0, JobState::Cancelled, "{at} of {before}");
+    }
 }
