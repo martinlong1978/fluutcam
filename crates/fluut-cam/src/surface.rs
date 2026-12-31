@@ -9,7 +9,7 @@ use crate::cutter::geom::{BuildOptions, QueryGeometry, curve_box};
 use crate::cutter::solve::{Contact, ContactOn, SolveStats};
 use crate::cutter::{Cutter, DropOptions, drop};
 use crate::geometry::{BodyGeom, SetupGeometry, face_id};
-use fluut_geom::{Aabb3, Curve3, Interval, Point2, Point3, Surface, Vec2};
+use fluut_geom::{Aabb3, Curve3, Interval, Point2, Point3, Surface, UvBox, Vec2, Vec3};
 use std::collections::BTreeSet;
 use std::f64::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -292,7 +292,10 @@ impl<'a> SurfaceQuery<'a> {
     /// the axis at `p`, facing `n` (unit XY, towards the material): for a
     /// waterline at a cliff, where the drop's contact is on top of the wall,
     /// not at the level. The nearest face point within `eps` of the side of
-    /// the (grown) cutter at the top of its corner. `(slope, drive)`.
+    /// the (grown) cutter at the top of its corner, on the face or no more
+    /// than `eps` past its edge. The faces of a body meet only within its
+    /// model tolerance, so `eps` is as much larger as two of them can be
+    /// apart. `(slope, drive)`.
     pub fn wall_at(&self, p: Point2, n: Vec2, z: f64, eps: f64) -> Option<(f64, bool)> {
         let c = &self.cutter;
         let q = Point3::new(
@@ -300,13 +303,15 @@ impl<'a> SurfaceQuery<'a> {
             p.y() + n.y() * c.radius(),
             z - self.stock + c.corner(),
         );
-        let bx = Aabb3 {
-            min: Point3::new(q.x() - eps, q.y() - eps, q.z() - eps),
-            max: Point3::new(q.x() + eps, q.y() + eps, q.z() + eps),
-        };
         let tol = fluut_geom::Tol::for_machining(1e-6, 1e-3);
-        let mut best: Option<(f64, f64, bool)> = None;
+        // Whether it is past the edge, the distance, and what is asked for.
+        let mut best: Option<(bool, f64, f64, bool)> = None;
         for b in &self.bodies {
+            let eps = eps + 2.0 * b.q.body.tol_model;
+            let bx = Aabb3 {
+                min: Point3::new(q.x() - eps, q.y() - eps, q.z() - eps),
+                max: Point3::new(q.x() + eps, q.y() + eps, q.z() + eps),
+            };
             for i in b.q.bvh.query(&bx) {
                 let crate::cutter::geom::Prim::Face { face, uv } = b.q.prims[i as usize] else {
                     continue;
@@ -317,6 +322,9 @@ impl<'a> SurfaceQuery<'a> {
                 let f = &b.q.body.faces[face as usize];
                 let srf = &b.q.body.surfaces[f.surface as usize];
                 let cp = srf.closest(q, uv, &tol);
+                if cp.dist > eps {
+                    continue;
+                }
                 // The trim takes analytic parameters in their base period.
                 let (u, v) = match srf {
                     fluut_geom::Surface::BSpline(_)
@@ -325,11 +333,25 @@ impl<'a> SurfaceQuery<'a> {
                     | fluut_geom::Surface::Offset { .. } => (cp.u, cp.v),
                     _ => crate::cutter::solve::analytic_uv(srf, cp.point),
                 };
-                if cp.dist > eps || !qf.trim.contains(u, v) {
+                // On an edge, as beside a corner of the part, rounding says
+                // which side of the trim it is: `eps` counts there too, if no
+                // face has the point inside its trim.
+                let past = !qf.trim.contains(u, v);
+                if best.is_some_and(|(p, d, ..)| (p, d) <= (past, cp.dist)) {
                     continue;
                 }
-                if best.is_some_and(|(d, _, _)| d <= cp.dist) {
-                    continue;
+                if past {
+                    let (_, su, sv) = srf.derivs1(cp.u, cp.v);
+                    let near = |x: f64, along: Vec3| {
+                        let half = (eps / along.length().max(1e-9)).min(1.0);
+                        Interval {
+                            lo: x - half,
+                            hi: x + half,
+                        }
+                    };
+                    if !qf.trim.meets(UvBox::new(near(u, su), near(v, sv))) {
+                        continue;
+                    }
                 }
                 // An overhanging wall counts as vertical: the tool meets
                 // nothing steeper.
@@ -341,10 +363,10 @@ impl<'a> SurfaceQuery<'a> {
                     };
                     libm::acos(nz.clamp(0.0, 1.0))
                 });
-                best = Some((cp.dist, slope, b.drive_face[face as usize]));
+                best = Some((past, cp.dist, slope, b.drive_face[face as usize]));
             }
         }
-        best.map(|(_, s, d)| (s, d))
+        best.map(|(_, _, s, d)| (s, d))
     }
 
     /// Whether the tip with the axis through `(x, y)` is above `z`, and
