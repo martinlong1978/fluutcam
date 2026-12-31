@@ -46,6 +46,11 @@
   <url type="vcs-browser">https://github.com/martinlong1978/fluutcam</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0-beta.7" date="2027-01-01" type="development">
+      <description>
+        <p>Beta for testing, with two fixes. Scallop follows the picked faces in even closed rings, where it could take many hours in thousands of short pieces. Pockets deeper than the flutes no longer get steps on their walls.</p>
+      </description>
+    </release>
     <release version="0.2.0-beta.6" date="2026-12-31" type="development">
       <description>
         <p>Beta for testing, with safety fixes: 3D pocket and 3D optimised load could cut into the part, and 2D toolpaths could cut a stepped loop to its lowest edge. Calculate and post such projects again. New: V inlays, and built-in posts and machines as files you can edit.</p>

@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.6)
+(FluutCAM 0.2.0-beta.7)
 (Project: Reference suite)
 (Post: test/masso-inch)
 (Layers: fluut/gcode@1.12, fluut/masso@1.0, fluut/mixin/inch@1.0,)
