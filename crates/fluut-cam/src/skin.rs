@@ -413,6 +413,13 @@ impl<'a> Skin<'a> {
         h.map_or(self.low, |h| h.tip.clamp(self.low, self.high))
     }
 
+    /// Whether a place that [`Skin::settle`] found is on the surface, and not
+    /// where the surface is cut off because it goes on above all that is cut:
+    /// there the tool would be in a wall higher than the picked faces.
+    fn is_real(&self, p: Point3) -> bool {
+        p.z() < self.high - 1e-6
+    }
+
     fn drop(&self, p: Point2) -> Drop {
         let h = self.q.drop(p.x(), p.y());
         Drop {
@@ -1134,7 +1141,7 @@ impl<'a> Skin<'a> {
                 if let Some(s) = share {
                     s.add(1);
                 }
-                let s = self.settle(p, n, 2.5 * self.e, SIDE)?;
+                let s = (self.settle(p, n, 2.5 * self.e, SIDE)).filter(|s| self.is_real(s.p))?;
                 // Rounding must not put it below the bottom.
                 Some(((lift(xy(s.p), s.p.z().max(self.bottom)), n), s.face))
             })
@@ -1163,7 +1170,10 @@ impl<'a> Skin<'a> {
                 let (m, n) = between(&a, &b, 0.5);
                 let mid = (self.settle(m, n, (0.75 * len).max(2.0 * self.tol), SIDE)).filter(|s| {
                     let p = s.p;
-                    depth < 40 && (p - a.0).length() > 1e-7 && (p - b.0).length() > 1e-7
+                    depth < 40
+                        && self.is_real(p)
+                        && (p - a.0).length() > 1e-7
+                        && (p - b.0).length() > 1e-7
                 });
                 match mid {
                     Some(s) => {

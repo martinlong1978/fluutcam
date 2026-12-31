@@ -833,3 +833,53 @@ fn random_faces() {
     }
     assert!(bad.is_empty(), "{} of {count} bad: {bad:#?}", bad.len());
 }
+
+/// A floor under walls much higher than it, round an island and in rounded
+/// corners: the rings along the walls stay out of them, also where a place
+/// on the mesh is a little inside.
+#[test]
+fn a_floor_between_higher_walls() {
+    let g = load_step(&step::plate([0.0; 3]));
+    let mut bad = Vec::new();
+    for id in ["b6", "f6", "r6"] {
+        for (s, tol) in [(1.1, 0.1), (2.3, 0.002)] {
+            let tl = tool(id);
+            let t = scallop(
+                &g,
+                id,
+                &[14],
+                &format!("stepover = {s}\nmachining_tolerance = {tol}"),
+            );
+            let r = run(&g, &t);
+            let q = reference(&g, &tl, 0.0);
+            let mut worst = (0.0, Point3::new(0.0, 0.0, 0.0));
+            let mut low = f64::INFINITY;
+            for p in cut_points(&r) {
+                low = low.min(p.z());
+                let Some(h) = q.drop(p.x(), p.y()) else {
+                    continue;
+                };
+                // How deep, if a step of the tolerance sideways does not clear it.
+                let clear = (0..16).any(|k| {
+                    let (s, c) = libm::sincos(f64::from(k) * TAU / 16.0);
+                    q.drop(p.x() + c * tol, p.y() + s * tol)
+                        .is_none_or(|h| h.tip <= p.z() + 1e-6)
+                });
+                let d = h.tip - p.z();
+                if d > tol && !clear && d > worst.0 {
+                    worst = (d, p);
+                }
+            }
+            assert!(low > 12.0 - 1e-9, "{id} {s} {tol}: {low}");
+            assert!(
+                runs(&r).len() < 40,
+                "{id} {s} {tol}: {} pieces",
+                runs(&r).len()
+            );
+            if worst.0 > 0.0 {
+                bad.push((id, s, tol, worst));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
