@@ -51,6 +51,11 @@ pub enum MapKind {
 pub struct Profile {
     pub radius: f64,
     shape: Shape,
+    /// The height above the tip where the flutes end, and the radius of the
+    /// tool from there up as the collision check keeps it clear: what is
+    /// farther out than that and higher than the flutes reach is not cut
+    /// (#248). `None` when the tool cuts all the way up.
+    pub flutes: Option<(f64, f64)>,
 }
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -101,7 +106,24 @@ impl Profile {
                 }
             }
         };
-        Profile { radius: r, shape }
+        let parts = tool.parts();
+        let flutes = match (parts.flute_length, parts.shank) {
+            (Some(f), None) => Some((f.max(tool.profile_height()), r - fluut_path::FLUTE_GAP)),
+            // A wider shank stays clear of all there is above the flutes.
+            _ => None,
+        };
+        Profile {
+            radius: r,
+            shape,
+            flutes,
+        }
+    }
+
+    /// Whether a cut at the height `z` takes material away that goes up to
+    /// `top`, at the distance `d` from the axis.
+    fn reaches(&self, d: f64, z: f64, top: f64) -> bool {
+        self.flutes
+            .is_none_or(|(f, clear)| d <= clear || top <= z + f + fluut_path::TOUCH)
     }
 
     /// A flat cutter of radius `r`.
@@ -112,6 +134,7 @@ impl Profile {
                 flat: r,
                 corner: 0.0,
             },
+            flutes: None,
         }
     }
 
@@ -123,6 +146,7 @@ impl Profile {
                 flat: 0.0,
                 corner: r,
             },
+            flutes: None,
         }
     }
 
@@ -437,14 +461,7 @@ impl TopMap {
             if !v.is_finite() || f64::from(v) <= best {
                 continue;
             }
-            let s = (1usize << k) as f64;
-            let b = NodeBox {
-                x0: self.x0 + i as f64 * s * self.dx,
-                x1: self.x0 + ((((i + 1) << k).min(self.nx)) as f64) * self.dx,
-                y0: self.y0 + j as f64 * s * self.dy,
-                y1: self.y0 + ((((j + 1) << k).min(self.ny)) as f64) * self.dy,
-            };
-            let Some(u) = f(&b, f64::from(v)) else {
+            let Some(u) = f(&self.node(k, i, j), f64::from(v)) else {
                 continue;
             };
             if u <= best {
@@ -469,6 +486,57 @@ impl TopMap {
     /// `p`; `None` when there is none.
     pub fn top_near(&self, p: Point2, r: f64) -> Option<f64> {
         self.best(|b, v| (box_dist2(b, p) <= r * r).then_some(v))
+    }
+
+    /// Planar: calls `f` with the middle and the value of each cell that comes
+    /// within `r` of the segment `a`–`b` and is higher than `lo`, until it
+    /// says `false`. Whether it never did.
+    pub(crate) fn cells_above(
+        &self,
+        a: Point2,
+        b: Point2,
+        r: f64,
+        lo: f64,
+        mut f: impl FnMut([f64; 2], f64) -> bool,
+    ) -> bool {
+        let top = self.levels.len() - 1;
+        let (w, h) = self.dims(top);
+        let mut stack: Vec<(usize, usize, usize)> = (0..h)
+            .flat_map(|j| (0..w).map(move |i| (top, i, j)))
+            .collect();
+        while let Some((k, i, j)) = stack.pop() {
+            let (w, _) = self.dims(k);
+            let v = f64::from(self.levels[k][j * w + i]);
+            if v <= lo || seg_box_dist2(&self.node(k, i, j), a, b) > r * r {
+                continue;
+            }
+            if k == 0 {
+                let mid = |i: usize, o: f64, d: f64| o + (i as f64 + 0.5) * d;
+                if !f([mid(i, self.x0, self.dx), mid(j, self.y0, self.dy)], v) {
+                    return false;
+                }
+                continue;
+            }
+            let (cw, ch) = self.dims(k - 1);
+            for (a, c) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (ci, cj) = (2 * i + a, 2 * j + c);
+                if ci < cw && cj < ch {
+                    stack.push((k - 1, ci, cj));
+                }
+            }
+        }
+        true
+    }
+
+    /// The box of a node of the pyramid.
+    fn node(&self, k: usize, i: usize, j: usize) -> NodeBox {
+        let s = (1usize << k) as f64;
+        NodeBox {
+            x0: self.x0 + i as f64 * s * self.dx,
+            x1: self.x0 + ((((i + 1) << k).min(self.nx)) as f64) * self.dx,
+            y0: self.y0 + j as f64 * s * self.dy,
+            y1: self.y0 + ((((j + 1) << k).min(self.ny)) as f64) * self.dy,
+        }
     }
 
     /// Planar: as [`TopMap::top_near`] for every point of the segment
@@ -677,7 +745,7 @@ impl TopMap {
                             if !p.in_slab(cx0 + 0.5 * dx, cy0 + 0.5 * dy) {
                                 continue;
                             }
-                            if let Some(v) = p.clears(cx0, cy0, dx, dy, tool)
+                            if let Some(v) = p.clears(cx0, cy0, dx, dy, tool, f64::from(*cell))
                                 && v < f64::from(*cell)
                             {
                                 *cell = up(v);
@@ -877,7 +945,7 @@ impl TopMap {
                             );
                             let lat = (ylo - yt).abs().max((yhi - yt).abs());
                             let d = (dxm * dxm + lat * lat).sqrt() + e;
-                            if d > r {
+                            if d > r || !tool.reaches(d, zt, rho) {
                                 continue;
                             }
                             let v = (zt + tool.h(d)) / c;
@@ -1102,8 +1170,9 @@ impl Piece {
     /// The height to which the piece clears the whole cell at `(x0, y0)`
     /// of `dx` × `dy`: from the position nearest its centre, or the lower
     /// end, at the distance of the cell's farthest corner; `None` where no
-    /// position covers the cell.
-    fn clears(&self, x0: f64, y0: f64, dx: f64, dy: f64, tool: &Profile) -> Option<f64> {
+    /// position covers the cell, or the flutes do not reach up to `top`, the
+    /// height of the material there.
+    fn clears(&self, x0: f64, y0: f64, dx: f64, dy: f64, tool: &Profile, top: f64) -> Option<f64> {
         let reach = tool.radius - self.e;
         let (cx, cy) = (x0 + 0.5 * dx, y0 + 0.5 * dy);
         let (ux, uy) = (self.b.x() - self.a.x(), self.b.y() - self.a.y());
@@ -1122,7 +1191,13 @@ impl Piece {
             let fx = (x0 - q.x()).abs().max((x0 + dx - q.x()).abs());
             let fy = (y0 - q.y()).abs().max((y0 + dy - q.y()).abs());
             let d = (fx * fx + fy * fy).sqrt();
-            (d <= reach).then(|| q.z() + tool.h(d + self.e))
+            // Straight down the flutes began at the higher end.
+            let up = if len2 > 0.0 {
+                q.z()
+            } else {
+                self.a.z().max(self.b.z())
+            };
+            (d <= reach && tool.reaches(d + self.e, up, top)).then(|| q.z() + tool.h(d + self.e))
         };
         let mut v = from(q);
         let low = if self.a.z() <= self.b.z() {

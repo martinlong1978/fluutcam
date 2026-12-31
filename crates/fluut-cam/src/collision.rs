@@ -40,6 +40,11 @@
 //!   cutting at a time, each piece against the stock left by the pieces
 //!   before it: the toolpath's own earlier passes count (#47). The pin
 //!   filter above does not apply to the stock.
+//! - **Contact with the stock.** The cutter above its flutes is as wide as
+//!   the cut, so it may touch the walls that the toolpath has cut, and only
+//!   not go into them (#248). Where the top map has something in its way, the
+//!   cuts themselves say whether it is stock ([`contact`]). The holder and a
+//!   wider shank stay clear of all that the map has.
 //! - **Trim and link.** Cut, lead and ramp passes keep their clear pieces
 //!   (an arc or helix that is cut becomes lines within its tolerance). A
 //!   link or retract that collides is left out. Wherever the moves no
@@ -63,6 +68,7 @@ use crate::radial::turn_x;
 use crate::stock::{LayeredStock, MapKind, Profile, StockFrame, TopMap};
 use crate::surface::{FaceSets, SurfaceQuery};
 use crate::toolpath::{CamError, Generated, StrategyInput};
+use contact::{Ask, Cuts};
 use fluut_geom::{Aabb3, Point2, Point3};
 use fluut_model::Diagnostic;
 use fluut_model::project::SetupKind;
@@ -112,7 +118,7 @@ pub struct Part {
 /// The flute part is this much narrower than the cutter, so a wall the
 /// cutter only touches (within the toolpath's tolerance) is not a
 /// collision.
-const FLUTE_GAP: f64 = 0.02;
+const FLUTE_GAP: f64 = fluut_path::FLUTE_GAP;
 /// A part this little above its bottom does not count, mm (the tolerance
 /// Simulate allows too); also the length to which a change between clear
 /// and colliding is bisected.
@@ -127,6 +133,10 @@ const ROTARY_SHIFT: f64 = 0.05;
 /// How deep a contact may be that is only between two checked places of a
 /// move, mm: see [`World::fine`].
 const UNSEEN: f64 = 0.02;
+/// The same for the flute part against the stock, where contact is told from
+/// entry exactly ([`contact`]): the entry between two checked places that are
+/// free, where the whole way between them could not be shown to be.
+const UNSEEN_ENTRY: f64 = 5e-4;
 /// The shortest piece the bound search makes, mm.
 const MIN_STEP: f64 = 0.05;
 /// Whether the parts meeting the stock are trimmed like the parts meeting
@@ -309,6 +319,10 @@ impl<'a> Check<'a> {
         // it left.
         if let (Some(mut map), Some(start)) = (map, &self.stock) {
             let own = g.result.passes();
+            // What this toolpath has cut, for the part that may touch it.
+            let mut cuts = (parts.iter())
+                .find(|p| p.kind == PartKind::Flute)
+                .map(|p| Cuts::new(p, self.profile, self.rotary, start.block()));
             // A rotary type went as low between its cuts as the cuts before
             // let it (#217). Once one of them is left out, the cutter may
             // meet what it would have cut.
@@ -318,7 +332,7 @@ impl<'a> Check<'a> {
                     out.items = vec![Item::Gap];
                     out.changed = true;
                 }
-                self.stock_pass(p, out, &parts, start, &mut map, steps);
+                self.stock_pass(p, out, &parts, start, (&mut map, &mut cuts), steps);
                 short |= out.changed;
                 steps.add(own.segments.len() as u64);
             }
@@ -426,14 +440,14 @@ impl Check<'_> {
 
     /// Checks what the model check of pass `p` kept (`out`) against the
     /// stock in `map`, a piece at a time, carving each piece's kept cutting
-    /// moves into `map` after it.
+    /// moves into `map` after it, and taking all of them into `cuts`.
     fn stock_pass(
         &self,
         p: &Pass,
         out: &mut PassOut,
         parts: &[Part],
         start: &StockStart,
-        map: &mut TopMap,
+        (map, cuts): (&mut TopMap, &mut Option<Cuts>),
         steps: &Progress,
     ) {
         let items = std::mem::take(&mut out.items);
@@ -456,6 +470,7 @@ impl Check<'_> {
                 stock: Some(Stock {
                     layers: start.layers(),
                     map,
+                    cuts: cuts.as_ref(),
                     rotary: self.rotary,
                 }),
                 rotary: self.rotary,
@@ -463,6 +478,20 @@ impl Check<'_> {
             };
             let checked = world.pass(&piece, steps);
             drop(world);
+            if let Some(cuts) = cuts {
+                cuts.add(
+                    checked.items.iter().filter_map(|i| match i {
+                        Item::Seg(s) => Some(s),
+                        Item::Gap => None,
+                    }),
+                    true,
+                );
+                // Where a move was left out the stock is not cut, but it would
+                // be with longer flutes.
+                if checked.changed && cutting(piece.kind) {
+                    cuts.add(&piece.segments, false);
+                }
+            }
             let kept: Vec<Item> = if TRIM_STOCK {
                 out.changed |= checked.changed;
                 out.zones.extend(checked.zones);
@@ -820,6 +849,21 @@ impl<'a> StockStart<'a> {
         }
     }
 
+    /// The box that holds all of the material, seen from above (planar only):
+    /// its lower and its upper corner.
+    fn block(&self) -> Option<[[f64; 2]; 2]> {
+        match *self {
+            StockStart::Block(b) => Some([[b.min.x(), b.min.y()], [b.max.x(), b.max.y()]]),
+            StockStart::Cylinder { .. } => None,
+            StockStart::Layered(s) => {
+                let r = Some(s.above(f64::NEG_INFINITY)).filter(|r| !r.is_empty())?;
+                let (a, b) = r.bbox();
+                // The layers are rounded.
+                Some([[a.x() - EPS, a.y() - EPS], [b.x() + EPS, b.y() + EPS]])
+            }
+        }
+    }
+
     /// The layers that bound the material besides the map (planar only).
     fn layers(&self) -> Option<&'a LayeredStock> {
         match *self {
@@ -836,6 +880,8 @@ impl<'a> StockStart<'a> {
 pub struct Stock<'a> {
     layers: Option<&'a LayeredStock>,
     map: &'a TopMap,
+    /// The cuts that made it, where contact is to be told from entry.
+    cuts: Option<&'a Cuts>,
     rotary: bool,
 }
 
@@ -854,6 +900,26 @@ impl Stock<'_> {
             Some(l) => l.layers_top_near(q, r).map(|t| t.min(m)),
             None => Some(m),
         }
+    }
+
+    /// The cuts, for a part of `kind`: only the cutter above its flutes may
+    /// touch what they left.
+    fn cuts_for(&self, kind: PartKind) -> Option<&Cuts> {
+        self.cuts.filter(|_| kind == PartKind::Flute)
+    }
+
+    /// Whether the part `p` only touches the stock on the move from `a` to `b`,
+    /// its lowest tip at `low`, where no stock near it is higher than `top`:
+    /// the quick answer of [`Cuts::same_way`].
+    fn touches(&self, p: &Part, (a, b): (&AxisPos, &AxisPos), low: f64, top: f64) -> bool {
+        self.cuts_for(p.kind)
+            .is_some_and(|c| c.same_way(&Ask { a, b, top }, low + p.bottom))
+    }
+
+    /// As [`Stock::touches`], by the full answer of [`Cuts::swept`].
+    fn brushes(&self, p: &Part, (a, b): (&AxisPos, &AxisPos), low: f64, top: f64) -> bool {
+        self.cuts_for(p.kind)
+            .is_some_and(|c| c.swept(&Ask { a, b, top }, low + p.bottom, self.map))
     }
 
     /// An upper bound of [`Stock::top_at`] along the move from `a` to `b`
@@ -1087,6 +1153,7 @@ impl<'w> Bridges<'w> {
         Stock {
             layers: *layers,
             map,
+            cuts: None,
             rotary: self.rotary,
         }
         .top_at(to, cut.radius + EPS)
@@ -1311,6 +1378,12 @@ impl<'g> World<'g> {
     }
 }
 
+/// Whether the moves of a pass of `kind` make the part: they are cut to
+/// pieces where they collide, and the others are left out whole.
+fn cutting(kind: PassKind) -> bool {
+    matches!(kind, PassKind::Cut | PassKind::Lead | PassKind::Ramp)
+}
+
 /// Pieces of a move are halved down to half the smallest part radius.
 fn step_of(parts: &[Part]) -> f64 {
     parts
@@ -1374,10 +1447,16 @@ impl World<'_> {
             for (k, part) in self.parts.iter().enumerate() {
                 if let Some(t) = s.top_at(p, part.radius)
                     && t > z + part.bottom + EPS
+                    && !s.touches(part, (p, p), z, t)
+                    && !s.brushes(part, (p, p), z, t)
                 {
                     e.bad |= 1 << k;
                     e.stock |= 1 << k;
-                    e.need[k] = e.need[k].max(t - z);
+                    // What a part that may touch the stock needs is worked
+                    // out later: [`World::needed`].
+                    if s.cuts_for(part.kind).is_none() {
+                        e.need[k] = e.need[k].max(t - z);
+                    }
                 }
             }
         }
@@ -1404,9 +1483,10 @@ impl World<'_> {
         };
         model
             && self.stock.as_ref().is_none_or(|s| {
-                self.parts
-                    .iter()
-                    .all(|p| s.bound(a, b, p.radius) <= low + p.bottom + EPS)
+                self.parts.iter().all(|p| {
+                    let top = s.bound(a, b, p.radius);
+                    top <= low + p.bottom + EPS || s.touches(p, (a, b), low, top)
+                })
             })
     }
 
@@ -1434,9 +1514,12 @@ impl World<'_> {
         let low = a.xyz.z().min(b.xyz.z());
         model
             && self.stock.as_ref().is_none_or(|s| {
-                self.parts
-                    .iter()
-                    .all(|p| s.bound_near(a, b, p.radius) <= low + p.bottom + EPS)
+                self.parts.iter().all(|p| {
+                    let top = s.bound_near(a, b, p.radius);
+                    top <= low + p.bottom + EPS
+                        || s.touches(p, (a, b), low, top)
+                        || s.brushes(p, (a, b), low, top)
+                })
             })
     }
 
@@ -1478,6 +1561,22 @@ impl World<'_> {
                 let far = self.parts.iter().filter_map(near).fold(0.0, f64::max);
                 turn * far <= ROTARY_SHIFT
             })
+    }
+
+    /// The stock knows the cuts that made it, and which part may touch them.
+    /// (In a rotary Setup only the quick answer uses them.)
+    fn exact(&self) -> Option<&Part> {
+        let s = self.stock.as_ref().filter(|s| !s.rotary)?;
+        self.parts.iter().find(|p| s.cuts_for(p.kind).is_some())
+    }
+
+    /// As [`World::fine`], for an entry of the part `p` that is deeper than
+    /// [`UNSEEN_ENTRY`].
+    fn finer(&self, p: &Part, a: &AxisPos, b: &AxisPos) -> bool {
+        let d = (xy(b) - xy(a)).length();
+        let down = (b.xyz.z() - a.xyz.z()).abs();
+        let free = (p.radius * p.radius + 0.25 * d * d).sqrt() - p.radius;
+        free <= UNSEEN_ENTRY && down.min(d) <= UNSEEN_ENTRY
     }
 
     /// How far A turns from `a` to `b` in a rotary Setup, radians.
@@ -1589,11 +1688,17 @@ impl World<'_> {
             return;
         }
         if (t1 - t0) * len <= self.step || depth >= 40 {
-            if depth >= 40 || self.fine(&p, &q) {
+            let part = self.exact();
+            let fine = depth >= 40 || self.fine(&p, &q);
+            if fine && part.is_none() {
                 out.push((t0, t1));
                 return;
             }
             if self.covered(&p, &q) {
+                return;
+            }
+            if fine && (depth >= 40 || part.is_none_or(|x| self.finer(x, &p, &q))) {
+                out.push((t0, t1));
                 return;
             }
             if at(t0).is_bad() && at(t1).is_bad() {
@@ -1644,9 +1749,59 @@ impl World<'_> {
         (if from_bad { hi } else { lo }, what)
     }
 
+    /// What the bad span `s` of the straight move from `a` to `b` met, with
+    /// the flute length that clears all of it when longer flutes keep every
+    /// move.
+    fn needed(&self, a: &AxisPos, b: &AxisPos, s: &Span) -> Eval {
+        let mut e = s.what;
+        let Some(stock) = &self.stock else {
+            return e;
+        };
+        for (k, part) in self.parts.iter().enumerate() {
+            let Some(cuts) = stock.cuts_for(part.kind) else {
+                continue;
+            };
+            if e.stock & (1 << k) == 0 {
+                continue;
+            }
+            let (p, q) = (lerp(a, b, s.t0), lerp(a, b, s.t1));
+            // Straight down the lowest place needs the most.
+            let level = (xy(&q) - xy(&p)).length();
+            let n = if level == 0.0 && self.turn(&p, &q) == 0.0 {
+                1.0
+            } else {
+                let down = (q.xyz.z() - p.xyz.z()).abs() / UNSEEN;
+                (self.length(&p, &q) / self.step).max(down).ceil().max(1.0)
+            };
+            for i in 0..n as usize {
+                let (p, q) = (lerp(&p, &q, i as f64 / n), lerp(&p, &q, (i + 1) as f64 / n));
+                let ask = Ask {
+                    a: &p,
+                    b: &q,
+                    top: stock.bound_near(&p, &q, part.radius),
+                };
+                let need = cuts.need(&ask, p.xyz.z().min(q.xyz.z()), stock.map);
+                e.need[k] = e.need[k].max(need);
+            }
+        }
+        e
+    }
+
+    /// Whether the part of `kind` is among those that `e` met.
+    fn meets(&self, kind: PartKind, e: &Eval) -> bool {
+        (self.parts.iter().enumerate()).any(|(k, p)| p.kind == kind && e.bad & (1 << k) != 0)
+    }
+
     /// Checks one pass.
     fn pass(&self, p: &Pass, steps: &Progress) -> PassOut {
-        let cutting = matches!(p.kind, PassKind::Cut | PassKind::Lead | PassKind::Ramp);
+        let cutting = cutting(p.kind);
+        // The world without the cuts, for a first look at the curves.
+        let plain = self.exact().map(|_| World {
+            parts: self.parts.clone(),
+            model: None,
+            stock: self.stock.map(|s| Stock { cuts: None, ..s }),
+            ..*self
+        });
         let mut out = PassOut::default();
         let mut zone: Option<Zone> = None;
         let close = |zone: &mut Option<Zone>, zones: &mut Vec<Zone>| {
@@ -1682,23 +1837,41 @@ impl World<'_> {
                         out.items.push(Item::Seg(seg.clone()));
                         continue;
                     };
-                    let pieces = match seg {
-                        Segment::Line { .. } | Segment::Rotary { .. } => vec![seg.clone()],
-                        _ => {
-                            let tol = seg
-                                .motion()
-                                .map_or(0.01, |m| f64::from(m.tol))
-                                .clamp(1e-4, 0.1);
+                    let straight = matches!(seg, Segment::Line { .. } | Segment::Rotary { .. });
+                    let look = |w: &World, tol: f64| {
+                        let pieces = if straight {
+                            vec![seg.clone()]
+                        } else {
                             linearize(seg, tol)
+                        };
+                        let spans: Vec<Vec<Span>> = pieces
+                            .iter()
+                            .map(|s| match (s.start(), s.end()) {
+                                (Some(a), Some(b)) => w.spans(a, b, steps),
+                                _ => Vec::new(),
+                            })
+                            .collect();
+                        (pieces, spans)
+                    };
+                    let tol = seg
+                        .motion()
+                        .map_or(0.01, |m| f64::from(m.tol))
+                        .clamp(1e-4, 0.1);
+                    // The chords of a curve are too far from it to tell contact
+                    // from entry: where the map alone does not clear them,
+                    // closer ones are asked about.
+                    let (pieces, spans) = match plain.as_ref().filter(|_| !straight) {
+                        None => look(self, tol),
+                        Some(w) => {
+                            let first = look(w, tol);
+                            let flute = |s: &Span| s.bad && w.meets(PartKind::Flute, &s.what);
+                            if first.1.iter().flatten().any(flute) {
+                                look(self, tol.min(contact::FINE))
+                            } else {
+                                first
+                            }
                         }
                     };
-                    let spans: Vec<Vec<Span>> = pieces
-                        .iter()
-                        .map(|s| match (s.start(), s.end()) {
-                            (Some(a), Some(b)) => self.spans(a, b, steps),
-                            _ => Vec::new(),
-                        })
-                        .collect();
                     if spans.iter().flatten().all(|s| !s.bad) {
                         close(&mut zone, &mut out.zones);
                         out.items.push(Item::Seg(seg.clone()));
@@ -1718,7 +1891,7 @@ impl World<'_> {
                             if s.bad {
                                 out.items.push(Item::Gap);
                                 let z = zone.get_or_insert_with(|| Zone::at(lerp(a, b, s.t0)));
-                                z.what.merge(&s.what);
+                                z.what.merge(&self.needed(a, b, s));
                                 z.length += (s.t1 - s.t0) * len;
                             } else if (s.t1 - s.t0) * len > 1e-6 || len == 0.0 {
                                 close(&mut zone, &mut out.zones);
@@ -2089,8 +2262,13 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
                 (false, true) => "the stock",
                 _ => "the model",
             };
+            // Only touching is no reason for that part.
+            let verb = match p.kind {
+                PartKind::Flute => "go into",
+                _ => "touch",
+            };
             found.push(format!(
-                "would touch {what} in {n} {}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {}",
+                "would {verb} {what} in {n} {}: {length:.1} mm of cutting moves were left out and linked round above the part, the first at {}",
                 places(n),
                 at_text(first.at)
             ));
@@ -2109,7 +2287,12 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
         let fix = match p.kind {
             PartKind::Holder => format!("a stick-out (overall length) of at least {need:.1} mm"),
             PartKind::Flute | PartKind::Shank => {
-                format!("a flute length of at least {need:.1} mm")
+                let why = if mine.is_empty() {
+                    ""
+                } else {
+                    "material is left there because the flutes are too short: "
+                };
+                format!("{why}a flute length of at least {need:.1} mm")
             }
         };
         let caveat = if only.is_empty() {
@@ -2125,6 +2308,7 @@ fn report(parts: &[Part], zones: &[Zone], kept: &[Zone], rotary: bool) -> Vec<Di
     out
 }
 
+mod contact;
 mod radii;
 #[cfg(test)]
 mod tests;

@@ -7,7 +7,7 @@ Type id `bore` · category: 2-D · runs in Setups of kind: three_axis, indexed, 
 Mills a round hole, or the outside of a round boss, with a helical path, so one tool can cut holes of different sizes. A hole must be open from above: if the part is closed or narrower above it, or something stands in the way of the tool, you get an error. A finishing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
-- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+- Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). The cutter above its flute length may touch a wall that has been cut, but not go into it.
 
 See [Add a toolpath](Add-a-Toolpath) for how to add one, and the [list of toolpath types](Toolpath-Types).
 

@@ -229,6 +229,25 @@ fn flute_length_is_a_warning() {
     assert!(run_with(&[p], &settings(0.1), None).findings.is_empty());
 }
 
+/// The part above the flutes is as wide as the cutter: it touches the walls of
+/// the slot that the level above has cut, which is no finding, also when it is
+/// a few hundredths of a millimetre off. Deeper in, it is (#248).
+#[test]
+fn a_shank_as_wide_as_the_cutter_may_touch_the_walls() {
+    for (aside, found) in [(0.0, false), (0.015, false), (0.05, true), (0.4, true)] {
+        // Two levels of 4 mm with flutes of 5 mm,.
+        let at = |y: f64, z: f64| [xyz(-5.0, y, z), xyz(25.0, y, z)];
+        let ([a, b], [c, d]) = (at(5.0, 6.0), at(5.0 + aside, 2.0));
+        let r = path(&[a, b, c, d]);
+        let p = Program {
+            tool: with(|a| a.flute_length = Some(5.0)),
+            ..program("t1", &r, Tool::flat(2.0))
+        };
+        let s = run_with(&[p], &settings(0.03), None);
+        assert_eq!(!of(&s, Check::FluteLength).is_empty(), found, "{aside}");
+    }
+}
+
 #[test]
 fn index_turn_clear_above_the_corners_and_not_at_the_top_plus_offset() {
     // A block on the X axis: its corners are √(15² + 5²) ≈ 15.8 from it.

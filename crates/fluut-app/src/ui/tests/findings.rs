@@ -123,3 +123,51 @@ fn a_rotary_setup_lists_its_clamp_and_its_unchecked_faces() {
     let near = (7.0..=15.0).contains(&x) && y.abs() <= 6.0 && z < -14.0;
     assert!(near, "({x}, {y}, {z}) for {}", hits[0]);
 }
+
+/// Flutes of 3 mm for steps of 4 mm (#248): the shank would go into the stock,
+/// and moves are left out. The Browser and the inspector of each toolpath say
+/// that material is left, that the flutes are the reason, and the length that
+/// is needed. With flutes as long as the step the shank only touches the
+/// walls, and nobody says anything.
+#[test]
+fn a_short_flute_length_is_told_in_the_browser_and_the_inspector() {
+    let run = |flutes: &str| {
+        let file = copy_of("block", &format!("short_flutes_{flutes}"));
+        let tools = file.with_file_name("tools").join("shop.toml");
+        let text = std::fs::read_to_string(&tools).unwrap();
+        let (from, to) = ("flute_length  = 25", format!("flute_length  = {flutes}"));
+        assert!(text.contains(from));
+        std::fs::write(&tools, text.replace(from, &to)).unwrap();
+        let mut h = harness();
+        h.step();
+        open(&mut h, file);
+        app(&mut h).ui.selection = Selection::Toolpath("t1".into());
+        app(&mut h).jobs.calculate(crate::jobs::CalcTargets::All);
+        settle(&mut h);
+        h.run_steps(3);
+        h
+    };
+    let h = run("3");
+    let told = labels(
+        &h,
+        "material is left there because the flutes are too short: a flute length of at least 4.0 mm",
+    );
+    let icon = |t: &&String| t.starts_with("Calculated with warnings\nthe tool above its flute");
+    // The icon of the row, and the message in the inspector and in the list of
+    // findings.
+    let of = |told: &[String]| {
+        let icons = told.iter().filter(icon).count();
+        (icons, told.len() - icons)
+    };
+    assert_eq!(of(&told), (1, 2), "{told:?}");
+    // The raster of the floor goes into the 0.2 mm that the pocket leaves on
+    // its walls, and says so; the pocket, which is selected, and the cut-out
+    // have nothing to say.
+    let h = run("5");
+    let told = labels(&h, "too short");
+    assert_eq!(of(&told), (1, 1), "{told:?}");
+    assert!(
+        told.iter().all(|t| t.contains("at least 8.0 mm")),
+        "{told:?}"
+    );
+}

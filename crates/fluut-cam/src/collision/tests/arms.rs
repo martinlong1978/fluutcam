@@ -255,6 +255,7 @@ fn stock_does_not_turn_into_the_holder_between_two_places() {
     let stock = Stock {
         layers: None,
         map: &map,
+        cuts: None,
         rotary: true,
     };
     let w = World {

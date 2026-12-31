@@ -181,6 +181,20 @@ earlier passes count, so a roughing or waterline toolpath does not see its own u
 uncut. The warning names the model, the stock, or both. With `TRIM_STOCK` false the stock places
 keep their moves and are only reported.
 
+*Contact and entry (2026-12-31, #248).* The cutter above its flutes is as wide as the cut, so it
+touches every wall that the upper levels made. The top map cannot tell that from entry, since a
+cell counts as cut only when all of it is. For this part a second answer decides where the map says
+that there may be stock (`collision/contact.rs`): from the toolpath's own cuts as lines and arcs.
+A column is free when a chain of cuts takes it away from the part's bottom up to the top of the
+stock, each cut only as high as its flutes reach. The proof is in the module's text. So contact to
+0.02 mm is allowed at each level and does not add up over the levels: a cell that a cut reaches
+only with what is above its flutes, in the outer 0.02 mm, stays as it is in the map too
+(`Profile::flutes`). The map is still the first answer and the only one for the holder and a wider
+shank. In a rotary Setup only a move the same way again, at the same A, is proved free. The flute
+length in the warning is worked out with the same cuts, those left out included, so it is the length
+of one step where one step is what is missing. Simulate probes this part 0.02 mm slimmer too
+(`fluut_path::FLUTE_GAP`).
+
 *Bridges at the lowest safe height (2026-12-03, #92).* A gap is no longer crossed at the
 toolpath's top. The tool lifts to the lowest tip height from which every non-cutting part and the
 cutter itself (0.02 mm narrower, its own flat, ball or bull shape; other shapes as a cylinder)

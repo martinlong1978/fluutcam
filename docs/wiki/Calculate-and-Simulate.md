@@ -55,7 +55,14 @@ Only the cutting part of a tool may touch the model or the stock. While it calcu
 
 - the **holder**, from the tool's overall length (its stick-out) up, as a cylinder of the holder's diameter;
 - a **shank** wider than the cutter, from the flute length up;
-- the **cutter above its flute length**.
+- the **cutter above its flute length**, which may touch a wall of the stock but not go into it (see below).
+
+A shank as wide as the cutter touches every wall that the cutter has made. That is no collision: a pocket deeper than the flutes is cut to its walls at every level, as long as the **Step-down** is not more than the flutes. No step is left on the walls. Moves are left out only where the shank would go into the stock:
+
+- a step deeper than the flutes, or a deep first cut into full stock;
+- a wall that leans in further down, so that a lower level goes under the stock that an upper level left;
+- stock that an earlier toolpath left on the wall (its **Stock to leave**, or a corner that a wider tool could not reach);
+- a shank wider than the cutter: it goes into the walls, so it is kept clear of them.
 
 The check covers the whole way of a move, not only its ends: it looks closer where the clearance is small, also while A turns the part under the holder.
 
@@ -67,15 +74,23 @@ Where one of these would touch the model or the stock, the cutting moves there a
 
 On a dense finishing toolpath with many gaps this saves a lot of time: a parallel finish over the `dome` sample at 0.1 mm stepover with a holder 8 mm out had an estimated time of 54 minutes when every gap went up to the clearance height, and 19½ minutes now.
 
-The toolpath then has a warning, `cam.collision.trimmed`, one per part, with what it would touch (the model, the stock, or both), the places left out, and the stick-out or flute length that would clear them all, for example:
+The toolpath then has a warning, `cam.collision.trimmed`, one per part, with what it would touch or go into (the model, the stock, or both), the places left out, and the stick-out or flute length that would clear them all, for example:
 
 > the holder would touch the model and the stock in 44 places: 2053.2 mm of cutting moves were left out and linked round above the part, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 27.0 mm would clear it
+
+For the cutter above its flutes and for a wide shank the warning says that material is left, and which flute length would cut it all:
+
+> the tool above its flute length would go into the stock in 108 places: 1997.7 mm of cutting moves were left out and linked round above the part, the first at (61.374, 26.600, -3.950); material is left there because the flutes are too short: a flute length of at least 4.0 mm would clear it
+
+The inspector of the toolpath shows the warning above its settings, and the amber triangle beside the toolpath in the Browser says the same when the pointer is on it.
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.
 
 The check needs the tool's sizes: without an `overall_length` and a `holder` there is no holder to check, and without a `flute_length` there is no flute or shank check, and without a `shank_diameter` the shank counts as wide as the cutter. A warning names each such tool once, after **Calculate** and in the findings of **Simulate**, unless the size cannot matter ([Tools](Tools#what-a-tool-says)). **Simulate** checks the holder and shank against the stock as it is cut.
 
 A touch is not a collision. Calculation and **Simulate** use the same tolerance, 0.001 mm: the holder, the shank or the cutter above its flutes may be level with the stock, or reach into it by no more than that. So where a trimmed cut ends with the holder level with the stock top, Simulate reports nothing. Anything deeper is reported.
+
+For the cutter above its flutes, which is as wide as the cut, the tolerance to the side is 0.02 mm. That is for the rounding of the path from one level to the next. It does not add up over the levels: what the shank only touched is still there for the next level.
 
 See [Known limits](Known-Limits) for what else it does not do.
 
@@ -132,7 +147,7 @@ Under the controls the **Findings** list names problems the simulation found. Cl
 | Rapid through stock | A fast, non-cutting move goes through material |
 | Holder touches the stock | The tool holder reaches into the material by more than 0.001 mm |
 | Shank touches the stock | The part of the tool above the flutes reaches into the material by more than 0.001 mm |
-| Cuts above the flute length | The cut is deeper than the flutes |
+| Cuts above the flute length | The cutter above its flutes goes into the stock, by more than 0.02 mm to the side: the cut is deeper than the flutes. Only touching a wall that the tool has cut is no finding |
 | The tool meets the clamp, vise, chuck or tailstock | A move takes the tool, its shank or its holder into a fixture. These come first in the list |
 | The part turns into the clamp or vise on the table | On a turn of A the stock, the part, a chuck or a fixture that turns meets a fixture that stands on the table ([Fixtures](Setups-Stock-and-Zero#fixtures)). An error when it happens in any case; a warning when it depends on something, which the message names |
 | A fixture on the table reaches into the stock | The fixture is more than 0.1 mm inside the stock as it lies in the Setup |

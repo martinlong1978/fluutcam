@@ -12,7 +12,7 @@
 
 use fluut_core::fluut_sim::{Check, Quiet};
 use fluut_core::{JobReport, JobState, Session, SimSettings, Targets};
-use fluut_path::Segment;
+use fluut_path::{Motion, Segment, ToolpathResult};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -45,6 +45,37 @@ fn from_axis(s: &Segment, [px, py]: [f64; 2]) -> f64 {
     (x * x + y * y).sqrt()
 }
 
+/// How far the level cuts of each depth go: the lowest X and Y and the highest,
+/// from the top level down.
+fn levels(r: &ToolpathResult) -> Vec<[f64; 4]> {
+    let mut found: Vec<(f64, [f64; 4])> = Vec::new();
+    for s in r.segments() {
+        let (Some(a), Some(b)) = (s.start(), s.end()) else {
+            continue;
+        };
+        if s.motion().is_none_or(|m| m.motion != Motion::Cut) || a.xyz.z() != b.xyz.z() {
+            continue;
+        }
+        let z = a.xyz.z();
+        let k = found.iter().position(|l| (l.0 - z).abs() < 1e-6);
+        let k = k.unwrap_or_else(|| {
+            found.push((z, [f64::MAX, f64::MAX, f64::MIN, f64::MIN]));
+            found.len() - 1
+        });
+        let l = &mut found[k].1;
+        for p in [a.xyz, b.xyz] {
+            *l = [
+                l[0].min(p.x()),
+                l[1].min(p.y()),
+                l[2].max(p.x()),
+                l[3].max(p.y()),
+            ];
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.into_iter().map(|l| l.1).collect()
+}
+
 #[test]
 #[ignore = "takes many minutes: run with --release"]
 fn every_toolpath_calculates_and_simulates_clean() {
@@ -74,8 +105,19 @@ fn every_toolpath_calculates_and_simulates_clean() {
         if !matches!(r.state, JobState::Done { .. }) || cut < 1.0 {
             bad.push(format!("{}: {:?}, cut {cut} mm", r.toolpath, r.state));
         }
-        // Warnings are expected: the flutes of the 6 mm tool are too short
-        // for the deepest pockets, for example.
+        // The chambers are 43 mm deep and the flutes 22 mm: the shank only
+        // touches their walls, which are cut at every level (#248).
+        if matches!(&*r.toolpath, "t3" | "t4") {
+            let walls = levels(&s.result(&r.toolpath).unwrap());
+            println!("  {} levels, {:.3?}", walls.len(), walls[0]);
+            let left = (r.diagnostics.iter()).any(|d| d.code == "cam.collision.trimmed");
+            let same = |w: &[f64; 4]| (0..4).all(|i| (w[i] - walls[0][i]).abs() < 0.02);
+            if left || walls.len() < 5 || !walls.iter().all(same) {
+                bad.push(format!("{}: a step on the walls: {walls:?}", r.toolpath));
+            }
+        }
+        // Warnings are expected: the contour goes down in a slot of its own
+        // that is deeper than the flutes, for example.
         for d in &r.diagnostics {
             println!("  {}: {}", d.code, d.message);
             // A level that is left out is only a warning.
@@ -90,6 +132,11 @@ fn every_toolpath_calculates_and_simulates_clean() {
         let r = s.simulate(id, &SimSettings::default(), &Quiet).unwrap();
         for d in &r.diagnostics {
             println!("{id}: {}: {}", d.code, d.message);
+            // Calculation left out what goes in deeper than the flutes, and
+            // touching a wall is no finding (#248).
+            if d.code == "sim.flute_length" {
+                bad.push(format!("{id}: {}: {}", d.code, d.message));
+            }
             // Faces that are not checked, or findings that are not listed,
             // could hide something.
             let hides = matches!(&*d.code, "sim.face.unchecked" | "sim.findings.dropped");
@@ -164,6 +211,14 @@ impl fluut_cam::Monitor for CancelAt {
 #[test]
 #[ignore = "takes minutes: run with --release"]
 fn the_contour_of_the_rounded_edges_ends_and_stops() {
+    // On threads of its own, as every job of the window has them: a thread that
+    // waits for a piece of this takes on work of the tests beside it, and is
+    // not back before that is done.
+    let pool = rayon::ThreadPoolBuilder::new().build().unwrap();
+    pool.install(contour_ends_and_stops);
+}
+
+fn contour_ends_and_stops() {
     let file =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body/guitar-body.fluut");
     let mut s = Session::open(&file, &[]).unwrap();

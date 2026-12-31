@@ -35,7 +35,7 @@ Other settings, all in millimetres: `diameter`, `corner_radius`, `flute_length`,
 
 **No number is no tool.** A tool with no `number` in its file, or with the number 0, can be calculated and simulated, but not posted. Its toolpaths have the warning `cam.tool.number_missing`, and **Post** stops with an error that names the tool, for every tool change style. On some controllers `T0` means an empty spindle, and `H0` applies no tool length.
 
-`overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and warns where they would meet the stock, and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
+`overall_length` is how far the tool sticks out of the holder: the holder starts there. Calculation keeps the holder, a shank wider than the cutter (`shank_diameter`) and the cutter above its `flute_length` off the model and off the stock (a shank as wide as the cutter may touch the walls that it has cut), and Simulate checks them against the stock as it is cut ([Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)).
 
 **Give every tool its sizes.** What a tool does not say is not checked, by Calculate or by Simulate. FluutCAM names the tool once for each missing size, on the first toolpath where it matters, and the simulation of a Setup says it too:
 

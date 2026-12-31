@@ -509,7 +509,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Add `enabled = false` under the `id` of "Square finish", "Large diameter" and "Small diameter" (`t2`, `t3`, `t4`), save, and run `fluut calc shaft.fluut`.
   2. Remove those three lines, save, and run `fluut calc shaft.fluut` again.
   3. Open the project in the window, click **Calculate all**, and simulate the "Flats" Setup.
-- **Expected:** In step 1 "Top" cuts 1205.1 mm with 13.2 mm of rapids, and warns "the tool above its flute length would touch the stock in 4 places: 7.5 mm of cutting moves were left out ...". In step 2 it cuts 1206.4 mm with 12.0 mm of rapids, and the warning says 6.2 mm, the first at (60.218, -12.000, -15.000): it starts from the stock the rotary finishing left, not from what the rough left. No move is kept with a "may touch" note. In step 3 the simulation of "Flats" shows no cut into the part.
+- **Expected:** In step 1 "Top" cuts 1205.6 mm with 12.7 mm of rapids, and warns "the tool above its flute length would go into the stock in 4 places: 7.0 mm of cutting moves were left out ...". In step 2 it cuts 1206.5 mm with 11.9 mm of rapids, and the warning says 6.1 mm, the first at (60.218, -12.000, -15.000): it starts from the stock the rotary finishing left, not from what the rough left. No move is kept with a "may touch" note. In step 3 the simulation of "Flats" shows no cut into the part.
 - [ ] Pass
 
 ### UAT-TP-50 A dense trimmed toolpath crosses its gaps low
@@ -1718,4 +1718,35 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Do the same at about 40%, 60% and 80%.
   3. Save the project.
 - **Expected:** Each time the status bar says "Cancelled" within about a second, and the toolpath has no path. The project is saved.
+- [ ] Pass
+
+### UAT-TP-237 A pocket deeper than the flutes
+
+- **Preconditions:** A copy of the `block` project. In its `tools/shop.toml` change `flute_length  = 25` to `flute_length  = 5` and save. Open `block.fluut`.
+- **Steps:**
+  1. Click **Calculate all**. Select "Pocket" and look at its messages.
+  2. Look at the walls of the pocket from the side, level by level.
+  3. Simulate the Setup and open the **Findings** list.
+- **Expected:** "Pocket" steps down 4 mm at a time and is deeper than the 5 mm flutes. It has no warning `cam.collision.trimmed`. Every level goes along the whole wall, and the walls of the stock are straight, with no step. The findings have no "Cuts above the flute length". "Cut out" has no such warning either. "Pocket floor raster" has it, and asks for at least 8.0 mm: "Pocket" left 0.2 mm on its walls, and there the shank would go into it.
+- [ ] Pass
+
+### UAT-TP-238 A step deeper than the flutes says so
+
+- **Preconditions:** As UAT-TP-237, with `flute_length  = 3`.
+- **Steps:**
+  1. Click **Calculate all**.
+  2. Hold the pointer on the amber triangle beside "Pocket" in the Browser.
+  3. Select "Pocket" and read the top of the inspector.
+  4. Set `flute_length` to the length that the message gives, open the project again and calculate.
+- **Expected:** Steps 2 and 3 both say that the tool above its flute length would go into the stock, that material is left there because the flutes are too short, and that a flute length of at least 4.0 mm would clear it. In step 4 the message is gone.
+- [ ] Pass
+
+### UAT-TP-239 Stock that an earlier toolpath left on a wall
+
+- **Preconditions:** A project with a pocket at least 30 mm deep, a 6 mm end mill with 10 mm flutes, and stock.
+- **Steps:**
+  1. Add a **2D pocket** down to half the depth, with **Step-down** 5 mm and **Stock to leave** 0.3 mm.
+  2. Add a second **2D pocket** from there to the floor, with **Step-down** 5 mm and **Stock to leave** 0 mm. Calculate both.
+  3. Set **Stock to leave** of the second to 0.3 mm too and calculate again.
+- **Expected:** After step 2 the second pocket has the warning `cam.collision.trimmed`: along the walls the shank would go 0.3 mm into the stock above. After step 3 it has none.
 - [ ] Pass

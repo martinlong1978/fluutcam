@@ -508,3 +508,12 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   3. Close the project and open it again.
 - **Expected:** Step 2: that toolpath is drawn alone, **Show toolpaths** is on again and the other eyes stay shut. Step 3: every toolpath is drawn.
 - [ ] Pass
+
+### UAT-SIM-55 The shank touches a wall
+
+- **Preconditions:** The project of UAT-TP-237, calculated.
+- **Steps:**
+  1. Simulate it and look at the **Findings** list.
+  2. Change `flute_length` in `tools/shop.toml` to 3, open the project again, calculate and simulate.
+- **Expected:** Step 1: no finding "Cuts above the flute length" for "Pocket", although the shank runs along its walls. Step 2: "Pocket" has the warning `cam.collision.trimmed`, and the simulation has no such finding for it either, because the moves where the shank would go into the stock are left out.
+- [ ] Pass
