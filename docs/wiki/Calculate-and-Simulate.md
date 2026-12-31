@@ -82,6 +82,12 @@ For the cutter above its flutes and for a wide shank the warning says that mater
 
 > the tool above its flute length would go into the stock in 108 places: 1997.7 mm of cutting moves were left out and linked round above the part, the first at (61.374, 26.600, -3.950); material is left there because the flutes are too short: a flute length of at least 4.0 mm would clear it
 
+When a quarter of the cutting or more is left out, a warning `cam.collision.mostly_left_out` comes first and says how much, why, and what to do, for example:
+
+> 53 % of the cutting is left out, because the tool above its flute length would go into stock that is still there: clear the stock there first with a roughing toolpath, or use a tool with a flute length of at least 19.0 mm
+
+This is common when a finishing toolpath along deep edges is the first toolpath of a Setup: the stock beside the edges still stands at its full height. When there are more than 1000 such gaps, the tool goes across every one of them at the top, to keep the calculation short.
+
 The inspector of the toolpath shows the warning above its settings, and the amber triangle beside the toolpath in the Browser says the same when the pointer is on it.
 
 Material is left where moves were left out. To cut it, use a tool that sticks out at least as far as the warning says (set its `overall_length`), or one with longer flutes, or reach that area from another Setup. A tool with enough stick-out gives exactly the same toolpath as one with no holder.

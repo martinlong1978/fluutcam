@@ -26,7 +26,7 @@ Problems found during detailed design. Each has a status:
 | CH-15 | Reframing layered stock between indexed Setups | D08 §7 | resolved (each Setup's stock turned once) |
 | CH-16 | Constant-engagement clearing (optimised load): robustness and speed | D09 §2.3 | deferred |
 | CH-17 | Exact medial axis for lines and arcs | D09 §2.6 | resolved (M6) |
-| CH-18 | Scallop variable-distance offsetting | D09 §4.7 | deferred |
+| CH-18 | Scallop variable-distance offsetting | D09 §4.7 | resolved |
 | CH-19 | Offsets in unrolled rotary coordinates | D09 §5.1 | deferred |
 | CH-20 | Cutter-compensation events missing from the spec | D10 §4.6 | resolved |
 | CH-21 | Vectric value-format field semantics | D10 §6.1 | resolved |
@@ -51,7 +51,7 @@ CH-21); see each challenge's resolution below.
 | Spike | Challenges |
 |---|---|
 | Kernel / STEP spike (OQ-01) | CH-03, CH-04, CH-08, CH-12 |
-| 2-D geometry spike (offsets, medial axis, optimised load) | CH-13, CH-16, CH-17, CH-18, CH-19 |
+| 2-D geometry spike (offsets, medial axis, optimised load) | CH-13, CH-16, CH-17, CH-18 (resolved in #268), CH-19 |
 | Importer spike | CH-09 |
 | UI prototype (OQ-09) | CH-02, CH-23 |
 | Simulation prototype | CH-22 |
@@ -502,6 +502,11 @@ s·cos θ, θ the steepest cut contact on passes k and k+1, rechecked up to four
 vertical wall s·cos θ is zero, so no step is below s/10, and the 3-D stepover is not kept on
 walls steeper than about 84°. That is the job of `steep_and_shallow`. Pass counts against
 Fusion are still to compare.
+
+**Resolved (2026-12-31, #268, #49).** No 2-D offset any more. The tool-centre surface is a mesh
+with its upright parts, and each pass is the line of all places at the distance s, in space, from
+the pass before it (D09 §4.7). The 3-D stepover is kept on every slope, walls included, and
+`cam.scallop.extra_passes` is gone.
 
 ### CH-19 Offsets in unrolled rotary coordinates
 

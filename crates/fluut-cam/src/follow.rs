@@ -555,6 +555,7 @@ impl Sampler<'_> {
                 slope,
                 drive,
                 grad,
+                ..
             }) if tip >= self.h.bottom => (tip, slope, drive, grad),
             // Nothing under the tool, or below the bottom: at the bottom.
             _ => (self.h.bottom, 0.0, true, Vec2::new(0.0, 0.0)),
@@ -1020,6 +1021,9 @@ pub fn dist_to_seg(p: Point3, a: Point3, b: Point3) -> f64 {
     (a + d * t - p).length()
 }
 
+/// A way along the surface between two points, if there is one.
+pub type Way<'a> = dyn Fn(Point3, Point3) -> Option<Vec<Point3>> + Sync + 'a;
+
 /// Links cut runs (D08 §8): the approach from clearance, stay-down links,
 /// lifts over uncut stretches, vertical leads, and the final retract.
 pub struct Linker<'a> {
@@ -1035,6 +1039,9 @@ pub struct Linker<'a> {
     /// second point, at the first point's Z, stays clear of the material
     /// at that level. `None`: level runs never stay down.
     pub level_clear: Option<&'a (dyn Fn(Point3, Point3) -> bool + Sync)>,
+    /// For surface runs: the way along the surface from the first to the
+    /// second point, if all of it is cut. `None`: [`Sampler::follow`].
+    pub way: Option<&'a Way<'a>>,
     /// The top of the material: the stock top, or `top` if higher. Without
     /// the in-process stock a finishing toolpath cannot see what earlier
     /// toolpaths left, so rapids stay `safety` above it (D08 §8.2, the
@@ -1228,7 +1235,10 @@ impl Linker<'_> {
             }
             return Some(path);
         }
-        self.pl.follow(e, s)
+        match self.way {
+            Some(way) => way(e, s),
+            None => self.pl.follow(e, s),
+        }
     }
 
     /// Link height from `a` to `b` (D08 §8.2): `safety_distance` above the

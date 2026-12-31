@@ -857,3 +857,81 @@ pub fn two_sided(shift: [f64; 3]) -> String {
     w.walls(&window, -8.0, 8.0, false);
     w.finish("two_sided")
 }
+
+/// An `a` × `b` × `h` block whose vertical edges and top edges are rounded
+/// to radius `f`. Faces: 0–7 the upright ones (flat and rounded by turns,
+/// from the front), 8 bottom, 9 top, 10–13 the rounded top edges from the
+/// front counter-clockwise, 14–17 the ball corners from the one at the end
+/// of the front edge.
+pub fn cushion(shift: [f64; 3], [a, b, h]: [f64; 3], f: f64) -> String {
+    let mut w = Writer::new(shift);
+    let z = h - f;
+    let round = Profile::rounded_rect(0.0, 0.0, a, b, f);
+    w.walls(&round, 0.0, z, true);
+    w.cap(&round, &[], 0.0, false);
+    w.cap(&Profile::rect(f, f, a - f, b - f), &[], h, true);
+    // The corners of the top, from the front left counter-clockwise, each
+    // with the two ends of the upright rounding at it.
+    let top = [[f, f], [a - f, f], [a - f, b - f], [f, b - f]];
+    let out = [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]];
+    let along = |i: usize| [-out[i % 4][1], out[i % 4][0]];
+    let up = |p: [f64; 2]| [p[0], p[1], h];
+    let side = |p: [f64; 2], i: usize| [p[0] + f * out[i % 4][0], p[1] + f * out[i % 4][1], z];
+    let axis = |p: [f64; 2]| [p[0], p[1], z];
+    for i in 0..4 {
+        let (p, q) = (top[i], top[(i + 1) % 4]);
+        let t = [along(i)[0], along(i)[1], 0.0];
+        let arc = |p: [f64; 2], back: bool| Kind::Arc3 {
+            centre: axis(p),
+            axis: if back { t } else { t.map(|x| -x) },
+        };
+        w.cylinder_face(
+            &[
+                (side(p, i), side(q, i), Kind::Line),
+                (side(q, i), up(q), arc(q, false)),
+                (up(q), up(p), Kind::Line),
+                (up(p), side(p, i), arc(p, true)),
+            ],
+            axis(p),
+            t,
+            [0.0, 0.0, 1.0],
+            f,
+        );
+    }
+    for i in 0..4 {
+        // Between the rounded edges `i` and `i + 1`.
+        let q = top[(i + 1) % 4];
+        let (t, u) = (along(i), along(i + 1));
+        w.sphere_face(
+            &[
+                (
+                    side(q, i),
+                    side(q, i + 1),
+                    Kind::Arc {
+                        centre: q,
+                        ccw: true,
+                    },
+                ),
+                (
+                    side(q, i + 1),
+                    up(q),
+                    Kind::Arc3 {
+                        centre: axis(q),
+                        axis: [-u[0], -u[1], 0.0],
+                    },
+                ),
+                (
+                    up(q),
+                    side(q, i),
+                    Kind::Arc3 {
+                        centre: axis(q),
+                        axis: [t[0], t[1], 0.0],
+                    },
+                ),
+            ],
+            axis(q),
+            f,
+        );
+    }
+    w.finish("cushion")
+}

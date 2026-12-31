@@ -118,6 +118,7 @@ impl ToolpathType for Parallel {
             lead_in: p.linking.lead_in,
             lead_out: p.linking.lead_out,
             level_clear: None,
+            way: None,
             material_top: input.env.stock_top.max(h.top),
             floor: StockFloor::of(input),
             steps: Some(&steps),

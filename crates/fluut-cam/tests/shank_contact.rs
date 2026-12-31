@@ -15,11 +15,13 @@ use fluut_cam::stock::{LayeredStock, Profile as Cutting, Sweep};
 use fluut_cam::{Generated, calculate};
 use fluut_geom::Point3;
 use fluut_model::tools::{Tool, ToolLibrary};
+use fluut_path::{Motion, Segment};
 use rayon::prelude::*;
 use support::audit::Shape;
 use support::cam::{Stock, input_of, load, tp};
 use support::parts::{Known, Rng, plate};
 use support::step::{Profile, Writer};
+use support::turned::{To, turned};
 
 /// The tool of the lines `text`, with a flute length of `flutes` mm.
 fn made(text: &str, flutes: Option<f64>) -> Tool {
@@ -326,6 +328,72 @@ fn a_step_deeper_than_the_flutes_is_left_out() {
         let r = run(&g, kind, groups, &flat6(Some(need)), *s, None).unwrap();
         assert_eq!(left_out(&r), Vec::<&str>::new(), "{kind}");
     }
+}
+
+/// The flutes reach only the tops of the rings of a part in full stock (#268):
+/// much is left out, in thousands of places. That is the first message, with
+/// the share of it, and the tool goes from piece to piece at the top, into
+/// nothing. Where little is left out there is no such message.
+#[test]
+fn much_left_out_is_said_first() {
+    let mut steps = vec![To::Line(36.0, 0.0), To::Line(36.0, 16.0)];
+    for k in 0..5 {
+        let r = 36.0 - 7.0 * f64::from(k);
+        steps.extend([
+            To::Line(r - 3.0, 16.0),
+            To::Line(r - 3.0, 6.0),
+            To::Line(r - 7.0, 6.0),
+            To::Line(r - 7.0, 16.0),
+        ]);
+    }
+    steps.push(To::Line(0.0, 16.0));
+    let g = turned([40.0, 40.0], 0.0, &steps).geometry;
+    let s = Stock::new([3.0, 3.0, 0.0], [77.0, 77.0, 19.0]).model(0.0, 16.0);
+    let tool = |f: f64| made("shape = \"ball\"\ndiameter = 3", Some(f));
+    let passes = "[passes]\nstepover = 0.35\n[linking]\nretract = \"stay_down\"\n";
+    let cuts = |r: &Generated| -> f64 {
+        (r.result.segments())
+            .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Cut))
+            .map(Segment::length)
+            .sum()
+    };
+    let first = |r: &Generated| {
+        r.diagnostics
+            .first()
+            .map(|d| (d.code.clone(), d.message.clone()))
+    };
+    let all = run(&g, "parallel", passes, &tool(20.0), s, None).unwrap();
+    assert_eq!(first(&all), None);
+    let r = run(&g, "parallel", passes, &tool(6.0), s, None).unwrap();
+    let (code, text) = first(&r).unwrap();
+    assert_eq!(code, "cam.collision.mostly_left_out");
+    let share = 100.0 * (1.0 - cuts(&r) / cuts(&all));
+    let said: f64 = text.split(' ').next().unwrap().parse().unwrap();
+    assert!((said - share).abs() <= 1.0, "{share}: {text}");
+    assert!(
+        text.contains("would go into stock that is still there"),
+        "{text}"
+    );
+    assert!(text.contains("roughing toolpath"), "{text}");
+    assert!((18.9..=19.1).contains(&needed(&text)), "{text}");
+    assert_eq!(left_out(&r).len(), 1);
+    let pieces = (r.result.segments())
+        .filter(|s| s.motion().is_some_and(|m| m.motion == Motion::Plunge))
+        .count();
+    assert!(pieces > 1000, "{pieces}");
+    let deep = Pillars::block(s, 0.25).follow(&r, &tool(6.0), 6.0);
+    assert!(deep.0 <= CONTACT, "{deep:?}");
+    let top = r.result.stats().bounds.max.z();
+    for s in r.result.segments() {
+        let (a, b) = (s.start().unwrap().xyz, s.end().unwrap().xyz);
+        if s.motion().is_some_and(|m| m.motion == Motion::Rapid) && a.z() == b.z() {
+            assert!(a.z() == top, "{a:?} to {b:?} below {top}");
+        }
+    }
+    // A little: only the message that says where.
+    let r = run(&g, "parallel", passes, &tool(18.0), s, None).unwrap();
+    assert!(!left_out(&r).is_empty());
+    assert_eq!(first(&r).unwrap().0, "cam.collision.trimmed");
 }
 
 /// The flute length that a message asks for.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! `scallop` (D09 §4.7, D15b §5.4) on the dome's hemisphere and the ridge:
-//! the 3-D stepover, inserted passes, loop order and travel direction,
+//! the 3-D stepover, loop order and travel direction,
 //! `continuous`, slope limits, codes, gouges and translation invariance.
 
 mod support;
@@ -28,7 +28,7 @@ fn ridge() -> fluut_cam::geometry::SetupGeometry {
     load_step(&step::ridge([0.0; 3]))
 }
 
-/// The ridge's cylinder top drives: the region is 0..60 × 0..40.
+/// On the cylinder that is the top of the ridge.
 fn on_ridge(tool: &str, passes: &str) -> fluut_model::project::Toolpath {
     let g = ridge();
     let cyl = faces_where(&g, |s| matches!(s, Surface::Cylinder { .. }));
@@ -42,85 +42,42 @@ fn on_ridge(tool: &str, passes: &str) -> fluut_model::project::Toolpath {
     )
 }
 
-/// XY offset of `p` from the edges of the box `lo`–`hi`.
-fn inset(p: Point3, lo: (f64, f64), hi: (f64, f64)) -> f64 {
-    (p.x() - lo.0)
-        .min(hi.0 - p.x())
-        .min(p.y() - lo.1)
-        .min(hi.1 - p.y())
+/// The distance in space from `p` to the line `l`.
+fn away(p: Point3, l: &[Point3]) -> f64 {
+    l.windows(2)
+        .map(|s| fluut_cam::follow::dist_to_seg(p, s[0], s[1]))
+        .fold(f64::INFINITY, f64::min)
 }
 
-fn seg_dist(p: Point3, a: Point3, b: Point3) -> f64 {
-    let d = b - a;
-    let l2 = d.dot(d);
-    let t = if l2 > 0.0 {
-        ((p - a).dot(d) / l2).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (a + d * t - p).length()
-}
-
-/// The runs grouped by their pass (the inset of their first point).
-fn passes(
-    r: &fluut_cam::Generated,
-    lo: (f64, f64),
-    hi: (f64, f64),
-) -> Vec<(f64, Vec<Vec<Point3>>)> {
-    let mut out: Vec<(f64, Vec<Vec<Point3>>)> = Vec::new();
-    for l in runs(r) {
-        let d = l
-            .iter()
-            .map(|p| inset(*p, lo, hi))
-            .fold(f64::INFINITY, f64::min);
-        match out.iter_mut().find(|(k, _)| (k - d).abs() < 1e-6) {
-            Some((_, v)) => v.push(l),
-            None => out.push((d, vec![l])),
-        }
-    }
-    out.sort_by(|a, b| a.0.total_cmp(&b.0));
-    out
+/// The size of `l` seen from above.
+fn width(l: &[Point3]) -> f64 {
+    let x = |f: fn(f64, f64) -> f64, d: f64| l.iter().map(|p| p.x()).fold(d, f);
+    x(f64::max, f64::NEG_INFINITY) - x(f64::min, f64::INFINITY)
 }
 
 #[test]
 fn stepover_is_measured_along_the_surface() {
-    // On the dome every cut point of a pass is within s (3-D) of the
-    // previous pass, and the passes are closer in XY where it is steep.
+    // The passes on the dome are rings, each a stepover from the one before
+    // it in space, so closer together in XY where it is steep.
     let g = dome();
     let s = 1.5;
     let r = run(&g, &on_sphere("b6", &format!("stepover = {s}")));
-    let ps = passes(&r, (28.0, 18.0), (52.0, 42.0));
-    assert!(ps.len() > 5);
-    let tol = 0.01;
-    let mut narrow = false;
-    for w in ps.windows(2) {
-        let (prev, cur) = (&w[0].1, &w[1].1);
-        if w[1].0 - w[0].0 < s - 1e-9 {
-            narrow = true;
-        }
-        for l in cur {
-            for p in l {
-                let d = prev
-                    .iter()
-                    .flat_map(|q| q.windows(2).map(|s| seg_dist(*p, s[0], s[1])))
-                    .fold(f64::INFINITY, f64::min);
-                assert!(d <= s + tol, "{p:?}: {d}");
-            }
+    let rs = runs(&r);
+    assert!(rs.len() > 8);
+    // The distance is linear between corners of a mesh.
+    let tol = 0.03 * s;
+    let mut narrow = f64::INFINITY;
+    // The last one or two are what the middle needs.
+    for w in rs[..rs.len() - 2].windows(2) {
+        assert!(w[1].first() == w[1].last(), "not closed");
+        narrow = narrow.min(0.5 * (width(&w[0]) - width(&w[1])));
+        for p in &w[1] {
+            let d = away(*p, &w[0]);
+            assert!((d - s).abs() <= tol, "{p:?}: {d}");
         }
     }
-    assert!(narrow);
-    assert_no_gouge(&g, &r, &tool("b6"), 0.0, tol + 1e-9);
-}
-
-#[test]
-fn extra_passes_where_the_next_pass_is_steeper() {
-    // Outside in on the ridge, each pass is less steep than the last: no
-    // inserted passes. With every face of the dome driving, the outer
-    // passes run on the flat block top and the inner ones climb the boss.
-    let r = run(&ridge(), &on_ridge("b6", "stepover = 2"));
-    assert!(!warnings(&r).contains(&"cam.scallop.extra_passes"));
-    let r = run(&dome(), &tp("scallop", "b6", "[passes]\nstepover = 3\n"));
-    assert!(warnings(&r).contains(&"cam.scallop.extra_passes"));
+    assert!(narrow < 0.8 * s, "{narrow}");
+    assert_no_gouge(&g, &r, &tool("b6"), 0.0, 0.01 + 1e-9);
 }
 
 /// Signed area of a closed XY polyline (positive counter-clockwise).
@@ -134,7 +91,6 @@ fn area(r: &[Point3]) -> f64 {
 #[test]
 fn direction_and_cut_direction() {
     let g = ridge();
-    let lo_hi = ((0.0, 0.0), (60.0, 40.0));
     for (dir, cut, sign) in [
         ("outside_in", "climb", -1.0),
         ("outside_in", "conventional", 1.0),
@@ -149,18 +105,9 @@ fn direction_and_cut_direction() {
             ),
         );
         let rs = runs(&r);
-        let insets: Vec<f64> = rs.iter().map(|l| inset(l[0], lo_hi.0, lo_hi.1)).collect();
-        if dir == "outside_in" {
-            assert!(
-                insets[0] < 1e-6 && insets[insets.len() - 1] > 10.0,
-                "{insets:?}"
-            );
-        } else {
-            assert!(
-                insets[0] > 10.0 && insets[insets.len() - 1] < 1e-6,
-                "{insets:?}"
-            );
-        }
+        let (first, last) = (width(&rs[0]), width(&rs[rs.len() - 1]));
+        let out = dir == "outside_in";
+        assert!((first > last + 20.0) == out, "{dir}: {first} {last}");
         for l in rs.iter().filter(|l| l.first() == l.last() && l.len() > 4) {
             assert!(area(l) * sign > 0.0, "{dir} {cut}");
         }
@@ -240,7 +187,6 @@ fn validation_codes() {
         &on_sphere("b6", "stepover = 3"),
         &on_sphere("v6", "stepover = 3"),
     );
-    // cam.scallop.extra_passes: extra_passes_where_the_next_pass_is_steeper.
 }
 
 #[test]

@@ -22,6 +22,9 @@ struct BodyQuery<'a> {
     drive_face: Vec<bool>,
     drive_edge: Vec<bool>,
     drive_vertex: Vec<bool>,
+    /// Edges and vertices with drive faces only round them.
+    inner_edge: Vec<bool>,
+    inner_vertex: Vec<bool>,
 }
 
 /// A CL point: where the tool tip stops, and what it touches.
@@ -34,6 +37,9 @@ pub struct Hit {
     pub slope: f64,
     /// The contact is on a drive face, or on an edge or vertex of one.
     pub drive: bool,
+    /// The contact is on a drive face, or on an edge or vertex with no other
+    /// face at it: not where the tool goes round the outline of the faces.
+    pub inner: bool,
     /// Gradient of the tip height over the axis position at this point,
     /// from the contact (the envelope theorem: `τ` rises towards the
     /// contact, at the rate the contact's normal gives), each component
@@ -55,6 +61,8 @@ pub struct Probe {
     /// flat tool counts as vertical.
     pub slope: f64,
     pub drive: bool,
+    /// As [`Hit::inner`].
+    pub inner: bool,
     /// Unit XY vector from the tool axis to the contact (zero when the
     /// contact is on the axis): τ rises along it.
     pub toward: Vec2,
@@ -110,6 +118,9 @@ impl FaceSets {
 /// A contact this close to the edge of the flat bottom counts as on the
 /// flat (ball and bull tools) or on the rim (flat tools).
 const FLAT_EPS: f64 = 1e-9;
+/// The normals of the tool and of the face may be this far apart where the
+/// tool lies on the face.
+const TANGENT: f64 = 0.01;
 
 impl<'a> SurfaceQuery<'a> {
     /// The whole model for `cutter`, but for the faces that cannot be seen.
@@ -193,11 +204,31 @@ impl<'a> SurfaceQuery<'a> {
                     drive_vertex[e.v1 as usize] = true;
                 }
             }
+            let mut inner_edge = drive_edge.clone();
+            for (fi, f) in body.faces.iter().enumerate() {
+                if drive_face[fi] {
+                    continue;
+                }
+                for &l in &f.loops {
+                    for &c in &body.loops[l as usize].coedges {
+                        inner_edge[body.coedges[c as usize].edge as usize] = false;
+                    }
+                }
+            }
+            let mut inner_vertex = drive_vertex.clone();
+            for (ei, e) in body.edges.iter().enumerate() {
+                if !inner_edge[ei] {
+                    inner_vertex[e.v0 as usize] = false;
+                    inner_vertex[e.v1 as usize] = false;
+                }
+            }
             bodies.push(BodyQuery {
                 q,
                 drive_face,
                 drive_edge,
                 drive_vertex,
+                inner_edge,
+                inner_vertex,
             });
         }
         if let Some(b) = blind {
@@ -224,6 +255,8 @@ impl<'a> SurfaceQuery<'a> {
                     drive_face: b.drive_face,
                     drive_edge: b.drive_edge,
                     drive_vertex: b.drive_vertex,
+                    inner_edge: b.inner_edge,
+                    inner_vertex: b.inner_vertex,
                 })
                 .collect(),
             cutter: self.cutter,
@@ -252,6 +285,7 @@ impl<'a> SurfaceQuery<'a> {
             tip: c.tau + self.stock,
             slope,
             drive: self.is_drive(b, &c),
+            inner: self.is_inner(b, x, y, &c),
             grad,
         })
     }
@@ -284,6 +318,7 @@ impl<'a> SurfaceQuery<'a> {
             tip: c.tau + self.stock,
             slope,
             drive: self.is_drive(b, c),
+            inner: self.is_inner(b, x, y, c),
             toward,
         }
     }
@@ -506,6 +541,48 @@ impl<'a> SurfaceQuery<'a> {
         }
     }
 
+    fn is_inner(&self, b: &BodyQuery, x: f64, y: f64, c: &Contact) -> bool {
+        match c.on {
+            ContactOn::Face { face, u, v } => {
+                b.drive_face[face as usize]
+                    && (self.is_tangent(b, x, y, c, (face, u, v)) || !beside_outer(b, c.point))
+            }
+            ContactOn::Edge { edge, .. } => b.inner_edge[edge as usize],
+            ContactOn::Vertex(v) => b.inner_vertex[v as usize],
+        }
+    }
+
+    /// Whether the tool lies on the face at the contact, and not on its rim:
+    /// a drop may name the face for a contact on its edge, which it finds
+    /// within rounding.
+    fn is_tangent(
+        &self,
+        b: &BodyQuery,
+        x: f64,
+        y: f64,
+        c: &Contact,
+        (face, u, v): (u32, f64, f64),
+    ) -> bool {
+        if self.cutter.corner() == 0.0 {
+            return true;
+        }
+        let f = &b.q.body.faces[face as usize];
+        let Some(n) = b.q.body.surfaces[f.surface as usize].normal(u, v) else {
+            return false;
+        };
+        let n = n.get() * if f.same_sense { 1.0 } else { -1.0 };
+        let (dx, dy) = (x - c.point.x(), y - c.point.y());
+        let d = libm::hypot(dx, dy);
+        let s = ((d - self.cutter.flat_radius()) / self.cutter.corner()).clamp(0.0, 1.0);
+        // The normal of the tool there, from the contact into the tool.
+        let own = if d > 1e-12 {
+            Vec3::new(dx / d * s, dy / d * s, (1.0 - s * s).sqrt())
+        } else {
+            Vec3::new(0.0, 0.0, 1.0)
+        };
+        (n - own).length() < TANGENT
+    }
+
     /// Slope at contact `c` of the grown cutter with its axis at `(x, y)`.
     fn slope(&self, b: &BodyQuery, x: f64, y: f64, c: &Contact) -> f64 {
         self.slope_grad(b, x, y, c).0
@@ -676,6 +753,19 @@ impl<'a> SurfaceQuery<'a> {
             .flat_map(|b| (0..b.q.prims.len() as u32).map(move |i| b.q.prim_box(i)))
     }
 
+    /// The boxes of the primitives of the drive faces (whole faces or their
+    /// patches): together they hold the faces.
+    pub(crate) fn drive_boxes(&self) -> impl Iterator<Item = &Aabb3> + '_ {
+        self.bodies.iter().flat_map(|b| {
+            (0..b.q.prims.len() as u32).filter_map(move |i| match b.q.prims[i as usize] {
+                crate::cutter::geom::Prim::Face { face, .. } if b.drive_face[face as usize] => {
+                    Some(b.q.prim_box(i))
+                }
+                _ => None,
+            })
+        })
+    }
+
     /// XY box of the drive faces from their edges: exact for lines,
     /// circles and ellipses. A face that bulges sideways beyond its edges
     /// is not covered. `None` if there are no drive faces.
@@ -811,3 +901,25 @@ pub mod stats {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether `p` is on an edge between a drive face and another one.
+fn beside_outer(b: &BodyQuery, p: Point3) -> bool {
+    const NEAR: f64 = 1e-3;
+    let tol = fluut_geom::Tol::for_machining(1e-6, 1e-3);
+    let eps = NEAR + b.q.body.tol_model;
+    let bx = Aabb3 {
+        min: Point3::new(p.x() - eps, p.y() - eps, p.z() - eps),
+        max: Point3::new(p.x() + eps, p.y() + eps, p.z() + eps),
+    };
+    b.q.bvh.query(&bx).into_iter().any(|i| {
+        let crate::cutter::geom::Prim::Edge(e) = b.q.prims[i as usize] else {
+            return false;
+        };
+        let edge = &b.q.body.edges[e as usize];
+        !b.inner_edge[e as usize]
+            && edge.curve.is_some_and(|c| {
+                let near = b.q.body.curves[c as usize].closest(p, edge.range, &tol);
+                near.1 <= eps
+            })
+    })
+}

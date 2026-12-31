@@ -143,8 +143,9 @@ pub struct TreeVm {
 fn status_text(s: &Snapshot, id: &str, status: RowStatus) -> String {
     let mut text = status.text();
     if status == RowStatus::Warning {
+        let codes = ["cam.collision.mostly_left_out", "cam.collision.trimmed"];
         let left = s.diagnostics(id).iter();
-        for d in left.filter(|d| d.code == "cam.collision.trimmed") {
+        for d in left.filter(|d| codes.contains(&d.code.as_ref())) {
             text.push('\n');
             text.push_str(&diagnostic(d));
         }

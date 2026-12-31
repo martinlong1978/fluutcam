@@ -11,7 +11,7 @@
 //! cut-off points.
 
 use crate::drive::is_horizontal_plane;
-use crate::follow::{LINK_STEPS, Linker, Run, Sampler, Setup, merge, setup};
+use crate::follow::{LINK_STEPS, Linker, Run, Sampler, Setup, Way, merge, setup};
 use crate::layout::levels;
 use crate::leads::drop_spacing;
 use crate::link::StockFloor;
@@ -53,7 +53,7 @@ impl ToolpathType for Contour {
             order: st.params.linking.order,
         };
         let region = st.region(input, waterline_grow(&st, input))?;
-        let steps = waterline_steps(&st, input, &settings, &region);
+        let steps = waterline_steps(&st, input, &settings, &region, 0);
         let wl = waterline(&st, input, &region, &steps);
         let LevelRuns {
             runs,
@@ -86,6 +86,7 @@ impl ToolpathType for Contour {
             diags,
             "contour",
             Some(&clear),
+            None,
             None,
             Some(&steps),
         )
@@ -243,18 +244,20 @@ pub(crate) fn waterline<'a>(
 
 /// The steps of a waterline type: the seed lines, the levels, the search for
 /// what the lines miss at them, the runs of each, the levels a scallop height
-/// may add ([`Levels::added_steps`]) and the linking.
+/// may add ([`Levels::added_steps`]), the linking and `more`.
 pub(crate) fn waterline_steps<'a>(
     st: &Setup,
     input: &'a StrategyInput,
     levels: &Levels,
     region: &crate::Region2,
+    more: u64,
 ) -> Steps<'a> {
     let r = input.tool.radius();
     let zs = levels.zs(st);
     let n = Waterline::seed_lines(region, 0.5 * r)
         + 3 * zs.len() as u64
         + levels.added_steps(st, input, &zs)
+        + more
         + LINK_STEPS;
     Steps::new(input.monitor, 0, n)
 }
@@ -271,6 +274,7 @@ pub(crate) fn link_runs(
     mut diags: Vec<Diagnostic>,
     ty: &str,
     level_clear: Option<&(dyn Fn(Point3, Point3) -> bool + Sync)>,
+    way: Option<&Way>,
     retract: Option<RetractPolicy>,
     steps: Option<&Steps>,
 ) -> Result<Generated, CamError> {
@@ -297,6 +301,7 @@ pub(crate) fn link_runs(
         lead_in: p.linking.lead_in,
         lead_out: p.linking.lead_out,
         level_clear,
+        way,
         material_top: input.env.stock_top.max(h.top),
         floor: StockFloor::of(input),
         steps,

@@ -10,16 +10,18 @@
 //!   into a strip one stepover wide, unioned and grown by `overlap`.
 //!   Along the probe passes it is exact; across them it is within the
 //!   stepover.
-//! - **Shallow:** `parallel` or `scallop` inside that region, with no slope
-//!   limit.
+//! - **Shallow:** `parallel` inside that region, with no slope limit; or
+//!   `scallop` on slopes up to the threshold and `overlap` beyond along the
+//!   surface, which needs no probe.
 
 use super::contour::{
     Levels, link_runs, outline_lost, pocket_missed, waterline, waterline_grow, waterline_steps,
 };
 use super::parallel::parallel_runs;
-use super::scallop::Loops;
-use crate::follow::{Run, Sampler, setup};
+use super::scallop::{Loops, link, touch_region};
+use crate::follow::{Run, SAMPLE_STEPS, Sampler, setup};
 use crate::region::Region2;
+use crate::skin::Slopes;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType};
 use fluut_geom::Point3;
 use fluut_model::Diagnostic;
@@ -52,6 +54,7 @@ impl ToolpathType for SteepAndShallow {
         let theta = ss.threshold_deg.to_radians();
         let base = st.region(input, 0.0)?;
         let wide = st.region(input, waterline_grow(&st, input))?;
+        let (_, touch) = touch_region(&mut st, input)?;
         let h = st.heights;
         let tol = st.params.passes.machining_tolerance;
         let max_step = 0.5 * input.tool.radius();
@@ -64,32 +67,13 @@ impl ToolpathType for SteepAndShallow {
             direction: ss.steep.direction,
             order: st.params.linking.order,
         };
-        let steps = waterline_steps(&st, input, &steep, &wide);
+        let of_scallop = match ss.shallow.pattern {
+            ShallowPattern::Scallop => SAMPLE_STEPS,
+            ShallowPattern::Parallel => 0,
+        };
+        let steps = waterline_steps(&st, input, &steep, &wide, of_scallop);
         let wl = waterline(&st, input, &wide, &steps);
         let lr = steep.runs(&st, input, &wl, &steps);
-        // Shallow region from a probe parallel.
-        let probe = Sampler {
-            q: &st.q,
-            h: &h,
-            min_slope: 0.0,
-            max_slope: theta,
-            tol,
-            max_step,
-            monitor: input.monitor,
-            share: None,
-        };
-        let strips: Vec<Region2> = parallel_runs(
-            &probe,
-            &base,
-            0.0,
-            s,
-            PassLayout::Even,
-            ParallelDirection::Conventional,
-        )
-        .iter()
-        .filter_map(|r| strip(&r.pts, 0.5 * s))
-        .collect();
-        let shallow_region = union_all(strips).offset(ss.overlap).intersect(&base);
         let pl = Sampler {
             q: &st.q,
             h: &h,
@@ -100,28 +84,61 @@ impl ToolpathType for SteepAndShallow {
             monitor: input.monitor,
             share: None,
         };
-        let mut shallow: Vec<Run> = match ss.shallow.pattern {
-            ShallowPattern::Parallel => parallel_runs(
-                &pl,
-                &shallow_region,
-                ss.shallow.pass_angle_deg,
-                s,
-                st.params.passes.pass_layout,
-                ss.shallow.direction,
-            ),
-            ShallowPattern::Scallop => {
-                Loops {
-                    stepover: s,
-                    direction: OffsetOrder::OutsideIn,
-                    cut_direction: match ss.shallow.direction {
-                        ParallelDirection::Conventional => CutDirection::Conventional,
-                        _ => CutDirection::Climb,
-                    },
-                    continuous: false,
-                }
-                .runs(&pl, &shallow_region, None)
-                .0
+        let mut diags = std::mem::take(&mut st.diags);
+        let (skin, mut shallow) = match ss.shallow.pattern {
+            ShallowPattern::Parallel => {
+                // Shallow region from a probe parallel.
+                let probe = Sampler {
+                    max_slope: theta,
+                    ..pl
+                };
+                let strips: Vec<Region2> = parallel_runs(
+                    &probe,
+                    &base,
+                    0.0,
+                    s,
+                    PassLayout::Even,
+                    ParallelDirection::Conventional,
+                )
+                .iter()
+                .filter_map(|r| strip(&r.pts, 0.5 * s))
+                .collect();
+                let shallow_region = union_all(strips).offset(ss.overlap).intersect(&base);
+                let runs = parallel_runs(
+                    &pl,
+                    &shallow_region,
+                    ss.shallow.pass_angle_deg,
+                    s,
+                    st.params.passes.pass_layout,
+                    ss.shallow.direction,
+                );
+                (None, runs)
             }
+            ShallowPattern::Scallop => Loops {
+                stepover: s,
+                direction: OffsetOrder::OutsideIn,
+                cut_direction: match ss.shallow.direction {
+                    ParallelDirection::Conventional => CutDirection::Conventional,
+                    _ => CutDirection::Climb,
+                },
+                continuous: false,
+            }
+            .runs(
+                &st,
+                &touch,
+                Slopes {
+                    min: 0.0,
+                    max: theta,
+                    overlap: ss.overlap,
+                },
+                input.monitor,
+                &steps,
+                of_scallop,
+            ),
+        };
+        let way = |a: Point3, b: Point3| match &skin {
+            Some(skin) => link(skin, &wide, a, b),
+            None => pl.follow(a, b),
         };
         // Pass numbers apart from the steep ones.
         let base_id = lr.runs.iter().map(|r| r.pass).max().unwrap_or(0) + 1;
@@ -132,7 +149,6 @@ impl ToolpathType for SteepAndShallow {
             RegionOrder::SteepFirst => lr.runs.into_iter().chain(shallow).collect(),
             RegionOrder::ShallowFirst => shallow.into_iter().chain(lr.runs).collect(),
         };
-        let mut diags = std::mem::take(&mut st.diags);
         diags.extend(outline_lost("steep_and_shallow", &lr.stops));
         diags.extend(pocket_missed("steep_and_shallow", &lr.missed));
         if runs.is_empty() {
@@ -151,6 +167,7 @@ impl ToolpathType for SteepAndShallow {
             diags,
             "steep_and_shallow",
             Some(&clear),
+            Some(&way),
             None,
             Some(&steps),
         )

@@ -4,7 +4,7 @@
 
 Type id `steep_and_shallow` · category: 3-D finishing · runs in Setups of kind: three_axis, indexed
 
-Splits the model by slope: level-by-level passes on the steep parts and parallel or scallop passes on the shallow parts. A finishing type.
+Splits the model by slope: level-by-level passes on the steep parts and parallel or scallop passes on the shallow parts. The scallop pattern is rings that follow the outline of the shallow parts, evenly spaced along the surface. A finishing type.
 
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Follows the surface of the model: stock to leave is measured along the surface normal.

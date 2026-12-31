@@ -165,7 +165,10 @@ the tool retracts to the toolpath's own top (its clearance, or clearance radius)
 (turning A in a rotary Setup) and plunges at the plunge feed; straight up and down is clear where
 its ends are. One warning `cam.collision.trimmed` per part (holder; flute or shank) gives the
 number of places, the length of cutting moves left out, the first place, and the stick-out (holder)
-or flute length that would clear every place, rounded up to 0.1 mm. When the check runs, the type's
+or flute length that would clear every place, rounded up to 0.1 mm. Where a quarter or more of the
+cutting is left out, `cam.collision.mostly_left_out` comes first, with the share and what to do
+(#268); when that is in more than 1000 places too, every gap is crossed at the toolpath's top, as
+such a toolpath is of no use and the lowest way over each gap takes long to find. When the check runs, the type's
 progress fills 90 % of the bar and the check the rest. Viewport markers for the zones are not built.
 The parts are checked against the Setup's stock too (D07 §6 as built): the toolpath's in-process
 stock where it is given one (a child Setup's carried stock), else the stock box, or in a rotary

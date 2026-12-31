@@ -302,6 +302,11 @@ fn the_total_is_fixed() {
             "threshold_deg = 30\nsteep = { step_down = 4, scallop_height = 0.05 }\n\
              shallow = { stepover = 3 }",
         ),
+        (
+            "steep_and_shallow",
+            "threshold_deg = 30\nsteep = { step_down = 4 }\n\
+             shallow = { pattern = \"scallop\", stepover = 2 }",
+        ),
     ] {
         let t = finish::tp(kind, "b6", &format!("[passes]\n{passes}\n"));
         check_bar(kind, 20, 0.5, &on_model(&g, &t));
@@ -335,6 +340,13 @@ fn waterline_types_report_and_cancel_inside_their_levels() {
         "[passes]\nthreshold_deg = 30\nsteep = { step_down = 2 }\nshallow = { stepover = 1.5 }\n",
     );
     check_family("steep_and_shallow", 20, &on_model(&g, &sns));
+    let rings = finish::tp(
+        "steep_and_shallow",
+        "b6",
+        "[passes]\nthreshold_deg = 30\nsteep = { step_down = 2 }\n\
+         shallow = { pattern = \"scallop\", stepover = 1.5 }\n",
+    );
+    check_family("steep_and_shallow scallop", 20, &on_model(&g, &rings));
 }
 
 /// Counts the checks made at each step of the progress.

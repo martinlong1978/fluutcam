@@ -91,11 +91,27 @@ enum Points {
     /// Level chords are a waterline's (contour points, not drops) and are
     /// left out.
     Waterline,
-    /// A `scallop` loop starts at its point nearest the end of the last
-    /// loop and a `continuous` one ends one step early: those points are
-    /// put on an accepted chord, not dropped (as before adaptive sampling);
-    /// they must be within `tol` of the drop along the contact normal.
-    LoopEnds,
+    /// `scallop` goes along walls too, where a place beside the wall is on
+    /// the CL surface and is not a drop: every point and chord must be near
+    /// that surface ([`beside`]) and not into the part. A loop starts at its
+    /// point nearest the end of the last loop and a `continuous` one ends one
+    /// step early: those points are put on an accepted chord.
+    Surface,
+}
+
+/// Whether the CL surface, with its upright parts, is within `d` of `x`,
+/// which is above the drop there: some place within `d`, to the side or
+/// down, is on it or below it.
+fn beside(q: &SurfaceQuery, x: Point3, d: f64) -> bool {
+    use std::f64::consts::PI;
+    (0..32).any(|k| {
+        let (s, c) = libm::sincos(f64::from(k) * PI / 16.0);
+        (0..8).any(|i| {
+            let (down, side) = libm::sincos(f64::from(i) * PI / 16.0);
+            let y = x + Vec3::new(c * side, s * side, -down) * d;
+            q.drop(y.x(), y.y()).is_some_and(|h| h.tip >= y.z())
+        })
+    })
 }
 
 /// Every end of a cut segment is a real drop (see [`Points`]); every cut
@@ -135,8 +151,11 @@ fn check(
             let off = (z - p.z()).abs();
             if off > 1e-9 {
                 placed += 1;
+                let near = off * libm::cos(slope) <= tol
+                    || p.z() > z && beside(&q, p, tol)
+                    || p.z() < z && shallower(g, t, p, tol);
                 assert!(
-                    points == Points::LoopEnds && off * libm::cos(slope) <= tol,
+                    points == Points::Surface && near,
                     "{what}: cut point {p:?} is not a drop ({z})"
                 );
             }
@@ -159,7 +178,9 @@ fn check(
             let dev = (z - x.z()) / libm::sqrt(1.0 + grad * grad);
             let lim = BOUND * tol;
             assert!(
-                dev.abs() <= lim || dev > 0.0 && shallower(g, t, x, lim),
+                dev.abs() <= lim
+                    || dev > 0.0 && shallower(g, t, x, lim)
+                    || dev < 0.0 && points == Points::Surface && beside(&q, x, lim),
                 "{what}: chord {a:?}..{b:?} is {dev:.6} off the drop at {f}"
             );
             worst = worst.max(dev.abs().min(lim));
@@ -204,7 +225,7 @@ fn all_tools_with(g: &SetupGeometry, name: &str, depth: bool) {
             let r = run(g, &t);
             let what = format!("{name} {kind} {tl} {groups:?}");
             let pts = if kind == "scallop" {
-                Points::LoopEnds
+                Points::Surface
             } else {
                 Points::Drops
             };
@@ -269,7 +290,7 @@ machining_tolerance = 0.02
 stepover = 2
 continuous = true
 ",
-            Points::LoopEnds,
+            Points::Surface,
         ),
         (
             &dome,

@@ -280,6 +280,14 @@ match = "cam.engrave.medial_axis"
 text = "FluutCAM could not work out a safe V-carving path for the shape, so it made none. Look at the place the message gives for curves that cross, lie on each other or are drawn twice. If there are none, please report the drawing as an issue."
 
 [[advice]]
+match = "cam.collision.mostly_left_out"
+text = "A quarter of the cutting or more is left out, because a part of the tool that does not cut would go into the stock or the model. The result is not a finished part. When the stock is in the way, clear it there first with a roughing toolpath: the tool then has room beside the walls. Or use a tool that is long enough: the message says how long. When the model is in the way, only a longer tool or another Setup helps. The warning after it (`cam.collision.trimmed`) gives the places and the length of what is left out."
+
+[[advice]]
+match = "cam.scallop.empty"
+text = "The tool touches no picked face where it may cut, so there is no path. Pick faces that can be reached from above, or check the slope limits, the heights and the boundary."
+
+[[advice]]
 match = "cam.collision.trimmed"
 text = "Part of the tool that does not cut (the holder, a shank wider than the cutter, or the cutter above its flute length) would have touched the model or the stock, so those cutting moves were left out and the tool goes round them above the part, and material is left there. The stock is what the earlier toolpaths and this toolpath's own earlier passes left. The cutter above its flute length may touch a wall of the stock; it is named here only where it would go into the stock, for example because the step-down is more than the flutes, or an earlier toolpath left stock on the wall. A drilled hole is left out whole, not made less deep. Use a tool that sticks out at least as far as the message says (its overall length) or has longer flutes, cut the stock there first with another toolpath, or machine that area from another Setup."
 

@@ -430,12 +430,12 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Click **Calculate all**.
   2. Select "Waterline" and open the **Messages** tab.
   3. Look at the toolpath in the viewport.
-- **Expected:** "Waterline" has the amber warning icon and the warning `cam.collision.trimmed`: "the holder would touch the model and the stock in 44 places: 2053.2 mm of cutting moves were left out and linked round above the part, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 27.0 mm would clear it". Only the rings near the top of the dome are cut; lower down, where the holder would meet the dome or the stock round the rings, the moves are left out. Between the pieces the tool lifts only as high as the holder needs to clear the dome and the stock, moves across, and comes back down; it goes up to the clearance height only where nothing lower clears. No move is kept where the holder would touch the stock, and the warning has no "may touch" part. "Flats", "Spiral dome" and "Steep and shallow" have the same kind of warning; "Scallop dome" has none.
+- **Expected:** "Waterline" has the amber warning icon and two warnings. The first is `cam.collision.mostly_left_out`: "93 % of the cutting is left out, because the holder would touch stock that is still there: clear the stock there first with a roughing toolpath, or use a tool with a stick-out (overall length) of at least 27.0 mm". The second is `cam.collision.trimmed`: "the holder would touch the model and the stock in 44 places: 2053.2 mm of cutting moves were left out and linked round above the part, the first at (40.484, 22.526, -9.000); a stick-out (overall length) of at least 27.0 mm would clear it". Only the rings near the top of the dome are cut; lower down, where the holder would meet the dome or the stock round the rings, the moves are left out. Between the pieces the tool lifts only as high as the holder needs to clear the dome and the stock, moves across, and comes back down; it goes up to the clearance height only where nothing lower clears. No move is kept where the holder would touch the stock, and the warning has no "may touch" part. "Flats" and "Steep and shallow" have the same two kinds of warning, and "Spiral dome" only the second, because little of it is left out; "Scallop dome" has none.
 - [ ] Pass
 
 ### UAT-TP-44 Enough stick-out changes nothing
 
-- **Preconditions:** UAT-TP-43 done. Note the cut length of each toolpath before the change: calculate the original `dome` project with `fluut calc dome.fluut` (Waterline 2293.8 mm, Flats 2003.6 mm, Spiral dome 588.7 mm, Scallop dome 365.3 mm, Steep and shallow 4259.8 mm).
+- **Preconditions:** UAT-TP-43 done. Note the cut length of each toolpath before the change: calculate the original `dome` project with `fluut calc dome.fluut` (Waterline 2293.8 mm, Flats 2003.6 mm, Spiral dome 588.7 mm, Scallop dome 369.1 mm, Steep and shallow 4259.8 mm).
 - **Steps:**
   1. Close the project. In the work folder's `tools/shop.toml` change both `overall_length = 8` to `overall_length = 30` and save.
   2. Open `dome.fluut` again and click **Calculate all**.
@@ -450,7 +450,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Click **Calculate all** and read the messages of each toolpath.
   2. Select "Small diameter" and look at it in the viewport, wrapped round the part.
   3. Click **Cancel** while it calculates once more (change its **Advance** to force a new calculation).
-- **Expected:** "Rotary rough", "Square finish" and "Small diameter" have the warning `cam.collision.trimmed`; "Small diameter"'s says "the holder would touch the model and the stock in 90 places: 657.2 mm of cutting moves were left out and linked round above the part, the first at X 60.060, A 21.5° at radius 8.000; a stick-out (overall length) of at least 7.3 mm would clear it". (7.3 mm, not 9.0 mm: the stock is what "Rotary rough" and "Square finish" left, not the uncut Ø34 cylinder.) "Large diameter" has no such warning. On "Small diameter" the spiral is broken where the square's corners, and the stock the trimmed "Rotary rough" left beside them, come up under the holder, and between the pieces the tool goes out only as far as the holder needs to clear the square and the stock round it (below the clearance radius), turning A on the way. In step 3 the status bar says "Cancelled" within about a second.
+- **Expected:** "Rotary rough", "Square finish" and "Small diameter" have the warning `cam.collision.trimmed`; "Small diameter" has `cam.collision.mostly_left_out` with 65 % before it. Its `cam.collision.trimmed` says "the holder would touch the model and the stock in 90 places: 657.2 mm of cutting moves were left out and linked round above the part, the first at X 60.060, A 21.5° at radius 8.000; a stick-out (overall length) of at least 7.3 mm would clear it". (7.3 mm, not 9.0 mm: the stock is what "Rotary rough" and "Square finish" left, not the uncut Ø34 cylinder.) "Large diameter" has no such warning. On "Small diameter" the spiral is broken where the square's corners, and the stock the trimmed "Rotary rough" left beside them, come up under the holder, and between the pieces the tool goes out only as far as the holder needs to clear the square and the stock round it (below the clearance radius), turning A on the way. In step 3 the status bar says "Cancelled" within about a second.
 - [ ] Pass
 
 ### UAT-TP-46 A holder that clears the model is trimmed at the stock
@@ -460,7 +460,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. In the `dome` work folder's `tools/shop.toml` change both `overall_length = 30` to `overall_length = 18`, save, open `dome.fluut` again and click **Calculate all**. (18 mm clears the dome itself.)
   2. Select "Waterline" and open the **Messages** tab.
   3. In the `shaft` work folder's `tools/shop.toml` change both `overall_length = 5` to `overall_length = 9`, save, open `shaft.fluut` again and click **Calculate all**.
-- **Expected:** In step 2, "Waterline" has the warning "the holder would touch the stock in 46 places: 1590.4 mm of cutting moves were left out and linked round above the part, the first at (39.926, 20.884, -19.000); a stick-out (overall length) of at least 29.0 mm would clear it": the stock is 1 mm above the dome, and outside the rings the waterline cuts it is still there when the holder comes down. The message names only the stock, not the model. `fluut calc dome.fluut` gives Waterline 680.2 mm, Flats 503.0 mm, Spiral dome 590.5 mm, Scallop dome 365.3 mm and Steep and shallow 1501.3 mm. "Flats" and "Steep and shallow" have a warning that names only the stock too; "Spiral dome" and "Scallop dome" have none. In step 3 no toolpath of `shaft` has the warning `cam.collision.trimmed` (9 mm reaches from the Ø16 part to the Ø34 stock cylinder), and `fluut calc shaft.fluut` gives the same cut lengths as the original project (Rotary rough 4275.5 mm, Square finish 994.4 mm, Large diameter 1356.8 mm, Small diameter 1031.5 mm).
+- **Expected:** In step 2, "Waterline" has the warning that 72 % of the cutting is left out, and after it "the holder would touch the stock in 46 places: 1590.4 mm of cutting moves were left out and linked round above the part, the first at (39.926, 20.884, -19.000); a stick-out (overall length) of at least 29.0 mm would clear it": the stock is 1 mm above the dome, and outside the rings the waterline cuts it is still there when the holder comes down. The message names only the stock, not the model. `fluut calc dome.fluut` gives Waterline 680.2 mm, Flats 503.0 mm, Spiral dome 590.5 mm, Scallop dome 369.1 mm and Steep and shallow 1501.3 mm. "Flats" and "Steep and shallow" have a warning that names only the stock too; "Spiral dome" and "Scallop dome" have none. In step 3 no toolpath of `shaft` has the warning `cam.collision.trimmed` (9 mm reaches from the Ø16 part to the Ø34 stock cylinder), and `fluut calc shaft.fluut` gives the same cut lengths as the original project (Rotary rough 4275.5 mm, Square finish 994.4 mm, Large diameter 1356.8 mm, Small diameter 1031.5 mm).
 - [ ] Pass
 
 ### UAT-TP-47 A second finishing toolpath sees the first
@@ -470,7 +470,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Turn off "Waterline" and "Flats" (right-click each in the Browser, **Disable**) and click **Calculate all**. Run `fluut calc dome.fluut` in the work folder after saving, and note the cut length of "Spiral dome".
   2. Turn "Waterline" and "Flats" on again, save, and click **Calculate all**. Run `fluut calc dome.fluut` again.
   3. Select "Waterline", change its **Step down** and look at the Browser.
-- **Expected:** In step 1 "Spiral dome" has a cut length of 603.2 mm; in step 2 588.7 mm: it feeds down to its entries from above what the waterline and the flats left, not from above the uncut block, so 14.5 mm less of it is spent feeding through air. Its passes over the dome are the same. "Scallop dome" (365.3 mm) and "Steep and shallow" (4259.8 mm) do not change. In step 3 "Flats", "Spiral dome", "Scallop dome" and "Steep and shallow" are all marked out of date, as well as "Waterline": every toolpath after it depends on the stock it leaves.
+- **Expected:** In step 1 "Spiral dome" has a cut length of 603.2 mm; in step 2 588.7 mm: it feeds down to its entries from above what the waterline and the flats left, not from above the uncut block, so 14.5 mm less of it is spent feeding through air. Its passes over the dome are the same. "Scallop dome" (369.1 mm) and "Steep and shallow" (4259.8 mm) do not change. In step 3 "Flats", "Spiral dome", "Scallop dome" and "Steep and shallow" are all marked out of date, as well as "Waterline": every toolpath after it depends on the stock it leaves.
 - [ ] Pass
 
 ### UAT-TP-48 A rotary toolpath sees the rough before it
@@ -1749,4 +1749,51 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Add a second **2D pocket** from there to the floor, with **Step-down** 5 mm and **Stock to leave** 0 mm. Calculate both.
   3. Set **Stock to leave** of the second to 0.3 mm too and calculate again.
 - **Expected:** After step 2 the second pocket has the warning `cam.collision.trimmed`: along the walls the shank would go 0.3 mm into the stock above. After step 3 it has none.
+- [ ] Pass
+
+### UAT-TP-240 A Scallop of the rounded edges of a large part
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`). Its **Scallop 1** has the four rounded faces round the top edge of the body picked.
+- **Steps:**
+  1. Turn off all toolpaths but **Scallop 1** (right-click each, **Disable**) and click **Calculate all**. Watch the progress bar.
+  2. Look at the path from above and from the side.
+  3. Simulate the Setup.
+- **Expected:** The calculation ends in about a minute and a half on a computer with 12 threads, and the bar moves all the time. The path is long closed rings round the body on the picked faces, evenly spaced on the flat and on the steep part of the rounding. There are none on the flat top and none on the wall below. The cut length is about 86 m. The warning `cam.collision.trimmed` says that a few metres of it are left out, because the stock beside the body still stands higher than the flutes reach; after a roughing toolpath over the whole body it is gone. The simulation finds no gouge and no collision.
+- [ ] Pass
+
+### UAT-TP-241 Rings follow the picked faces, not the box round them
+
+- **Preconditions:** A model with a flat top that has holes, and a second flat face apart from it, in a 3-axis Setup with stock.
+- **Steps:**
+  1. Add a **Scallop** with a 6 mm ball end mill and pick the top face. Calculate, and look at it from above.
+  2. Pick the second face too and calculate again.
+  3. Remove the picks and calculate again.
+- **Expected:** Step 1: the rings follow the outline of the face and the outline of each hole, and meet in the middle. The tool does not go down into the holes. Step 2: both faces have rings of their own, and nothing between them is cut. Step 3: the rings cover the whole model.
+- [ ] Pass
+
+### UAT-TP-242 Cancel a Scallop at any moment
+
+- **Preconditions:** As UAT-TP-240.
+- **Steps:**
+  1. Calculate **Scallop 1**, and click **Cancel** when the bar is at about 10%.
+  2. Do the same at about 40%, 60% and 90%.
+- **Expected:** Each time the status bar says "Cancelled" within about a second, and the toolpath has no path.
+- [ ] Pass
+
+### UAT-TP-243 Steep and shallow with the pattern scallop
+
+- **Preconditions:** The `dome` project.
+- **Steps:**
+  1. Select "Steep and shallow", set **Pattern** of the shallow part to `scallop` and **Direction** to `climb`, and calculate.
+  2. Look at it from above and from the side.
+- **Expected:** The shallow part has rings that follow its outline, the last pass of the steep part, evenly spaced along the surface. No strip between the two parts is left out.
+- [ ] Pass
+
+### UAT-TP-244 Most of the cutting is left out
+
+- **Preconditions:** As UAT-TP-43: the `dome` project with a holder that sits 8 mm above the tip of the tool.
+- **Steps:**
+  1. Click **Calculate all**. Hold the pointer on the amber triangle beside "Waterline" in the Browser.
+  2. Select "Waterline" and read the top of the inspector and the **Messages** tab.
+- **Expected:** The first message, `cam.collision.mostly_left_out`, says how much of the cutting is left out in percent, that the holder is the reason, and what to do. The message `cam.collision.trimmed` with the places comes after it. A toolpath of which only a small part is left out has the second message only.
 - [ ] Pass
