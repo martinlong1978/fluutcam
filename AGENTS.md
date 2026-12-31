@@ -82,7 +82,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 - Version numbers live in `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`, the golden files and the metainfo release entry.
 - Each release has its notes in `docs/releases/<version>.md`; the draft release begins with them, and a tag without the file fails.
 - The release workflow builds the packages and runs no tests: tag only a commit whose CI run is green. CI does not run on tags, and skips the tests of files that have a green run already.
-- The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and variables, Actions, Variables) skips the macOS jobs of CI and of the release; unset it to run them again.
+- The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and variables, Actions, Variables) skips the macOS jobs of CI and of the release; unset it to run them again. A tag builds the macOS packages. The macOS tests run only when CI is started by hand on a branch (`gh workflow run ci.yml --ref <branch>`), never on a push or a pull request.
 - Release channels are beta and stable. Flathub carries stable only.
 - The release workflow builds the MSI, signs it, writes `SHA256SUMS` and `releases-*.json`, and makes a draft release. The minisign signatures are checked against `packaging/minisign.pub`.
 
