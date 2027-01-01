@@ -253,7 +253,8 @@ bundle like the others and is only on that release page.
 A second run goes on where an earlier one stopped: a tag of the nightly without a release is released again, and a
 published release without the commit on `main` gets it. A draft of a tag that a person pushed is never published by
 the nightly. To build newer code after a release that failed because of the code, delete its tag. The repository
-variable `SKIP_NIGHTLY` set to `true` stops the nightly; a run by hand is a dry run unless told otherwise.
+variable `SKIP_NIGHTLY` set to `true` stops the nightly, but not a dry run; a run by hand is a dry run unless told
+otherwise.
 
 **Notes.** Each branch adds its lines to `docs/releases/next.md`, in the blocks between `<!-- clear:... -->` and
 `<!-- /clear -->`, which are cleared after a release; the text outside them stays. When no branch added a line to

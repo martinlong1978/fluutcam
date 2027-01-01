@@ -8,7 +8,8 @@
 # the commit on main with the next version. A second run goes on where an
 # earlier one stopped (xtask/src/nightly.rs).
 #
-# Set the repository variable SKIP_NIGHTLY to "true" to stop it. No secret or
+# Set the repository variable SKIP_NIGHTLY to "true" to stop it; a dry run by
+# hand still works. No secret or
 # personal token beyond those of release.yml.
 
 name: Nightly
@@ -35,7 +36,9 @@ env:
 
 jobs:
   pick:
-    if: github.repository == 'martinlong1978/fluutcam' && vars.SKIP_NIGHTLY != 'true'
+    if: >-
+      github.repository == 'martinlong1978/fluutcam'
+      && (vars.SKIP_NIGHTLY != 'true' || (github.event_name == 'workflow_dispatch' && inputs.dry_run))
     runs-on: ubuntu-latest
     permissions:
       contents: read
