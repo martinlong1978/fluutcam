@@ -260,7 +260,10 @@ impl InlayVm {
             if *key == "stepover"
                 && let Some(most) = fit.as_ref().map(most_stepover)
             {
-                let preset = cx.preset("stepover");
+                // The V tool's own: not the roughing value.
+                let preset = (cx.tool)
+                    .and_then(|t| t.preset(cx.material))
+                    .and_then(|p| p.stepover);
                 if !f.set && preset.is_none_or(|p| p > most) {
                     out.row.value = num_text(most, FieldKind::Length, unit_of(s));
                 }

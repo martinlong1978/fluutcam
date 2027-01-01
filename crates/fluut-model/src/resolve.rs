@@ -6,7 +6,7 @@
 
 use crate::diag::Diagnostic;
 use crate::params::{HeightSpec, PValue, Params, Sel, ToolpathTypeId};
-use crate::tools::Tool;
+use crate::tools::{Tool, ToolShape};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Coolant {
@@ -1003,6 +1003,43 @@ impl ResolvedParams {
     }
 }
 
+/// Whether a toolpath of `kind` with a tool of `shape` takes the roughing
+/// stepover of the preset, when it has one (#246).
+///
+/// 3-D pocket and rotary rough take the bulk of the material. 2-D pocket and
+/// face clear too, and a flat or bull nose tool leaves a flat floor with a
+/// wide stepover; a ball leaves ridges on that floor, which only a fine
+/// stepover keeps low, so it keeps the general one. The tools for the flat
+/// areas of a V-carving cut 2-D pockets, so engrave goes with them (the V
+/// tool's own stepover is not from a preset). All other types finish.
+/// The optimised load types have their own value, `optimal_load`.
+pub fn takes_rough_stepover(kind: ToolpathTypeId, shape: ToolShape) -> bool {
+    match kind {
+        ToolpathTypeId::Pocket3d | ToolpathTypeId::RotaryRough => true,
+        ToolpathTypeId::Pocket2d | ToolpathTypeId::Face | ToolpathTypeId::Engrave => {
+            shape != ToolShape::Ball
+        }
+        _ => false,
+    }
+}
+
+/// The preset value that a toolpath of `kind` takes for `key` when nothing is
+/// typed: `stepover_rough` in place of `stepover` where it applies and the
+/// preset has one, else `key`.
+pub fn preset_key(
+    kind: ToolpathTypeId,
+    tool: &Tool,
+    material: Option<&str>,
+    key: &'static str,
+) -> &'static str {
+    let rough = key == "stepover"
+        && takes_rough_stepover(kind, tool.shape)
+        && tool
+            .preset(material)
+            .is_some_and(|p| p.stepover_rough.is_some());
+    if rough { "stepover_rough" } else { key }
+}
+
 /// Reads local values with fallbacks.
 struct Get<'a> {
     p: &'a Params,
@@ -1019,10 +1056,13 @@ impl Get<'_> {
         self.num(path).unwrap_or(d)
     }
 
-    /// Local value, else the preset value `key`.
-    fn or_preset(&self, path: &str, key: &str) -> Option<f64> {
-        self.num(path)
-            .or_else(|| self.tool.preset(self.material)?.get(key))
+    /// Local value, else the preset value `key`, or the one that stands in
+    /// for it for this type ([`preset_key`]).
+    fn or_preset(&self, path: &str, key: &'static str) -> Option<f64> {
+        self.num(path).or_else(|| {
+            let key = preset_key(self.p.kind(), self.tool, self.material, key);
+            self.tool.preset(self.material)?.get(key)
+        })
     }
 
     fn int(&self, path: &str) -> Option<i64> {

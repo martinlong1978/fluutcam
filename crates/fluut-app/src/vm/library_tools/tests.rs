@@ -208,6 +208,30 @@ fn a_tool_is_edited_saved_and_the_comments_stay() {
 }
 
 #[test]
+fn the_roughing_stepover_is_shown_saved_and_cleared() {
+    let (p, u) = folders("rough", &[("shop.toml", SHOP)], &[]);
+    let field = ToolField::Preset(0, PresetField::StepoverRough);
+    assert_eq!(field.unit(), "mm");
+    for (typed, want) in [("1.75", Some(1.75)), ("", None)] {
+        let e = entries(&p, &u);
+        let rows = rows(&e);
+        let mut ed = editor(&rows, &e, "shop/bits", "flat-6");
+        ed.edit(field, |f| {
+            let texts = &mut f.presets[0].texts;
+            texts.insert(PresetField::StepoverRough, typed.into());
+        });
+        let file = ed.save().unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.contains("stepover_rough"), want.is_some(), "{text}");
+        let lib = ToolLibrary::parse(&text).unwrap().0;
+        let t = lib.tool("flat-6").unwrap();
+        assert_eq!(t.presets[0].stepover_rough, want);
+        let form = ToolForm::of(t);
+        assert_eq!(form.text(field), Some(typed));
+    }
+}
+
+#[test]
 fn a_wrong_entry_has_its_error_and_is_not_saved() {
     let (p, u) = folders("wrong", &[("shop.toml", SHOP)], &[]);
     let e = entries(&p, &u);

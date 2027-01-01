@@ -107,7 +107,12 @@ pub struct Preset {
     pub rpm: Option<f64>,
     pub feed: Option<f64>,
     pub plunge: Option<f64>,
+    /// The stepover of finishing types, and of the others when the preset
+    /// has no `stepover_rough`.
     pub stepover: Option<f64>,
+    /// The stepover of the types that rough or clear (#246), see
+    /// [`crate::resolve::takes_rough_stepover`].
+    pub stepover_rough: Option<f64>,
     pub step_down: Option<f64>,
     /// Radial width of cut for optimised-load types (D15b §9, decision 1).
     pub optimal_load: Option<f64>,
@@ -121,6 +126,7 @@ impl Preset {
             "feed" => self.feed,
             "plunge" => self.plunge,
             "stepover" => self.stepover,
+            "stepover_rough" => self.stepover_rough,
             "step_down" => self.step_down,
             "optimal_load" => self.optimal_load,
             _ => None,

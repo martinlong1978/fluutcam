@@ -163,6 +163,7 @@ fn put_presets(t: &mut Table, presets: &[Preset]) {
             ("feed", e.feed),
             ("plunge", e.plunge),
             ("stepover", e.stepover),
+            ("stepover_rough", e.stepover_rough),
             ("step_down", e.step_down),
             ("optimal_load", e.optimal_load),
         ] {
