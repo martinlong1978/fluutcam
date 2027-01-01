@@ -38,7 +38,7 @@ use crate::region::{Region2, RegionFailure, at_height};
 use crate::section::Sectioner;
 use crate::stock::{StockFrame, rest_level};
 use crate::toolpath::StrategyInput;
-use fluut_geom::{Point2, Vec2};
+use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::tools::{Tool, ToolShape};
 
@@ -431,8 +431,10 @@ impl Ground {
 
 /// Material that stands beside a floor because the passes on both sides do not
 /// meet over it.
+#[derive(Debug)]
 struct Rib {
-    area: Region2,
+    /// The lines across it, each with its middle.
+    across: Vec<(Point2, Point2, Point2)>,
     wide: f64,
     at: Point2,
     z: f64,
@@ -440,47 +442,128 @@ struct Rib {
     level: bool,
 }
 
-/// The widest place where two sides of `a` that the tool made, the edge of
-/// `swept`, are opposite each other with nothing but `a` between them: its
-/// middle, and the width of the largest circle round it.
-fn between(a: &Region2, swept: &Region2) -> Option<(f64, Point2)> {
-    const ON: f64 = 0.05;
-    let mut best: Option<(f64, Point2)> = None;
-    for s in a.segs() {
-        let n = (s.length() / 0.5).ceil().clamp(1.0, 200.0) as usize;
-        for i in 0..n {
-            let t = (i as f64 + 0.5) / n as f64;
-            let p = s.point_at(t);
-            if swept.boundary_distance(p) > ON {
-                continue;
-            }
-            // The material is on the left of its outline.
-            let inward = crate::path2::left(crate::path2::seg_tangent(&s, t));
-            let from = p + inward * 1e-4;
-            let across = a.clip_line(from, inward);
-            let Some((_, w)) = across.into_iter().find(|(t0, t1)| *t0 <= 0.0 && *t1 > 0.0) else {
-                continue;
-            };
-            let q = from + inward * w;
-            let mid = p + inward * (0.5 * w);
-            let wide = 2.0 * a.boundary_distance(mid);
-            if best.is_some_and(|b| b.0 >= wide - 1e-3) || swept.boundary_distance(q) > ON {
-                continue;
-            }
-            // The side over there looks back.
-            let back = (a.segs())
-                .map(|s| (s, crate::path2::seg_closest(&s, q)))
-                .min_by(|x, y| {
-                    let d = |(s, t): &(crate::region::Seg2, f64)| s.point_at(*t).distance(q);
-                    d(x).total_cmp(&d(y))
-                })
-                .map(|(s, t)| crate::path2::left(crate::path2::seg_tangent(&s, t)));
-            if back.is_some_and(|b| b.dot(inward) < -0.5) {
-                best = Some((wide, mid));
+impl Rib {
+    fn bbox(&self) -> (Point2, Point2) {
+        let ends = self.across.iter().flat_map(|(p, q, _)| [*p, *q]);
+        ends.fold(
+            (
+                Point2::new(f64::INFINITY, f64::INFINITY),
+                Point2::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+            ),
+            |(lo, hi), p| {
+                (
+                    Point2::new(lo.x().min(p.x()), lo.y().min(p.y())),
+                    Point2::new(hi.x().max(p.x()), hi.y().max(p.y())),
+                )
+            },
+        )
+    }
+
+    fn area(&self) -> f64 {
+        let (lo, hi) = self.bbox();
+        (hi.x() - lo.x()) * (hi.y() - lo.y())
+    }
+
+    /// Whether some lines of both are as near as `by`.
+    fn meets(&self, o: &Rib, by: f64) -> bool {
+        let near = |p: &(Point2, Point2, Point2)| o.across.iter().any(|q| p.2.distance(q.2) < by);
+        self.across.iter().any(near)
+    }
+
+    fn take(&mut self, o: Rib) {
+        if o.wide > self.wide {
+            (self.wide, self.at) = (o.wide, o.at);
+        }
+        self.across.extend(o.across);
+        self.level |= o.level;
+        for f in o.faces {
+            if !self.faces.contains(&f) {
+                self.faces.push(f);
             }
         }
     }
-    best
+}
+
+/// How far apart the lines across a rib are, mm.
+const LINES: f64 = 0.5;
+
+/// The ribs in the area `a`: where two sides of it that the tool made, the
+/// edge of `swept`, are opposite each other with nothing but `a` between them.
+/// The width is that of the largest circle there. A rib is longer than it is
+/// wide, unless it is most of the area: a notch between two passes that go past
+/// the same edge is none.
+fn between(a: &Region2, swept: &Region2) -> Vec<Rib> {
+    const ON: f64 = 0.05;
+    let mut runs: Vec<(f64, Rib)> = Vec::new();
+    let mut go_on = false;
+    for s in a.segs() {
+        let n = (s.length() / LINES).ceil().clamp(1.0, 4000.0) as usize;
+        for i in 0..n {
+            let line = || {
+                let t = (i as f64 + 0.5) / n as f64;
+                let p = s.point_at(t);
+                if swept.boundary_distance(p) > ON {
+                    return None;
+                }
+                // The material is on the left of its outline.
+                let inward = crate::path2::left(crate::path2::seg_tangent(&s, t));
+                let from = p + inward * 1e-4;
+                let across = a.clip_line(from, inward);
+                let (_, w) = (across.into_iter()).find(|(t0, t1)| *t0 <= 0.0 && *t1 > 0.0)?;
+                let q = from + inward * w;
+                if swept.boundary_distance(q) > ON {
+                    return None;
+                }
+                // The side over there looks back.
+                let (_, other, t) = (a.segs())
+                    .map(|s| {
+                        let t = crate::path2::seg_closest(&s, q);
+                        (s.point_at(t).distance(q), s, t)
+                    })
+                    .min_by(|x, y| x.0.total_cmp(&y.0))?;
+                let back = crate::path2::left(crate::path2::seg_tangent(&other, t));
+                (back.dot(inward) < -0.7).then_some((p, q, p + inward * (0.5 * w)))
+            };
+            let Some((p, q, mid)) = line() else {
+                go_on = false;
+                continue;
+            };
+            let wide = 2.0 * a.boundary_distance(mid);
+            let long = s.length() / n as f64;
+            match runs.last_mut().filter(|_| go_on) {
+                Some((l, r)) => {
+                    *l += long;
+                    r.across.push((p, q, mid));
+                    if wide > r.wide {
+                        (r.wide, r.at) = (wide, mid);
+                    }
+                }
+                None => runs.push((
+                    long,
+                    Rib {
+                        across: vec![(p, q, mid)],
+                        wide,
+                        at: mid,
+                        z: 0.0,
+                        faces: Vec::new(),
+                        level: false,
+                    },
+                )),
+            }
+            go_on = true;
+        }
+    }
+    // Each rib is seen from both of its sides.
+    let all: f64 = runs.iter().map(|(l, r)| 0.5 * l * r.wide).sum();
+    let most = a.area() < 2.0 * all;
+    let mut out: Vec<Rib> = Vec::new();
+    for (_, r) in runs.into_iter().filter(|(l, r)| most || *l > r.wide) {
+        match out.iter_mut().find(|o| o.meets(&r, 3.0 * LINES)) {
+            Some(o) => o.take(r),
+            None => out.push(r),
+        }
+    }
+    out
 }
 
 /// The warning about material that the tool leaves standing over lower ground
@@ -524,12 +607,9 @@ pub(crate) fn ribs(
         });
         match more {
             Ok(more) => {
+                // One that goes on below a higher floor is there once.
                 for r in more {
-                    let same = |o: &Rib| {
-                        o.area.boundary_distance(r.at) < tol
-                            || o.area.contains(r.at) != crate::region::Inside::Out
-                    };
-                    if !found.iter().any(same) {
+                    if !found.iter().any(|o| o.meets(&r, 3.0 * LINES)) {
                         found.push(r);
                     }
                 }
@@ -538,9 +618,9 @@ pub(crate) fn ribs(
             Err(_) => {}
         }
     }
-    found.sort_by(|a, b| b.area.area().total_cmp(&a.area.area()));
+    found.sort_by(|a, b| b.area().total_cmp(&a.area()));
     let largest = found.first()?;
-    let (lo, hi) = largest.area.bbox();
+    let (lo, hi) = largest.bbox();
     let place = |r: &Rib| format!("({:.3}, {:.3}, {:.3})", r.at.x(), r.at.y(), r.z);
     let count = match found.len() {
         1 => String::new(),
@@ -628,56 +708,54 @@ fn ribs_of(
     for c in areas(&core) {
         crate::monitor::check(input.monitor);
         let area = c.try_offset(least)?;
-        let Some((wide, at)) = between(&area, swept) else {
-            continue;
-        };
-        let under = |by: f64| -> Result<Vec<&(Lower, bool)>, RegionFailure> {
-            let here = area.try_offset(by)?;
-            let mut v = Vec::new();
-            for l in &lower {
-                if !l.0.area.is_empty()
-                    && !l.0.area.try_intersect(&here)?.try_offset(-0.01)?.is_empty()
-                {
-                    v.push(l);
+        for mut rib in between(&area, swept) {
+            rib.z = z;
+            let mut large = Vec::new();
+            for (l, level) in &lower {
+                // Under the rib, or between it and the floor.
+                let under = |(p, q, _): &(Point2, Point2, Point2)| {
+                    let (lo, hi) = to_floors(&g.floors, *p, *q);
+                    let along = l.area.clip_line(*p, (*q - *p) * (1.0 / p.distance(*q)));
+                    (along.iter()).any(|(a, b)| b.min(hi) - a.max(lo) > 0.05)
+                };
+                if l.area.is_empty() {
+                    continue;
+                }
+                match rib.across.iter().filter(|a| under(a)).count() {
+                    0 => {}
+                    // A rib that only ends over a level face, such as at the
+                    // mouth of a channel, is no reason to clear all of it.
+                    n if *level && 2 * n < rib.across.len() => large.push(l.id.clone()),
+                    _ => {
+                        rib.faces.push(l.id.clone());
+                        rib.level |= *level;
+                    }
                 }
             }
-            Ok(v)
-        };
-        // All of them have to touch the floor, if only through each other.
-        let joined = |v: &[&(Lower, bool)]| -> Result<bool, RegionFailure> {
-            let own: Vec<Lower> = v.iter().map(|l| l.0.clone()).collect();
-            Ok(crate::floors::reached(&g.floors, &own, most)?
-                .iter()
-                .all(|r| *r))
-        };
-        let mut faces = under(0.0)?;
-        if !joined(&faces)? {
-            faces = under(swept_by(swept, &area))?;
-            if !joined(&faces)? {
-                faces = lower.iter().filter(|l| !l.0.area.is_empty()).collect();
+            if rib.faces.is_empty() {
+                rib.level = !large.is_empty();
+                rib.faces = large;
             }
+            out.push(rib);
         }
-        out.push(Rib {
-            wide,
-            at,
-            z,
-            level: faces.iter().any(|l| l.1),
-            faces: faces.iter().map(|l| l.0.id.clone()).collect(),
-            area,
-        });
     }
     Ok(out)
 }
 
-/// A distance from `area` that is sure to cross the strip the tool swept
-/// beside it.
-fn swept_by(swept: &Region2, area: &Region2) -> f64 {
-    let size = |r: &Region2| {
-        let (lo, hi): (Point2, Point2) = r.bbox();
-        let d: Vec2 = hi - lo;
-        d.x().min(d.y())
-    };
-    size(swept).min(size(area).max(1.0)).max(1.0)
+/// The part of the line from `p` to `q`, by its distance from `p`, with what
+/// goes on to the next floor on both sides. Where there is none it ends at the
+/// rib.
+fn to_floors(floors: &Region2, p: Point2, q: Point2) -> (f64, f64) {
+    let w = p.distance(q);
+    let on = floors.clip_line(p, (q - p) * (1.0 / w));
+    let lo = (on.iter().map(|f| f.1))
+        .filter(|t| *t <= 0.05)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let hi = (on.iter().map(|f| f.0))
+        .filter(|t| *t >= w - 0.05)
+        .fold(f64::INFINITY, f64::min);
+    let or = |t: f64, e: f64| if t.is_finite() { t } else { e };
+    (or(lo, 0.0), or(hi, w))
 }
 
 /// The warning that the edges are closed because of `why`.

@@ -215,6 +215,20 @@ fn check(
     seen
 }
 
+/// How much of the `picked` floors `r` leaves uncut, mm².
+fn over_floors(part: &Prisms, picked: &[usize], stock: &Stock, r: &Generated) -> f64 {
+    let left = after_cuts(&Columns::block(stock.min, stock.max, 0.4), r, "f6");
+    let stands = (left.top.iter().enumerate()).filter(|(c, top)| {
+        let [x, y] = left.at(*c);
+        picked.iter().any(|&i| {
+            let floor = part.0[i].top;
+            let hidden = |q: &Prism| q.top > floor && q.distance(x, y) < 0.0;
+            part.0[i].distance(x, y) < 0.0 && !part.0.iter().any(hidden) && **top > floor + 0.01
+        })
+    });
+    0.16 * stands.count() as f64
+}
+
 /// Floors in the cells of a grid, with channels between them, cells that are
 /// lower or missing, walls in others, and islands.
 fn random(rng: &mut Rng) -> (Prisms, Vec<usize>, Stock) {
@@ -278,7 +292,7 @@ fn random(rng: &mut Rng) -> (Prisms, Vec<usize>, Stock) {
 
 fn random_floors(kind: &str, seed: u64, cases: usize) {
     let mut rng = Rng::new(seed);
-    let (mut done, mut past, mut ribs) = (0, 0, 0);
+    let (mut done, mut past, mut ribs, mut more) = (0, 0, 0, 0.0_f64);
     let mut worst = Seen::default();
     let most = std::env::var("FLUUT_CASES")
         .ok()
@@ -298,6 +312,20 @@ fn random_floors(kind: &str, seed: u64, cases: usize) {
         let r = run(&part.geometry(), &t, stock);
         let seen = check(&name, &part, &picked, &stock, step, &r);
         assert!(told(&r, "cam.model.cut_into").is_none(), "{name}");
+        if !cleared(&r) {
+            // It may leave what it cannot cut at the load. A 2D pocket cuts
+            // all that the tool reaches.
+            let t = tp(
+                "pocket_2d",
+                "f6",
+                &format!("{}{}", tops(&picked), passes("pocket_2d", step)),
+            );
+            let all = run(&part.geometry(), &t, stock);
+            let left = |r: &Generated| over_floors(&part, &picked, &stock, r);
+            let (now, before) = (left(&r), left(&all));
+            println!("{name}: {now:.0} mm2 is left of the floors, {before:.0} by a 2D pocket");
+            more = more.max(now - before);
+        }
         done += 1;
         past += usize::from(seen.out > -R + 0.5);
         ribs += usize::from(told(&r, RIB).is_some());
@@ -306,6 +334,7 @@ fn random_floors(kind: &str, seed: u64, cases: usize) {
         worst.met = worst.met.max(seen.met / step);
     }
     println!("{kind}: {done} cases, {past} past an open edge, {ribs} with a rib, {worst:?}");
+    assert!(more < 80.0, "{more} mm2 more than a 2D pocket leaves");
     assert!(past > done / 4 && ribs > 0, "{past} and {ribs} of {done}");
 }
 
@@ -407,6 +436,28 @@ fn a_strip_beside_a_channel_is_cut() {
         let (_, far) = span(&closed, 1);
         assert!(far < 14.0 - R + 0.01, "{kind}: {far}");
     }
+}
+
+/// A channel between two parts of a floor that runs out into a large, deep
+/// chamber: the rib in the channel ends over the chamber, and the chamber is
+/// not offered for picking, as all of it would be cleared.
+#[test]
+fn a_large_neighbour_is_not_offered() {
+    let part = Prisms(vec![
+        Prism::block([40.0, 25.0], 80.0, 50.0, 0.0, 2.0),
+        Prism::block([17.5, 70.0], 35.0, 40.0, 0.0, 8.0),
+        Prism::block([40.0, 70.0], 10.0, 40.0, 0.0, 5.0),
+        Prism::block([62.5, 70.0], 35.0, 40.0, 0.0, 8.0),
+    ]);
+    let stock = Stock::new([0.0; 3], [80.0, 90.0, 12.0]);
+    let t = tp(
+        "pocket_2d",
+        "f6",
+        &format!("{}{}", tops(&[1, 3]), passes("pocket_2d", 2.0)),
+    );
+    let r = run(&part.geometry(), &t, stock);
+    let d = told(&r, RIB).expect("a rib in the channel");
+    assert_eq!(d.marks.faces, [format!("f-2.{TOP}")], "{}", d.message);
 }
 
 /// Walls all round: the setting changes nothing, to the last digit.

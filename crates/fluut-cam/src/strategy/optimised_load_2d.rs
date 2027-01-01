@@ -134,7 +134,7 @@ impl ToolpathType for OptimisedLoad2d {
         // Pocket, step, stock left and what a level above left standing, and
         // the plans they share, with what they leave.
         type Key = (usize, usize, Option<Window>, Option<Region2>);
-        type Set = (Key, Vec<AreaPlan>, Vec<Region2>);
+        type Set = (Key, Vec<Vec<AreaPlan>>, Vec<Region2>);
         let mut sets: Vec<Set> = Vec::new();
         // Per pocket and level: the index into `sets`.
         let mut level_set: Vec<Vec<usize>> = vec![Vec::new(); pockets.len()];
@@ -188,20 +188,23 @@ impl ToolpathType for OptimisedLoad2d {
                 ),
             };
             let (mut plans, mut left) = (Vec::new(), Vec::new());
+            let mut plan = |a: &Region2, stock: Option<&Region2>| {
+                let ramp = &p.linking.ramp;
+                plan_area(a, stock, &params, ramp, tol, &mut safe, input.monitor)
+            };
             for a in parts {
-                let out = plan_area(
-                    &a,
-                    stock.as_ref(),
-                    &params,
-                    &p.linking.ramp,
-                    tol,
-                    &mut safe,
-                    input.monitor,
-                );
-                standing.add(&out.left, l.z);
-                left.push(out.left);
-                fell_back |= out.fell_back;
-                plans.push(out.plan);
+                let first = plan(&a, stock.as_ref());
+                fell_back |= first.fell_back;
+                let (mut own, mut stands) = (vec![first.plan], first.left);
+                if centres[ki][l.step].open.is_some() {
+                    for more in beyond(&a, &mut stands, r, tol, &mut plan) {
+                        fell_back |= more.fell_back;
+                        own.push(more.plan);
+                    }
+                }
+                standing.add(&stands, l.z);
+                left.push(stands);
+                plans.push(own);
             }
             // What is kept off here stands at this level too.
             if let Some(high) = &key.3 {
@@ -223,38 +226,39 @@ impl ToolpathType for OptimisedLoad2d {
         let mut prev_end: Option<Point2> = None;
         let mut emit = |[ki, li, ai]: [usize; 3], cuts: &mut Vec<Cut>| {
             let Level { z, from, .. } = lays[ki][li];
-            let plan = &sets[level_set[ki][li]].1[ai];
-            if let Some((path, s)) = &plan.entry {
-                cuts.push(Cut {
-                    area: Some(*s),
-                    lead_room: LeadRoom::Cleared(plan.whole),
-                    ..Cut::flat(path.clone(), z, turn, from)
-                });
-            }
-            // Passes start in cleared material: no ramp, except the first
-            // one of an open pocket, which starts outside the stock.
-            for (path, s) in &plan.passes {
-                cuts.push(Cut {
-                    area: Some(*s),
-                    lead_room: LeadRoom::Cleared(plan.whole),
-                    ..Cut::flat(path.clone(), z, turn, z)
-                });
-            }
-            for (path, s) in &plan.finish {
-                let mut path = path.clone();
-                if path.closed
-                    && let Some(q) = prev_end.or(cuts.last().map(|c| c.path.end()))
-                {
-                    path = path.rotated(near(&path, q).0, 1e-9);
+            for plan in &sets[level_set[ki][li]].1[ai] {
+                if let Some((path, s)) = &plan.entry {
+                    cuts.push(Cut {
+                        area: Some(*s),
+                        lead_room: LeadRoom::Cleared(plan.whole),
+                        ..Cut::flat(path.clone(), z, turn, from)
+                    });
                 }
-                prev_end = Some(path.end());
-                cuts.push(Cut {
-                    area: Some(*s),
-                    lead_room: LeadRoom::Cleared(plan.whole),
-                    ..Cut::flat(path, z, turn, z)
-                });
+                // Passes start in cleared material: no ramp, except the first
+                // one of an open pocket, which starts outside the stock.
+                for (path, s) in &plan.passes {
+                    cuts.push(Cut {
+                        area: Some(*s),
+                        lead_room: LeadRoom::Cleared(plan.whole),
+                        ..Cut::flat(path.clone(), z, turn, z)
+                    });
+                }
+                for (path, s) in &plan.finish {
+                    let mut path = path.clone();
+                    if path.closed
+                        && let Some(q) = prev_end.or(cuts.last().map(|c| c.path.end()))
+                    {
+                        path = path.rotated(near(&path, q).0, 1e-9);
+                    }
+                    prev_end = Some(path.end());
+                    cuts.push(Cut {
+                        area: Some(*s),
+                        lead_room: LeadRoom::Cleared(plan.whole),
+                        ..Cut::flat(path, z, turn, z)
+                    });
+                }
+                prev_end = None;
             }
-            prev_end = None;
         };
         let counts: Vec<Vec<usize>> = level_set
             .iter()
@@ -531,6 +535,49 @@ pub(super) fn clear_of(path: Path2, barred: &Region2, step: f64) -> Vec<Path2> {
         }
     }
     out
+}
+
+/// Plans for what the plan of the area `a` left, `stands`. Past an open edge
+/// two parts of a floor can hang together by a strip that is too narrow for
+/// the load. The search does not get through it, so the part behind it has an
+/// entry of its own. What is not worth a hole stays in `stands`.
+fn beyond(
+    a: &Region2,
+    stands: &mut Region2,
+    r: f64,
+    tol: f64,
+    plan: &mut dyn FnMut(&Region2, Option<&Region2>) -> AreaOut,
+) -> Vec<AreaOut> {
+    let worth = 2.0 * std::f64::consts::PI * r * r;
+    let mut out = Vec::new();
+    // Each round leaves less, and the parts behind one strip after the other
+    // are found in turn.
+    loop {
+        let before = out.len();
+        // Where the whole tool is in what stands it goes down into it. Then
+        // from the side, where there is room.
+        let into = a.intersect(&optimised_load::shrink(stands, r - 4.0 * tol));
+        for centres in [into, a.intersect(&stands.offset(r))] {
+            if out.len() > before || stands.area() <= worth {
+                break;
+            }
+            for part in areas(&centres) {
+                let here = stands.intersect(&part.offset(r));
+                if part.area() <= tol * tol || here.area() <= worth {
+                    continue;
+                }
+                let more = plan(&part, Some(stands));
+                if here.subtract(&more.left).area() <= worth {
+                    continue;
+                }
+                *stands = wider_than(&stands.subtract(&more.done), 4.0 * tol);
+                out.push(more);
+            }
+        }
+        if out.len() == before {
+            return out;
+        }
+    }
 }
 
 /// What the levels of a toolpath leave standing, for its message.
