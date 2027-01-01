@@ -59,8 +59,8 @@ update check, which is off until you turn it on. See the [Privacy policy](PRIVAC
 - **Contribute some AI time.** Let your coding agent work on an issue:
   [CONTRIBUTING.md](CONTRIBUTING.md) has the rules and a prompt to start from.
 - **Review some [pull requests](https://github.com/martinlong1978/fluutcam/pulls).**
-- **Contribute money** towards the web server, AI tokens and code signing. There is no donation page
-  yet; ask on Discord.
+- **Contribute money** towards the web server, AI tokens and code signing:
+  [GitHub Sponsors](https://github.com/sponsors/martinlong1978).
 
 Questions, ideas and pictures of what you made: [join us on Discord](https://discord.gg/BpKxqV2vpz).
 
