@@ -19,6 +19,13 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 - Outside contributors claim an issue with a comment ([CONTRIBUTING.md](CONTRIBUTING.md#claim-an-issue)). Before you start an issue, look at its assignee, its comments and the open pull requests, and leave it alone if someone else has it.
 - The maintainer's main session assigns an issue to the maintainer before an agent starts on it (`gh issue edit N --add-assignee @me`), so that contributors see that it is taken. It assigns a contributor who claims a free issue to that issue.
 - Close an issue with `Fixes #N` in the merge commit message.
+
+## `main` and the nightly beta
+
+- What is in `main` at midnight UTC becomes the next beta and is published without a person (#278, D17 §3.7). `main` must always be fit for a beta.
+- A branch with a change that a user notices adds its lines to `docs/releases/next.md`, in the blocks between `<!-- clear:... -->` and `<!-- /clear -->`: `changes` for what changed, `safety` for a new danger, `tested` for what was tested. The titles of the merges stand in only when nobody wrote a line.
+- `main` carries the version of the next beta. Do not raise it in a branch; the commit after a release does that.
+- After a release, pull `main` before you merge into it: the workflow has committed to it.
 - Issues, commits and pull requests are public. Write them in plain English, with no local paths, user names, email addresses or other personal details.
 
 ## Priorities
@@ -70,7 +77,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 
 ## What you may not do
 
-- Do not publish, tag or sign releases, and do not edit release drafts. The maintainer publishes each release after looking at it.
+- Do not publish, tag or sign releases, and do not edit release drafts. The nightly workflow publishes the betas; every other release stays with the maintainer, who publishes it after looking at it.
 - Never touch signing secrets: the SignPath configuration, the minisign secret key, or any token. Never print a secret, and never commit one.
 - Code, data or documentation from closed CAM products must never enter the repository. That includes the file formats and the post processors of those products. Post processors installed on the maintainer's machine may be read for local-only tests that skip when their environment variable is unset. Never commit, copy or quote them; fixtures must be hand-written.
 - Code from open-source CAM projects such as CamCraft is reimplemented, not copied. Verbatim copying needs the maintainer's approval for each file (see CONTRIBUTING).
@@ -79,10 +86,11 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 
 ## Release facts
 
-- Version numbers live in `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`, the golden files and the metainfo release entry.
-- Each release has its notes in `docs/releases/<version>.md`; the draft release begins with them, and a tag without the file fails.
+- Version numbers live in `Cargo.toml`, `Cargo.lock`, `fuzz/Cargo.lock`, the golden files and the metainfo release entry. `cargo xtask next-version` raises them all.
+- The notes of the next release are `docs/releases/next.md`. A release by hand may have `docs/releases/<version>.md`, which is then used instead. The nightly writes that file for each beta it released.
+- The nightly beta (`.github/workflows/nightly.yml`) tags and publishes without a person. The repository variable `SKIP_NIGHTLY` set to `true` stops it.
 - The release workflow builds the packages and runs no tests: tag only a commit whose CI run is green. CI does not run on tags, and skips the tests of files that have a green run already.
-- The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and variables, Actions, Variables) skips the macOS jobs of CI and of the release; unset it to run them again. A tag builds the macOS packages. The macOS tests run only when CI is started by hand on a branch (`gh workflow run ci.yml --ref <branch>`), never on a push or a pull request.
+- The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and variables, Actions, Variables) skips the macOS jobs of CI and of the release; unset it to run them again. A tag builds the macOS packages. The macOS tests run only when CI is started by hand on a branch (`gh workflow run ci.yml --ref <branch>`), never on a push, a pull request or the nightly's commit.
 - Release channels are beta and stable. Flathub carries stable only.
 - The release workflow builds the MSI, signs it, writes `SHA256SUMS` and `releases-*.json`, and makes a draft release. The minisign signatures are checked against `packaging/minisign.pub`.
 

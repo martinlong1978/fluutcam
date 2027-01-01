@@ -51,7 +51,8 @@ Every source file carries `SPDX-License-Identifier: MIT OR Apache-2.0`.
 whose files have a green run already, as the same commit on another branch or as the branch
 that a merge took over unchanged, skips the test jobs (job `tested`). A new push to a branch
 ends the older run of that branch; on `main` every commit keeps its own. Pull requests and
-runs on request always test. The release workflow has no tests: tag only a commit whose CI
+runs on request always test. A green run on request counts like that of a push: the commit of the
+nightly on `main` has no other. The release workflow has no tests: tag only a commit whose CI
 run is green.
 
 Pull requests run lint + test + determinism; nightly runs everything. Tests run with
@@ -84,6 +85,10 @@ its build script reads the commit from git, or from `FLUUT_GIT_COMMIT` when buil
 source archive. A release is a tag `vX.Y.Z`; the release workflow stops if the tag and the
 workspace version differ.
 
+`main` carries the version of the next beta. The nightly tags it and, after the release, raises it
+in a commit of its own (`cargo xtask next-version` does the raising: `Cargo.toml`, the lock files,
+the golden files and the metainfo; [D17](D17-telemetry-and-channels.md) §3.7).
+
 ### 5.2 Packaging and signing [S 06 §6.2]
 
 | Platform | Artefact | Tooling |
@@ -106,18 +111,22 @@ Built so far (`.github/workflows/release.yml`, `cargo xtask package`):
 The MSI, the AppImage and the Flatpak bundle are not byte-reproducible (MSI time stamps and identifiers; squashfs and the runtime are not compared). The archives are written by `cargo xtask package` (sorted entries, fixed time stamp, no
 owners), so they are reproducible and need no platform tools. Every signing and
 verification step is skipped when its secrets are missing, so unsigned builds still work. The
-workflow makes a draft release; a person publishes it. The text of the draft is
-`docs/releases/<version>.md`, then "Code signing policy" with the privacy and install
+workflow makes a draft release. For a tag that a person pushed, a person publishes it. The
+nightly beta ([D17](D17-telemetry-and-channels.md) §3.7) starts the workflow with `publish`,
+which checks the draft and publishes it. The text of the draft is
+`docs/releases/<version>.md`, or else `docs/releases/next.md` without its markers
+(`cargo xtask release-notes`), then "Code signing policy" with the privacy and install
 links, then GitHub's generated list of merged pull requests and link to all changes.
-A tag without the notes file fails in the first job.
+A tag with neither file fails in the first job.
 
-**macOS does not hold a release back** (GitHub can be short of macOS runners). `build-macos`
-and `package-macos` are jobs of their own. The `release` job runs when `check` and the
-Windows and Linux package jobs all succeeded, whatever became of the macOS jobs. Without a
+**macOS does not hold a release back** (GitHub can be short of macOS runners). It is built by
+`macos.yml`, which `release.yml` calls for a tag a person pushed. A nightly starts it as a run
+of its own and waits at most an hour. The `release` job runs when `check` and the
+Windows and Linux package jobs all succeeded, whatever became of macOS. Without a
 macOS package in `dist`, the SBOM, checksums and manifests are made from the other files, and
 the notes say "This release has no macOS package." The update check on macOS does not offer
 such a release. The repository variable `SKIP_MACOS` set to `true` (Settings, Secrets and
-variables, Actions, Variables) skips the macOS jobs of `release.yml` and the macOS test job
+variables, Actions, Variables) skips macOS in `release.yml` and the macOS test job
 of `ci.yml` at once. With any other value, or none, a tag builds the macOS packages. The
 macOS tests do not run on a push or a pull request in either case: only when CI is started by
 hand (Actions, CI, Run workflow), for example before a release.
