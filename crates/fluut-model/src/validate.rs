@@ -11,7 +11,7 @@ use crate::params::{Group, PValue, Params, ToolpathTypeId};
 use crate::project::{SetupKind, TOOL_LIST, Toolpath};
 use crate::resolve::{
     Compensation, LeadKind, Lines, Pattern, RampKind, ResolvedHeights, ResolvedParams, Side,
-    TabMode, WallPass, control_lead_min, resolve,
+    TabMode, WallPass, control_lead_min, resolve, takes_rough_stepover,
 };
 use crate::sheet;
 use crate::tools::{Tool, ToolShape, ToolStore};
@@ -695,6 +695,7 @@ impl V<'_, '_> {
                 );
             }
         }
+        self.fine_for_roughing();
         if let Some(sd) = self.r.step_down() {
             if sd <= 0.0 {
                 self.range("passes", "passes.step_down", false, "above 0");
@@ -998,6 +999,49 @@ impl V<'_, '_> {
                 ),
                 _ => {}
             }
+        }
+    }
+
+    /// Says that a roughing or clearing toolpath with a ball or bull nose
+    /// tool takes a stepover that is meant for finishing (#246): the
+    /// preset's general one, below 15 % of the diameter. Roughing steps are
+    /// 30 to 50 % of it and finishing steps 5 to 10 %. A typed value is what
+    /// the user wants, and a larger one is never taken for them.
+    fn fine_for_roughing(&mut self) {
+        let (kind, shape) = (self.r.kind, self.tool.shape);
+        let path = match kind {
+            ToolpathTypeId::RotaryRough => "passes.stepover_x",
+            _ => "passes.stepover",
+        };
+        if !matches!(shape, ToolShape::Ball | ToolShape::Bull)
+            || !takes_rough_stepover(kind, shape)
+            || self.p.is_set(path)
+        {
+            return;
+        }
+        let Some((material, preset)) = self
+            .cx
+            .material
+            .and_then(|m| Some((m, self.tool.preset(Some(m))?)))
+        else {
+            return;
+        };
+        let d = self.tool.diameter;
+        if preset.stepover_rough.is_none()
+            && let Some(s) = preset.stepover
+            && s > 0.0
+            && s < 0.15 * d
+        {
+            let percent = (100.0 * s / d).round();
+            self.w(
+                "param.passes.stepover.fine_for_roughing",
+                path,
+                format!(
+                    "stepover {s} mm is the general stepover of the tool's preset for \
+                     {material}, {percent} % of the {d} mm tool: fine for roughing, and slow. \
+                     The preset can hold a roughing stepover (`stepover_rough`)"
+                ),
+            );
         }
     }
 

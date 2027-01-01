@@ -314,7 +314,8 @@ fn ends_and_stops(id: &str, before: &[&str], cut: std::ops::Range<f64>) {
 }
 
 /// The 3D pocket without a limit to faces clears round the whole body, in
-/// many rooms and round many islands: 5.3 km of cuts. Ring after ring over all of them
+/// many rooms and round many islands: 5.3 km of cuts at the stepover of 0.6 mm that the
+/// ball took then, 2 km at its roughing stepover (#246). Ring after ring over all of them
 /// took 1718 m of rapid moves in 8285 links; one room after the other takes
 /// 50 m (#245).
 #[test]
@@ -346,7 +347,7 @@ fn the_whole_body_is_roughed_one_place_after_the_other() {
         "cut {:.0} mm, rapid {:.0} mm",
         stats.cut_length, stats.rapid_length
     );
-    assert!(stats.cut_length > 5e6, "{} mm", stats.cut_length);
+    assert!(stats.cut_length > 1.8e6, "{} mm", stats.cut_length);
     assert!(stats.rapid_length < 60e3, "{} mm", stats.rapid_length);
 }
 

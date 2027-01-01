@@ -28,7 +28,7 @@ FluutCAM **never downloads or installs an update**. It can only tell you that a 
 Under **Releases:** choose **Stable** or **Beta**.
 
 - **Stable** (the default) offers released versions only.
-- **Beta** also offers test versions (version numbers like `0.3.0-beta.1` or `0.3.0-rc.1`), which come before a stable version and may have more faults. When a stable version is newer than the beta you run, it is offered too, so you are not left on a test version. FluutCAM never offers an older version, so after you switch back to Stable you hear about the next stable version only.
+- **Beta** also offers test versions (version numbers like `0.3.0-beta.1` or `0.3.0-rc.1`), which come before a stable version and may have more faults. A new beta comes out on most days on which the program changed. When a stable version is newer than the beta you run, it is offered too, so you are not left on a test version. FluutCAM never offers an older version, so after you switch back to Stable you hear about the next stable version only.
 
 Choosing **Beta** has a side effect on privacy: the check asks `github.com` for the beta list instead of the stable list, so GitHub can tell that you chose Beta. Nothing else changes. Changing the channel clears the last result and does not start a check; use **Check now**, or wait for the next automatic check. `fluut update-check --channel beta` checks the beta list once without changing the setting.
 

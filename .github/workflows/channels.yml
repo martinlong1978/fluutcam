@@ -10,6 +10,10 @@
 # The rolling release is a pre-release and never "latest", so it does not
 # disturb releases/latest/download/releases.json (the stable list).
 #
+# A release published by a workflow (the nightly, issue #278) raises no event,
+# so release.yml and nightly.yml call this with the tag. It can also be started
+# by hand with a tag, to repair the list.
+#
 # Publish drafts in tag order: each beta list is the previous list plus its
 # own release, so a release published out of order would drop the newer ones.
 
@@ -18,6 +22,17 @@ name: Update channels
 on:
   release:
     types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published release, for example v1.2.0-beta.1
+        type: string
+        required: true
 
 permissions:
   contents: write
@@ -29,14 +44,19 @@ concurrency:
 jobs:
   beta-list:
     # Not for the rolling release itself.
-    if: ${{ github.event.release.tag_name != 'update-channels' }}
+    # !cancelled(): a caller may have skipped jobs further up.
+    if: ${{ !cancelled() && (inputs.tag || github.event.release.tag_name) != 'update-channels' }}
     runs-on: ubuntu-22.04
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
       - name: Copy the signed beta list to the rolling release
         run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != "false" ]; then
+            echo "::error::$TAG is not published"
+            exit 1
+          fi
           mkdir work
           cd work
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
@@ -48,7 +68,7 @@ jobs:
             fi
           done
           # The list must hold the release just published.
-          if ! python3 -c 'import json, sys; sys.exit(0 if "'"${TAG#v}"'" in [r["version"] for r in json.load(open("releases-beta.json"))["releases"]] else 1)'; then
+          if ! python3 -c 'import json, sys; sys.exit(0 if sys.argv[1] in [r["version"] for r in json.load(open("releases-beta.json"))["releases"]] else 1)' "${TAG#v}"; then
             echo "::error::the beta list does not hold $TAG"
             exit 1
           fi

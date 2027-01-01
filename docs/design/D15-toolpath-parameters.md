@@ -315,7 +315,17 @@ types. `stock_to_leave_axial` applies to floors and is used by 2-D types only.
 | `param.passes.max_segment_length.short` | W | < 10 × machining tolerance (very long output) |
 | `param.passes.stepover.max` | E | stepover (given or computed) ≤ tool diameter (D09 §7) |
 | `param.passes.stepover.flat_width` | W | flat and bull tools: stepover > D − 2·corner radius (floor cusps) |
+| `param.passes.stepover.fine_for_roughing` | W | ball and bull tools in a type that takes the roughing stepover: nothing typed, the preset has no `stepover_rough`, and its `stepover` < 0.15 · D |
 | `param.passes.step_down.flute` | W | step-down > tool flute length |
+
+**Two stepovers in a preset (#246).** A preset may hold `stepover_rough` beside `stepover`.
+Where nothing is typed, these types take `stepover_rough` when the preset has it:
+`pocket_3d` and `rotary_rough` with any tool, `pocket_2d` and `face` with any tool but a ball
+(its ridges stay on the floor that these finish). All others take `stepover`; the optimised
+load types have `optimal_load`. Without `stepover_rough` every type takes `stepover`: no rule
+from the diameter, for a cut larger than the user wrote can break a tool. The warning
+`param.passes.stepover.fine_for_roughing` says so instead; 15 % of D lies between the usual
+finishing steps (5 to 10 %) and roughing steps (30 to 50 %).
 
 ### 2.6 Linking group — `linking`
 
@@ -575,7 +585,7 @@ all of `linking`. **Not used:** `check_faces` (§7, decision 5).
 | Key | Type | Range | Default | Expr | Depends on |
 |---|---|---|---|---|---|
 | `pattern` | Enum `offset` \| `raster` | | `offset` † | — | — |
-| `stepover` | Length | (0, D] | preset `stepover` | yes | tool, material |
+| `stepover` | Length | (0, D] | preset `stepover_rough`, else `stepover`; a ball end mill: `stepover` (§2.5) | yes | tool, material |
 | `step_down` | Length | > 0 | preset `step_down` | yes | tool, material |
 | `direction` | Enum `climb` \| `conventional` | | `climb` | — | — |
 | `offset_order` | Enum `inside_out` \| `outside_in` | | `inside_out` (D09 §2.2) | — | `pattern` = `offset` |

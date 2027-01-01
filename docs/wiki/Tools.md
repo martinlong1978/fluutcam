@@ -60,11 +60,27 @@ The starter tools have a flute length, an overall length and a shank diameter, b
 | `rpm` | rev/min | Spindle speed |
 | `feed` | mm/min | Cutting feed |
 | `plunge` | mm/min | Plunge feed |
-| `stepover` | mm | Sideways step between passes |
+| `stepover` | mm | Sideways step between passes of finishing types, and of the others when there is no `stepover_rough` |
+| `stepover_rough` | mm | Sideways step between passes of the types that rough or clear (optional, see [The roughing stepover](#the-roughing-stepover)) |
 | `step_down` | mm | Depth of each level |
 | `optimal_load` | mm | Sideways width of cut for the optimised-load types (optional) |
 
 A toolpath takes these as the defaults for its feeds and passes. If the tool has no preset for the Setup's material, the toolpath cannot find its feeds and says so (`param.required`) until you type the values.
+
+## The roughing stepover
+
+A ball or bull nose end mill needs two stepovers: a small one, which leaves a smooth surface when finishing, and a large one to take the bulk of the material away. A preset can hold both. Which one a toolpath takes, when you have typed none:
+
+| Toolpath type | Takes |
+|---|---|
+| 3D pocket, Rotary rough | `stepover_rough` |
+| 2D pocket, Face | `stepover_rough` with a flat, bull nose or other tool; `stepover` with a ball end mill, which leaves ridges on the floor that only a small step keeps low |
+| Parallel, Horizontal, Spiral, Scallop, Steep and shallow, rotary finishing | `stepover` |
+| 2D and 3D optimised load | neither: they have `optimal_load` |
+
+A preset without `stepover_rough` gives `stepover` to every type: FluutCAM never takes a larger cut than you wrote. When a roughing toolpath with a ball or bull nose tool then takes less than 15 % of the diameter, the warning `param.passes.stepover.fine_for_roughing` says so. Type a **Stepover**, or give the preset a **Roughing stepover** in [The Tools window](#the-tools-window).
+
+Of the starter tools, `ball-6` has a roughing stepover of 1.8 mm beside its 0.6 mm. If you changed the file of the starter tools before, your file is kept as it is and has no roughing stepover: add the line, or **Reset to original**.
 
 ## Add your own tools
 

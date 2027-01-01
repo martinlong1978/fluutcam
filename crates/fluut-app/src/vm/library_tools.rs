@@ -194,17 +194,19 @@ pub enum PresetField {
     Feed,
     Plunge,
     Stepover,
+    StepoverRough,
     StepDown,
     OptimalLoad,
 }
 
 impl PresetField {
-    pub const ALL: [PresetField; 7] = [
+    pub const ALL: [PresetField; 8] = [
         PresetField::Material,
         PresetField::Rpm,
         PresetField::Feed,
         PresetField::Plunge,
         PresetField::Stepover,
+        PresetField::StepoverRough,
         PresetField::StepDown,
         PresetField::OptimalLoad,
     ];
@@ -216,6 +218,7 @@ impl PresetField {
             PresetField::Feed => "tools-preset-feed",
             PresetField::Plunge => "tools-preset-plunge",
             PresetField::Stepover => "tools-preset-stepover",
+            PresetField::StepoverRough => "tools-preset-stepover-rough",
             PresetField::StepDown => "tools-preset-step-down",
             PresetField::OptimalLoad => "tools-preset-optimal-load",
         }
@@ -227,7 +230,10 @@ impl PresetField {
             PresetField::Material => "",
             PresetField::Rpm => "rev/min",
             PresetField::Feed | PresetField::Plunge => "mm/min",
-            PresetField::Stepover | PresetField::StepDown | PresetField::OptimalLoad => "mm",
+            PresetField::Stepover
+            | PresetField::StepoverRough
+            | PresetField::StepDown
+            | PresetField::OptimalLoad => "mm",
         }
     }
 }
@@ -363,6 +369,7 @@ impl ToolForm {
                         (PresetField::Feed, show(p.feed)),
                         (PresetField::Plunge, show(p.plunge)),
                         (PresetField::Stepover, show(p.stepover)),
+                        (PresetField::StepoverRough, show(p.stepover_rough)),
                         (PresetField::StepDown, show(p.step_down)),
                         (PresetField::OptimalLoad, show(p.optimal_load)),
                     ]
@@ -500,8 +507,9 @@ impl ToolForm {
                 num(PresetField::Feed),
                 num(PresetField::Plunge),
             );
-            let (stepover, step_down, optimal_load) = (
+            let (stepover, stepover_rough, step_down, optimal_load) = (
                 num(PresetField::Stepover),
+                num(PresetField::StepoverRough),
                 num(PresetField::StepDown),
                 num(PresetField::OptimalLoad),
             );
@@ -518,6 +526,7 @@ impl ToolForm {
                 feed,
                 plunge,
                 stepover,
+                stepover_rough,
                 step_down,
                 optimal_load,
             });

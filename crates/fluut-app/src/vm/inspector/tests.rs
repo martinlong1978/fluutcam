@@ -135,6 +135,40 @@ fn values_defaults_and_units() {
 }
 
 #[test]
+fn a_roughing_stepover_says_that_it_is_from_the_preset() {
+    let mut j = opened("rough3d");
+    let ball = crate::jobs::Edit::Model(tool_edit("t2", "fluut/starter#ball-6"));
+    let s = apply(&mut j, ball);
+    let vm = tp_vm(&s, "t2");
+    let so = field(&vm, "passes.stepover");
+    assert!(!so.set);
+    assert_eq!(so.value, "1.8");
+    assert_eq!(so.default_text, "Default: 1.8 mm (tool preset, roughing)");
+    assert!(so.diagnostics.is_empty(), "{:?}", so.diagnostics);
+    // In inches it converts, and a typed value is stored in mm and wins.
+    let mut inch = Snapshot::clone(&s);
+    inch.project.units = DisplayUnit::Inch;
+    let vm = tp_vm(&inch, "t2");
+    assert_eq!(field(&vm, "passes.stepover").value, "0.0709");
+    let e = number_edit(&inch, "t2", "passes.stepover", "0.05").unwrap();
+    assert_eq!(
+        e,
+        value_edit("t2", "passes.stepover", Some(PValue::Num(Num::float(1.27))))
+    );
+    let s = apply(&mut j, e);
+    assert_eq!(field(&tp_vm(&s, "t2"), "passes.stepover").value, "1.27");
+    // A flat end mill without a roughing value keeps the general one.
+    let flat = crate::jobs::Edit::Model(tool_edit("t1", "fluut/starter#flat-6"));
+    let mut k = opened("block");
+    let s = apply(&mut k, flat);
+    let vm = tp_vm(&s, "t1");
+    assert_eq!(
+        field(&vm, "passes.stepover").default_text,
+        "Default: 2.4 mm (tool preset stepover)"
+    );
+}
+
+#[test]
 fn entries() {
     let j = opened("block");
     let s = j.snapshot.clone().unwrap();

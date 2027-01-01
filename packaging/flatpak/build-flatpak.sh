@@ -30,6 +30,11 @@ done
 chmod 755 "$out/payload/bin/fluutcam" "$out/payload/bin/fluut"
 cp "$here/$id.yml" "$here/$id.desktop" "$here/$id.metainfo.xml" "$out/"
 
+# The release entry is dated with the day the package is made (#278): the one
+# in the source tree was written before the release. RELEASE_DATE overrides.
+day=${RELEASE_DATE:-$(date -u +%F)}
+sed -i "s|\(<release version=\"${version//./\\.}\" date=\"\)[0-9-]*\"|\1$day\"|" "$out/$id.metainfo.xml"
+
 # The metainfo must have a release entry for this version, or the software
 # centres show an old one. A pre-release (1.2.3-rc.1) only gets a warning.
 if ! grep -q "<release version=\"$version\"" "$out/$id.metainfo.xml"; then

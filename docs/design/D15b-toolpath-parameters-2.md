@@ -201,7 +201,7 @@ their outline joins the area and the highest one sets `selection`), `boundary`; 
 
 | Key | Type | Range | Default | Expr | Depends on | Class |
 |---|---|---|---|---|---|---|
-| `stepover` | Length | (0, D] | preset `stepover` | yes | tool, material | R |
+| `stepover` | Length | (0, D] | preset `stepover_rough`, else `stepover`; a ball end mill: `stepover` (D15 §2.5) | yes | tool, material | R |
 | `direction` | Enum `zigzag` \| `climb` \| `conventional` | | `zigzag` † | — | — | R |
 | `pass_angle_deg` | Angle | any; used mod 180 | `0` | yes | — | R |
 | `overlap` | Length | ≥ 0 | `0.6 · tool.diameter` † | yes | tool | R |
@@ -868,7 +868,7 @@ Allowed ramps: all four (fallback helix → zigzag → plunge, D15 §2.6).
 | Key | Type | Range | Default | Expr | Depends on | Class |
 |---|---|---|---|---|---|---|
 | `pattern` | Enum `offset` \| `raster` | | `offset` † | — | — | R |
-| `stepover` | Length | (0, D] | preset `stepover` | yes | tool, material | R |
+| `stepover` | Length | (0, D] | preset `stepover_rough`, else `stepover` (D15 §2.5) | yes | tool, material | R |
 | `step_down` | Length | > 0 | preset `step_down` | yes | tool, material | R |
 | `direction` | Enum `climb` \| `conventional` | | `climb` | — | — | R |
 | `offset_order` | Enum `inside_out` \| `outside_in` | | `inside_out` | — | `pattern` = `offset` | R |
@@ -1265,7 +1265,7 @@ Also uses `rest_from` (cylindrical in-process stock), `pass_layout` (X positions
 | Key | Type | Range | Default | Expr | Depends on | Class |
 |---|---|---|---|---|---|---|
 | `radial_step_down` | Length | > 0 | preset `step_down` | yes | tool, material | R |
-| `stepover_x` | Length | (0, D] | preset `stepover` | yes | tool, material | R |
+| `stepover_x` | Length | (0, D] | preset `stepover_rough`, else `stepover` (D15 §2.5) | yes | tool, material | R |
 | `direction` | Enum `zigzag` \| `climb` \| `conventional` | | `zigzag` † | — | — | R |
 
 Keys as in the [S 02 §2.1] example.
