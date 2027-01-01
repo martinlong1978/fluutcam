@@ -46,6 +46,24 @@ is signed and how to check a download: [Code signing policy](docs/CODE_SIGNING.m
 FluutCAM sends nothing over the network unless you ask it to. The only network use is the
 update check, which is off until you turn it on. See the [Privacy policy](PRIVACY.md).
 
+## Ways you can help
+
+- **Do some testing.** Use FluutCAM for your own parts and
+  [report what goes wrong](https://github.com/martinlong1978/fluutcam/issues/new), or work through the
+  checks in [issue #7](https://github.com/martinlong1978/fluutcam/issues/7).
+- **Contribute an [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview)
+  subscription**, about $10 a month, so that the Windows downloads carry a signature. Microsoft
+  checks who owns the subscription, and Windows shows that name as the publisher. It is open to
+  organisations in the countries that Microsoft lists, and to individuals in the USA and Canada.
+  Talk to us on Discord first.
+- **Contribute some AI time.** Let your coding agent work on an issue:
+  [CONTRIBUTING.md](CONTRIBUTING.md) has the rules and a prompt to start from.
+- **Review some [pull requests](https://github.com/martinlong1978/fluutcam/pulls).**
+- **Contribute money** towards the web server, AI tokens and code signing:
+  [GitHub Sponsors](https://github.com/sponsors/martinlong1978).
+
+Questions, ideas and pictures of what you made: [join us on Discord](https://discord.gg/BpKxqV2vpz).
+
 ## Licence
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
