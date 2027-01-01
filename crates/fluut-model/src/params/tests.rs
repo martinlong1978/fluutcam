@@ -233,3 +233,125 @@ fn only_the_feed_height_may_refer_to_top() {
     assert!(p.set_toml("heights.feed", Some(&v)).is_ok());
     assert!(p.set_toml("heights.clearance", Some(&v)).is_err());
 }
+
+fn pocket(heights: &str) -> Result<(Params, Vec<String>), String> {
+    load(ToolpathTypeId::Pocket2d, heights)
+}
+
+#[test]
+fn a_height_may_be_tied_to_a_face_an_edge_or_a_corner() {
+    let src = "\n  [setup.toolpath.heights]\n  \
+               clearance = { ref = \"stock_top\", offset = 8 }\n  \
+               top       = { ref = { face = \"f-0.3\", name = \"F2:top\" } }\n  \
+               bottom    = { ref = { vertex = \"v-0.17\" }, offset = 1.5 }\n";
+    let file = src.replace("setup.toolpath.", "");
+    let (p, w) = pocket(&file).unwrap();
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(
+        p.get("heights.bottom"),
+        Some(&PValue::Height(HeightSpec::tied(
+            Sel::Vertex("v-0.17".into()),
+            1.5
+        )))
+    );
+    assert_eq!(
+        p.selections(),
+        [
+            ("heights.top".into(), Sel::Face("f-0.3".into())),
+            ("heights.bottom".into(), Sel::Vertex("v-0.17".into())),
+        ]
+    );
+    assert_eq!(p.pick_name("f-0.3"), Some("F2:top"));
+    // As it was read, so it is written.
+    let mut out = String::new();
+    p.write(&mut out, "  ");
+    assert_eq!(out, src);
+    // The hash has the pick in it, without the name.
+    assert!(
+        p.class_text(Class::R)
+            .contains("heights.top = { ref = { face = \"f-0.3\" } }\n")
+    );
+    // An edit carries the name, and a new offset keeps the pick.
+    let mut q = Params::new(ToolpathTypeId::Pocket2d);
+    let t = p.field_toml("heights.top").unwrap();
+    let v: toml::Table = toml::from_str(&format!("v = {t}")).unwrap();
+    q.set_toml("heights.top", Some(&v["v"])).unwrap();
+    assert_eq!(q.field_toml("heights.top"), Some(t));
+    // Back to a name: nothing is left of the pick.
+    q.set(
+        "heights.top",
+        Some(PValue::Height(HeightSpec::new("stock_top", 0.0))),
+    )
+    .unwrap();
+    assert!(q.selections().is_empty());
+    assert!(!q.has_pick_names());
+}
+
+#[test]
+fn a_tied_height_of_another_form_is_a_load_error() {
+    for (r, want) in [
+        ("{}", "a tied height has"),
+        ("{ body = \"b-1\" }", "a tied height has"),
+        ("{ artwork = \"a1\" }", "a tied height has"),
+        ("{ face = \"f-1\", edge = \"e-1\" }", "a tied height has"),
+        ("{ face = \"f-1\", offset = 2 }", "a tied height has"),
+        ("{ face = 3 }", "ids are strings"),
+        ("{ face = \"f-1\", name = 3 }", "`name` is a string"),
+        ("{ face = \"e-1\" }", "`e-1` is no face"),
+        ("{ vertex = \"f-1\" }", "`f-1` is no vertex"),
+        ("{ edge = \"a1/e-1\" }", "is no edge"),
+        ("{ point = \"p\" }", "a tied height has"),
+        ("[\"f-1\"]", "a height needs `ref`"),
+        ("\"f-1\"", "is not a height reference"),
+    ] {
+        let e = pocket(&format!("[heights]\ntop = {{ ref = {r} }}")).unwrap_err();
+        assert!(e.contains(want), "{r}: {e}");
+    }
+    // Nothing else is tied to a corner, and an X position to nothing.
+    let e = pocket("[geometry]\ndrive_faces = [{ vertex = \"v-1\" }]").unwrap_err();
+    assert!(e.contains("only a height"), "{e}");
+    let rotary = ToolpathTypeId::RotaryAlongX;
+    let e = load(rotary, "[geometry]\nx_start = { ref = { face = \"f-1\" } }").unwrap_err();
+    assert!(e.contains("an X position is not tied"), "{e}");
+    let tied = |s: Sel| Some(PValue::Height(HeightSpec::tied(s, 0.0)));
+    let mut p = Params::new(rotary);
+    assert!(
+        p.set("geometry.x_start", tied(Sel::Face("f-1".into())))
+            .is_err()
+    );
+    assert!(p.set("heights.top", tied(Sel::Body("b-1".into()))).is_err());
+    let corner = Some(PValue::Selection(vec![Sel::Vertex("v-1".into())]));
+    assert!(p.set("geometry.drive_faces", corner).is_err());
+}
+
+/// Every height of every type is in the list of picks, and gets the new id
+/// when a model update moves it: a height that is left out here would keep
+/// a number that means another face.
+#[test]
+fn every_height_of_every_type_takes_part_in_picks() {
+    for kind in ToolpathTypeId::ALL {
+        for (path, m) in Params::leaf_fields(kind) {
+            if m.kind != FieldKind::Height {
+                continue;
+            }
+            let mut p = Params::new(kind);
+            let t: toml::Table =
+                toml::from_str("v = { ref = { edge = \"e-0.4\", name = \"N\" }, offset = 2 }")
+                    .unwrap();
+            p.set_toml(&path, Some(&t["v"])).unwrap();
+            let held = Sel::Edge("e-0.4".into());
+            assert_eq!(p.selections(), [(path.clone(), held)], "{kind} {path}");
+            p.move_selections(&|f, id| {
+                assert_eq!((f, id), (path.as_str(), "e-0.4"));
+                Some("e-0.9".into())
+            });
+            assert_eq!(
+                p.field_toml(&path).as_deref(),
+                Some("{ ref = { edge = \"e-0.9\", name = \"N\" }, offset = 2 }")
+            );
+            let picks = crate::picks::params_picks("t1", &p);
+            assert_eq!(picks.len(), 1);
+            assert_eq!((&*picks[0].field, &*picks[0].id), (&*path, "e-0.9"));
+        }
+    }
+}

@@ -162,6 +162,20 @@ Select the toolpath. The browser also lets you rename, duplicate, reorder, disab
 
 **Which changes make a toolpath out of date.** A change that alters the path (most settings on the Geometry, Heights, Passes and Linking tabs) marks the toolpath, and often the later toolpaths in the Setup, as out of date: its Browser icon becomes an amber ring with a dot, and its old passes are drawn faded until you calculate it again. Feeds, spindle speed and coolant only change the G-code, so they do not. Click **Calculate all** to bring everything up to date.
 
+## Heights tied to the model
+
+A height can be tied to a face, an edge or a corner. It then has the Z of that thing, plus the offset, and follows it when the model changes. The row shows it in words, for example "Face at Z -15.000". For now you tie a height in a [script](Scripting#toolpath) or in the project file, not in the window:
+
+```toml
+[setup.toolpath.heights]
+bottom = { ref = { face = "f-494.10" }, offset = 0.2 }
+```
+
+- To untie it, choose another reference in the list. The offset stays.
+- The face or edge must be level in this Setup within 0.01 mm. Its highest point counts. A corner is always level.
+- If it is no longer in the model, slopes, or is not proven to be the same after a change of the model file, the toolpath is not calculated. The message names the height and where it was. FluutCAM never takes another height in its place.
+- In a rotary Setup heights are radii, and a Sheet has no model: heights cannot be tied there.
+
 ## Pick on the model
 
 Faces and curves are picked on the model, in **pick mode**.

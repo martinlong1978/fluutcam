@@ -238,7 +238,8 @@ impl PickMode {
             Sel::Edge(id) | Sel::Artwork(id) => {
                 self.filter.wants_edges() && scene.edge_ids.contains(id)
             }
-            Sel::Body(_) => false,
+            // No field takes a corner yet but a height (D20 step 2).
+            Sel::Body(_) | Sel::Vertex(_) => false,
         }
     }
 
@@ -513,6 +514,8 @@ pub struct Highlight {
 
 fn indices(scene: &SetupScene, sel: &Sel, h: &mut Highlight) {
     match sel {
+        // The scene draws faces and edges.
+        Sel::Vertex(_) => {}
         Sel::Face(id) => h
             .faces
             .extend(scene.faces.iter().position(|f| f == id).map(|i| i as u32)),

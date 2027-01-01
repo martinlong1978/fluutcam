@@ -204,7 +204,9 @@ impl<'a> Cx<'a> {
             .x_range
             .clone()
             .expect("rotary types have an X range");
-        let (x0, x1) = (env.resolve(&xa), env.resolve(&xb));
+        let at = |h, field| env.resolve(h).map_err(|d| fail(vec![d.at(field)]));
+        let x0 = at(&xa, "geometry.x_start")?;
+        let x1 = at(&xb, "geometry.x_end")?;
         if x1 <= x0 {
             diags.push(
                 Diagnostic::error(

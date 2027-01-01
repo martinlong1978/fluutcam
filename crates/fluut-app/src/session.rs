@@ -39,9 +39,11 @@ use fluut_core::lock::{Probe, ProjectLock};
 use fluut_core::ops::{MachineChoice, TemplateTarget};
 // The machine's speed and feed checks (`validate` with its limits).
 use fluut_core::session::{INLAY_CHECKS, MACHINE_CHECKS, PROGRAM_CHECKS};
-use fluut_core::{Divided, JobReport, JobState, NodeId, OpenOptions, Session, SetupFrame};
+use fluut_core::{
+    Divided, JobReport, JobState, NodeId, OpenOptions, Session, SetupFrame, tied_rows,
+};
 use fluut_core::{InlayFit, SimResult, SimSettings};
-use fluut_geom::{Aabb3, Point3};
+use fluut_geom::{Aabb3, Affine, Point3};
 use fluut_model::PValue;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
 use fluut_model::project::{Half, Inlay, SetupKind, Toolpath, half_id, half_of, plan_id};
@@ -232,6 +234,9 @@ pub struct Snapshot {
     /// Per toolpath and Setup: its own picks that may mean something else
     /// since the model file changed (#178).
     pub unproven: BTreeMap<String, Vec<fluut_core::UnprovenPicks>>,
+    /// Per toolpath: the Z in its Setup of each height that is tied to the
+    /// model, by field. Not one that has none, or that is not proven.
+    pub tied: BTreeMap<String, BTreeMap<String, f64>>,
     /// The project's machine clamps its rotary axis after an index move.
     pub rotary_clamp: bool,
 }
@@ -589,6 +594,8 @@ struct State {
     /// The artwork in short, with the key of what each was made from.
     artwork: BTreeMap<String, (String, Arc<Summary>)>,
     frame_errors: BTreeMap<String, Diagnostic>,
+    /// Model to work frame of each scene that has a frame.
+    to_work: BTreeMap<String, Affine>,
     edit_error: Option<String>,
     sim_settings: SimSettings,
     /// The posts offered, kept while their definitions stay.
@@ -1735,6 +1742,7 @@ impl State {
             model_scene: None,
             artwork: BTreeMap::new(),
             frame_errors: BTreeMap::new(),
+            to_work: BTreeMap::new(),
             edit_error: None,
             sim_settings: SimSettings::default(),
             posts: LibraryPosts::default(),
@@ -1848,6 +1856,7 @@ impl State {
                 let scene = match frame {
                     Ok(fr) => {
                         self.frame_errors.remove(&s.id);
+                        self.to_work.insert(s.id.clone(), fr.to_work);
                         let progress = self.progress.as_deref();
                         let mut scene = scene_of_bodies(&fr.geometry, Some(&fr.stock), progress);
                         scene.snap = snap_points_of(&fr);
@@ -1860,6 +1869,7 @@ impl State {
                     }
                     Err(d) => {
                         self.frame_errors.insert(s.id.clone(), d);
+                        self.to_work.remove(&s.id);
                         SetupScene::default()
                     }
                 };
@@ -1950,6 +1960,7 @@ impl State {
         let mut broken = BTreeMap::new();
         let owners = (project.setups.iter())
             .flat_map(|s| std::iter::once(&s.id).chain(s.toolpaths.iter().map(|t| &t.id)));
+        let mut tied: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
         let unproven = owners
             .map(|id| (id.clone(), self.session.own_unproven_picks(id)))
             .filter(|(_, u)| !u.is_empty())
@@ -2022,11 +2033,29 @@ impl State {
                 for d in program.remove(&t.id).into_iter().flatten() {
                     push_unique(&mut diags, d);
                 }
-                let broken_picks = self.session.broken_picks(&whole.id);
+                let mut broken_picks = self.session.broken_picks(&whole.id);
+                let mut unproven_picks = self.session.unproven_picks(&whole.id);
+                if let (Some(r), Some(to)) = (rs, self.to_work.get(&s.id)) {
+                    (self.session).say_heights(to, &mut broken_picks, &mut unproven_picks);
+                    let lost = |f: Option<&str>| {
+                        broken_picks.iter().any(|b| Some(&*b.field) == f)
+                            || unproven_picks.iter().any(|u| Some(&*u.field) == f)
+                    };
+                    let found = self.session.tied_heights(r, to, t);
+                    for d in found.errors {
+                        if !lost(d.field.as_deref()) {
+                            push_unique(&mut diags, d);
+                        }
+                    }
+                    for (field, sel) in tied_rows(&t.params) {
+                        if let Some(z) = found.z.get(&sel).filter(|_| !lost(Some(&field))) {
+                            tied.entry(whole.id.clone()).or_default().insert(field, *z);
+                        }
+                    }
+                }
                 for b in &broken_picks {
                     push_unique(&mut diags, b.diagnostic(&whole.name).on(&t.id));
                 }
-                let unproven_picks = self.session.unproven_picks(&whole.id);
                 for u in &unproven_picks {
                     push_unique(&mut diags, u.diagnostic(Some(&t.id)));
                 }
@@ -2219,6 +2248,7 @@ impl State {
             built_in_watched: self.session.built_in_watched().to_vec(),
             broken,
             unproven,
+            tied,
             rotary_clamp: self
                 .session
                 .project_machine()

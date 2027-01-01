@@ -240,6 +240,7 @@ impl InlayVm {
             material: material.as_deref(),
             unit,
             on_sheet: true,
+            tied: None,
         };
         let values = VALUES.iter().filter_map(|(key, path)| {
             let m = Params::meta(tp.kind(), path)?;

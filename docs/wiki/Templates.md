@@ -1,6 +1,6 @@
 # Templates
 
-A template is a Setup or a toolpath that you keep to use again. It holds the type and the settings, so a new job starts from what worked before. It never holds the faces and edges you picked on the model: you pick those again on the new part.
+A template is a Setup or a toolpath that you keep to use again. It holds the type and the settings, so a new job starts from what worked before. It never holds the faces and edges you picked on the model: you pick those again on the new part. A height that is [tied to the model](Add-a-Toolpath#heights-tied-to-the-model) gets its default in the template, and the message after saving names it.
 
 There are two kinds:
 

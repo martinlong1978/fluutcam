@@ -360,6 +360,11 @@ pub fn broken_banner(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, tp
             );
             for r in &rows {
                 ui.add(egui::Label::new(&r.text).wrap());
+                // The row of a height has its own list (D20 §7): taking the
+                // pick out would put the default height in its place.
+                if r.height {
+                    continue;
+                }
                 if ui.button(tr("broken-pick-again")).clicked() {
                     let sel = if r.id.starts_with("e-") {
                         Sel::Edge(r.id.clone())

@@ -100,6 +100,8 @@ To go on, do one of these:
 - **Pick again.** Select the toolpath or Setup, take out the old pick and click the right face or curve.
 - **Confirm the picks as they are.** Select the toolpath or Setup and look at what is lit up in the viewport. If that is right, click **Confirm picks**: in the ribbon (Model stage, **Import**), on the right-click menu in the Browser, or in the inspector (the button under the messages). It confirms all the picks of that one toolpath, or the Setup's own picks, in one undo step. It is greyed out when a pick is not in the model at all.
 
+A [height tied to the model](Add-a-Toolpath#heights-tied-to-the-model) is a pick too. Its message gives the old height, and the new one if the face is still there. Look at both before you click **Confirm picks**. If the face is gone, choose another reference for the height.
+
 **Re-import** uses the same fingerprints when the file changed while the project was closed. It never says that it found a pick it cannot prove. When the file changes while the project is open, Re-import also has the old model to compare with, so it can follow a face that only changed its size.
 
 A project saved before FluutCAM kept fingerprints has none. If its model file has changed since, none of its picks by number is proven. Picks on the named faces of a [linked model](Linked-Models) are found by their names, as before.

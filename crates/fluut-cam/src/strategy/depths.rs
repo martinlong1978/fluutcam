@@ -64,7 +64,7 @@ pub(crate) fn not_level(
         ),
         Depth::Top => (&p.heights.top, "Top", "heights.top", "where the surface is"),
     };
-    if spec.reference != "selection" || z.hi - z.lo <= level_within(input, p) {
+    if spec.named() != Some("selection") || z.hi - z.lo <= level_within(input, p) {
         return None;
     }
     // As typed from Model top; never "-0.000".
@@ -159,7 +159,7 @@ pub(crate) fn heights_at(
 ) -> Result<ResolvedHeights, Diagnostic> {
     p.heights.resolve(&HeightEnv {
         selection: Some((z.lo, z.hi)),
-        ..input.env
+        ..input.env.clone()
     })
 }
 

@@ -74,6 +74,7 @@ impl Job<'_> {
                 model_top: far,
                 model_bottom: bottom,
                 selection: None,
+                picked: Default::default(),
             },
         }
     }
@@ -85,7 +86,7 @@ impl Job<'_> {
             tool: t,
             material: Some("MDF"),
             setup_kind: SetupKind::Rotary,
-            env: self.env,
+            env: self.env.clone(),
             stock: None,
             to_work: Affine::identity(),
             machine: None,

@@ -18,6 +18,7 @@ mod gouge;
 pub mod holes;
 pub mod layout;
 pub mod leads;
+pub mod level;
 pub mod link;
 pub mod monitor;
 pub mod moves;

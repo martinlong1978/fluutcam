@@ -15,6 +15,7 @@ pub mod entities;
 pub mod fixture;
 pub mod frame;
 pub mod graph;
+mod heights;
 pub mod inlay;
 mod linked;
 pub mod lock;
@@ -35,6 +36,7 @@ pub mod user_dir;
 pub mod watch;
 
 pub use fluut_sim;
+pub use heights::{TiedHeights, tied_rows};
 
 pub use frame::SetupFrame;
 pub use graph::{Graph, NodeId};

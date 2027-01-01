@@ -67,6 +67,32 @@ fn a_setup_is_saved_as_a_project_template_without_its_geometry() {
     assert!(t.problem.is_none(), "{:?}", t.problem);
 }
 
+/// A template has no model: a height that is tied to it goes to its default,
+/// and the message after saving says which (D20 §8).
+#[test]
+fn a_tied_height_is_not_in_a_template_and_the_message_says_so() {
+    let (mut h, dir, _) = opened_with("tpl_tied", false, &[]);
+    stage(&mut h, "TOOLPATHS");
+    let s = snapshot(&mut h);
+    let (_, t) = s.project.toolpath("t1").unwrap();
+    let (id, name) = (t.params.selections()[0].1.id().to_owned(), t.name.clone());
+    let v = format!("{{ ref = {{ face = \"{id}\" }}, offset = 1 }}");
+    let e = fluut_model::edit::Edit::set_toolpath_field("t1", "heights.bottom", Some(&v));
+    app(&mut h).jobs.edit(crate::jobs::Edit::Model(e));
+    until(&mut h, |s| !s.tied.is_empty());
+    select(&mut h, Selection::Toolpath("t1".into()));
+    click(&mut h, "Save as template");
+    enter(&mut h, "Template name", "Tied");
+    click(&mut h, "Save template");
+    until(&mut h, |s| s.templates.iter().any(|t| t.id == "user/tied"));
+    see_contains(
+        &h,
+        &format!("these heights are not tied in it and have their default: Bottom of {name}."),
+    );
+    let text = std::fs::read_to_string(dir.join("templates/tied.template.toml")).unwrap();
+    assert!(!text.contains("bottom"), "{text}");
+}
+
 #[test]
 fn a_toolpath_is_saved_to_the_user_folder_and_the_choice_is_refused_without_one() {
     // No user folder: the choice is there but disabled.

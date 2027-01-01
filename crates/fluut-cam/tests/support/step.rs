@@ -309,6 +309,38 @@ impl Writer {
         }
     }
 
+    /// The two half-cone faces of the end of a drilled hole about the Z axis
+    /// through `centre`, from radius `r1` at `z1` down to `r0 < r1` at `z0`,
+    /// facing the axis, at 45°.
+    pub fn cone_end(&mut self, centre: [f64; 2], r0: f64, z0: f64, r1: f64, z1: f64) {
+        let [cx, cy] = centre;
+        let (ccw, cw) = (
+            Kind::Arc { centre, ccw: true },
+            Kind::Arc { centre, ccw: false },
+        );
+        let at = |r: f64, z: f64| [[cx + r, cy, z], [cx - r, cy, z]];
+        let (lo, hi) = (at(r0, z0), at(r1, z1));
+        assert!((r1 - r0 - (z1 - z0)).abs() < 1e-12, "the cone is at 45°");
+        for i in 0..2 {
+            let j = 1 - i;
+            let b = self.bound(
+                &[
+                    (lo[i], lo[j], ccw),
+                    (lo[j], hi[j], Kind::Line),
+                    (hi[j], hi[i], cw),
+                    (hi[i], lo[i], Kind::Line),
+                ],
+                true,
+            );
+            let ax = self.placement([cx, cy, z0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+            let s = self.add(&format!(
+                "CONICAL_SURFACE('',#{ax},{r0:?},{:?})",
+                std::f64::consts::FRAC_PI_4
+            ));
+            self.face(&[b], s, false);
+        }
+    }
+
     /// A horizontal face at `z` bounded by `outer` and `holes`, facing up or
     /// down.
     pub fn cap(&mut self, outer: &Profile, holes: &[Profile], z: f64, up: bool) {

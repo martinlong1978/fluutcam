@@ -1,6 +1,6 @@
 # D20: Picking heights and closed loops
 
-Status: design for #242 (pick a height on the model) and #239 (one picker for closed loops). Nothing of it is built. Section 11 has the questions for the maintainer.
+Status: design for #242 (pick a height on the model) and #239 (one picker for closed loops). Step 1 of section 10 (tied heights without the window) is built; section 12.3 says what it does differently from the first text. The rest is not built. Section 11 has the questions for the maintainer.
 
 Spec: 02 §2.1; 03 §3.5, §3.9, §3.10; 04 §4.13; 08 §8.3–8.5; 09 §9.4. These sections, D12b and D15 change with the step that builds the part (section 10).
 
@@ -183,11 +183,11 @@ feed   = { ref = { edge = "e-12019.194" } }
 retract = { ref = { vertex = "v-12019.41" }, offset = 2.0 }
 ```
 
-`ref` is a word or a pick, as `tool_axis` of a Setup is an axis or a pick. A pick may have `name`, as in `Sel` today. In Rust, `HeightSpec::reference` becomes `HeightRef::{Named(String), Pick(Sel)}` *new*, and `Sel` gets `Vertex` *new*. Selections of faces, edges and bodies refuse a vertex.
+`ref` is a word or a pick, as `tool_axis` of a Setup is an axis or a pick. A pick may have `name`, as in `Sel` today. In Rust, `HeightSpec::reference` is `HeightRef::{Named(String), Pick(Sel)}`, and `Sel` has `Vertex`. Selections of faces, edges and bodies refuse a vertex.
 
-The proof is a `[[pick]]` with `of = "t1"`, `field = "heights.bottom"`. Its `at` also keeps the old place, so a message can say the old height. `Params::selections` and `move_selections` look only at `PValue::Selection` today. They must also walk heights and lists of tables. Then missing, unproven and moved picks work for heights without more code.
+The proof is a `[[pick]]` with `of = "t1"`, `field = "heights.bottom"`. Its `at` also keeps the old place, so a message can say the old height. `Params::selections` and `move_selections` walk the heights too. Lists of tables come with the loops (step 6).
 
-`fluut-model` has no geometry. `fluut-core` finds the height of each pick in `SetupFrame::geometry` and puts it in `HeightEnv::picked` *new*, a sorted map from id to Z. `HeightsGroup::resolve` reads it. A pick that is not in the map is an error there, never 0.
+`fluut-model` has no geometry. `fluut-core` (`heights.rs`, `Session::tied_heights`) finds the height of each pick with the transform of the Setup, and puts it in `HeightEnv::picked`, a sorted map from pick to Z. `HeightsGroup::resolve` reads it. A pick that is not in the map, or whose Z is not finite, is the error `model.pick.missing` there, never 0.
 
 The hash of a toolpath has the text of the field (`class_text`) and the geometry of the Setup, so a changed height makes the toolpath out of date without a new rule.
 
@@ -201,7 +201,7 @@ The hash of a toolpath has the text of the field (`class_text`) and the geometry
 
 `v-<stem>.<n>`, like `f-` and `e-`. For an exact body `n` is the place in `BrepBody::vertices`. For a mesh `n` is a hash of the coordinates, as regions have a hash of their triangles (`Regions::id`).
 
-A corner is matched after a model change in this order: the corner where the same matched faces meet, if that is one; the same place. The fingerprint has the kind `vertex`, the coordinates, and for models with named faces the names of the faces that meet there. `split_pick` in `names.rs` and `body_of` in `prints.rs` and `vm/setup.rs` learn the prefix `v-`.
+A corner is matched after a model change in this order: by name, the one corner where the named faces meet, if they are three or more and every face has an exact name; else the one corner at the same place. The fingerprint has the kind `vertex`, the coordinates, and for models with named faces the names of the faces that meet there.
 
 | Approach | For | Against |
 |---|---|---|
@@ -211,13 +211,17 @@ A corner is matched after a model change in this order: the corner where the sam
 
 ### 4.3 What is level
 
-| Pick | Level when | Its height |
-|---|---|---|
-| Flat face, exact | `is_horizontal_plane` in `drive.rs` | `flat_z` |
-| Other face, exact | its points lie within 0.01 mm | the highest |
-| Flat region of a mesh | `Regions::is_flat`, and its points lie within 0.01 mm | the highest, as `picked_floors` does |
-| Edge | its points lie within 0.01 mm | the highest |
-| Corner | always | its Z |
+One rule for every kind of pick (`fluut-cam/src/level.rs`): the lowest and the highest point of it, in the work frame, lie within 0.01 mm. Its height is the highest point.
+
+| Pick | Its lowest and highest point |
+|---|---|
+| Flat face, exact | of its edges, and the slope of the plane over its size |
+| Other face, exact | of its edges and of points all over the inside, so that a dome is not level because its edge is |
+| Region of a mesh | of its triangles |
+| Edge | of the whole curve, not of its ends alone |
+| Corner | its Z: always level |
+
+A face that cannot be read for certain (a damaged one, for example) has no height and is refused.
 
 The highest point is the safe side for a bottom: the tool cuts less, never more. The test is made again at each calculation. A face that is no longer level is an error and not a mean value. 0.01 mm is a choice: the notes in `depths.rs` say that edges of real files stand some micrometres off.
 
@@ -229,8 +233,10 @@ The highest point is the safe side for a bottom: the tool cuts less, never more.
 | The file has other numbers | The pick moves to the new number (`match_list` today) |
 | The face moved up or down | **New pass**, see below. The height follows and the update report says "Bottom of Pickups: Z -15.000 is now Z -16.000" |
 | The face is gone, or two faces can be meant | `model.pick.missing` or `model.pick.unproven`. The toolpath does not calculate. The row has **Pick again** |
-| The face is there but slopes | `param.heights.pick.not_level` *new*, error |
-| The file changed while the project was closed | Unproven until **Confirm picks**, as all picks today. The row shows the old and the new height before the user confirms |
+| The face is there but slopes | `param.heights.pick.not_level`, error |
+| The file changed while the project was closed | Unproven until **Confirm picks**, as all picks today. The message says the old and the new height before the user confirms |
+
+A tied height is stricter than other picks, because a near miss is a wrong depth. A name counts only when exactly one thing has it and the design tool found it by its history: not a piece of a split face, not a merged one, and not one found by its shape. The same place counts only for the same kind of thing. An edge that another export wrote the other way round is the same edge.
 
 **Why a new pass.** In a model without face names, `match_list` finds a face by its id with an equal shape, or by an equal surface. A flat floor that is 1 mm deeper has another plane, so nothing finds it, and its fingerprint does not fit either. The height would stop the toolpath, and not follow as #242 wants.
 
@@ -240,8 +246,8 @@ The highest point is the safe side for a bottom: the tool cuts less, never more.
 
 - **Turned and indexed Setups.** Nothing special: the height is read in the work frame, where the tool axis is Z. A face that is level in one Setup can be upright in the next. A Setup based on another inherits its fields. If an inherited pick is not level there, that Setup has an error at that field.
 - **Scale and mirror** are in `SetupFrame::geometry` already.
-- **Rotary Setups.** Heights are radii there (`height_env`). A face, edge or corner has no one radius in general, and a flat on a shaft has a smallest one. That needs its own rules. **Pick** is greyed out: "Heights are radii in a rotary Setup." `x_range` of these Setups is not a height and stays as it is.
-- **Sheets.** There is no model. **Pick** is not shown. The references are those that `param.heights.reference.sheet` allows today.
+- **Rotary Setups.** Heights are radii there (`height_env`), and a tied height is the error `param.heights.pick.rotary`. A face, edge or corner has no one radius in general, and a flat on a shaft has a smallest one. That needs its own rules. **Pick** is greyed out: "Heights are radii in a rotary Setup." `x_range` of these Setups is not a height and stays as it is.
+- **Sheets.** There is no model. A tied height is the error `param.heights.reference.sheet`. **Pick** is not shown. The references are those that `param.heights.reference.sheet` allows today.
 
 ### 4.6 Heights of a Setup
 
@@ -412,8 +418,9 @@ A wrong height can damage a machine. The rule for all cases: **the toolpath stop
 | Face, edge or corner is gone | `model.pick.missing` | row, old name, old height | Pick again, Use the number only (with the old height) |
 | It cannot be proven to be the same | `model.pick.unproven` | row, old and new height | Confirm picks, Pick again |
 | It moved and was found | `model.pick.moved` (note) | old and new height | nothing, or undo the update |
-| It is no longer level | `param.heights.pick.not_level` *new* | its lowest and highest Z | Pick a corner |
-| The pick is in a body that is not in this Setup | `param.heights.pick.body` *new* | body, Setup | Add the body, Pick again |
+| It is no longer level | `param.heights.pick.not_level` | its lowest and highest Z | Pick a corner |
+| The pick is in a body that is not in this Setup | `param.heights.pick.body` | body, Setup | Add the body, Pick again |
+| The Setup is rotary | `param.heights.pick.rotary` | that heights are radii there | Another reference |
 | The height is in the wrong order (top below bottom) | `param.heights.order` | both rows and their Z | Change one |
 | Slice loop changed, split, merged, gone | `cam.geometry.slice_loop.*` *new* | height, row, place | Confirm picks where a loop is there, Pick again |
 | The slice is not closed | `cam.geometry.slice_open` *new*, from the text that `Sectioner` gives | body, height | Another height, edges |
@@ -470,6 +477,8 @@ let h = ui.pick_height("Bottom of the pocket");       // a map for a height
 ## 10. Steps
 
 Each step is built, tested and merged alone. S is up to one day for one agent, M two to three, L four to five **(estimate)**.
+
+Step 1 is built.
 
 | # | Step | Files | Size | Needs | Risk |
 |---|---|---|---|---|---|
@@ -550,6 +559,18 @@ Each answer changes what is built. The recommendation is the first choice.
 - The exact slice of the guitar body takes less than a second (step 9).
 - In step 3 the walls round a floor are mostly matched by their surface, because a deeper pocket makes them longer and not different. Read in `match_list`, not tried.
 - A free-form face that is level within 0.01 mm is rare enough to need no special name.
+
+### 12.3 Step 1 as built
+
+What is not as the first text of this design had it:
+
+- **One rule for level** in place of `is_horizontal_plane` and `Regions::is_flat` (4.3). A plane within the angle that `is_horizontal_plane` allows can still fall by more than 0.01 mm over a large face.
+- **The map goes from pick to Z**, not from id to Z, so that a face and an edge can never be mixed up.
+- **Names are stricter** for heights than for other picks (4.4), and a corner needs three named faces (4.2).
+- **Codes.** `param.heights.pick.rotary` and `param.heights.reference.unknown` (a word that is no reference) are new and were not in section 7.
+- **A tied bottom of a drill** is the depth of the hole, also where the hole ends in a cone. Without that rule the cone tip would win over what the user tied the height to.
+- **The window** shows a tied height in words and can untie it. It has no **Pick** and no **Pick again** for a height until step 2. The message says to choose another reference.
+- **`setup.height_at` and `ui.pick_height`** are not built (step 11). In a script a height also takes a `Face` object in `ref`.
 
 ## 13. Challenges
 

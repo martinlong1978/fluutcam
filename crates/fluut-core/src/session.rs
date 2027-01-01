@@ -13,7 +13,10 @@ use crate::lock::{LockError, ProjectLock};
 use crate::names::Outcome as PickOutcome;
 use crate::plan::Divided;
 use crate::prints::{Finder, print_of, turned_round};
-use crate::reimport::{MatchedBy, Matching, ReimportReport, Unmatched, match_bodies, references};
+use crate::reimport::{
+    MatchedBy, Matching, ReimportReport, Unmatched, follow_corner, height_may_follow, match_bodies,
+    references,
+};
 use crate::sim::{DropPart, SimNote, SimResult, SimSettings, assembly, feeds, kinematics};
 use crate::store::{LoadedSource, ModelStore};
 use crate::unproven::{CHANGED, put_back};
@@ -32,7 +35,7 @@ use fluut_model::picks::{PickKey, PickMove, PickPrint, picks};
 use fluut_model::project::{
     BodyEntry, Link, Project, SetupKind, StockSpec, Toolpath, plan_id, read,
 };
-use fluut_model::resolve::{Coolant, DrillCycle, resolve};
+use fluut_model::resolve::{Coolant, DrillCycle, HeightEnv, resolve};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::{BUILTIN_TOOLS, Tool, ToolLibrary, ToolStore};
 use fluut_model::validate::{CycleSet, PostCaps, ValidateCx, validate};
@@ -1253,14 +1256,26 @@ impl Session {
                 edge && pair.is_some_and(|(a, b)| turned_round(a, b))
             };
             let stored = self.project.prints.get(&k);
+            // Corners are matched one by one, when a height is tied to one.
+            if was.is_some()
+                && !matching.ids.contains_key(&own)
+                && let Some(n) = follow_corner(&old, &new.bodies, &matching, &own)
+            {
+                matching.ids.insert(own.clone(), n);
+            }
+            let matched = matching.ids.get(&own).filter(|_| was.is_some());
+            let by = was.as_ref().or(stored);
             let found = if same_file && !self.is_doubtful(&k) {
                 Some(own.clone())
-            } else if was.is_some()
-                && let Some(n) = matching.new_id(&own)
-            {
+            } else if k.is_height() {
+                let may = |n: &&(String, MatchedBy)| {
+                    height_may_follow(&old, &new.bodies, &own, &n.0, n.1)
+                };
+                let safe = matched.filter(may).map(|(n, _)| n.clone());
+                safe.or_else(|| finder.find_height(&own, by?))
+            } else if let Some((n, _)) = matched {
                 Some(n.to_owned()).filter(|n| !turned(n))
             } else {
-                let by = was.as_ref().or(stored);
                 by.and_then(|p| finder.find(&own, p))
             };
             let print = match &found {
@@ -2136,16 +2151,28 @@ impl Session {
                 }
                 // A named pick lost by an update: refused, by name (spec 03
                 // §3.5 item 4). The last result stays for viewing.
-                let broken = self.broken_picks(plan_id(&t.id));
+                let mut broken = self.broken_picks(plan_id(&t.id));
+                // A pick that may be something else since the model file
+                // changed (#178), here or in the Setup.
+                let mut unproven = self.unproven_picks(plan_id(&t.id));
+                let lost = (broken.iter().map(|b| &b.field))
+                    .chain(unproven.iter().map(|u| &u.field))
+                    .any(|f| f.starts_with("heights."));
+                // The message says the old height, if the Setup has a frame.
+                if lost && let Ok(r) = rs {
+                    let fr = frame.get_or_insert_with(|| {
+                        self.setup_bodies(r).and_then(|b| SetupFrame::new(r, b))
+                    });
+                    if let Ok(f) = fr {
+                        self.say_heights(&f.to_work, &mut broken, &mut unproven);
+                    }
+                }
                 if !broken.is_empty() {
                     let d = broken.iter().map(|b| b.diagnostic(&t.name).on(&t.id));
                     let d = d.collect();
                     reports.push(report(JobState::Broken, d, None));
                     continue;
                 }
-                // A pick that may be something else since the model file
-                // changed (#178), here or in the Setup.
-                let unproven = self.unproven_picks(plan_id(&t.id));
                 if !unproven.is_empty() {
                     let d = unproven.iter().map(|u| u.diagnostic(Some(&t.id)));
                     reports.push(report(JobState::Broken, d.collect(), None));
@@ -2252,6 +2279,10 @@ impl Session {
                 // Setup: said here by name.
                 let mut wrong = crate::artwork::wrong_picks(project, &self.store, rs, t);
                 wrong.extend(self.carving_too_deep(rs, &divided, t));
+                // The heights that are tied to the model. Without one there is
+                // no toolpath.
+                let tied = self.tied_heights(rs, &fr.to_work, t);
+                wrong.extend(tied.errors);
                 if !wrong.is_empty() {
                     reports.push(report(JobState::Failed, wrong, None));
                     continue;
@@ -2286,7 +2317,10 @@ impl Session {
                     tool,
                     material: rs.material.as_deref(),
                     setup_kind: rs.kind,
-                    env: fr.height_env(),
+                    env: HeightEnv {
+                        picked: Arc::new(tied.z),
+                        ..fr.height_env()
+                    },
                     stock: Some(fr.stock),
                     to_work: fr.to_work,
                     machine: machine.limits(),

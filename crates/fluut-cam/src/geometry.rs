@@ -6,7 +6,7 @@
 //! Ids: a body `b-<stem>` has faces `f-<stem>.<i>` and edges (or wire
 //! curves) `e-<stem>.<i>`, where `i` is the index in the body. A face of a
 //! mesh body is a region of its triangles (D03 §1.2), and `i` its persistent
-//! number.
+//! number. A corner is `v-<stem>.<n>` (`BrepBody::corner_id`, D20 §4.2).
 //!
 //! On a Sheet a drawing can lie more than once, as different artworks (D19
 //! §3.3). There every id has the artwork in front: `a1/b-g1.1` is body
@@ -69,6 +69,12 @@ pub fn edge_id(body_id: &str, i: u32) -> String {
     part_id(body_id, 'e', i)
 }
 
+/// Id of corner `n` of body `body_id`: the number of
+/// [`BrepBody::corner_id`] in the model frame.
+pub fn vertex_id(body_id: &str, n: u32) -> String {
+    part_id(body_id, 'v', n)
+}
+
 /// Id of a face that the importer could not read (#189): it has no index in
 /// its body, so its number in the file stands in. A user can put it under the
 /// excluded faces, and nowhere else. `None` for a lost part that is no face.
@@ -77,7 +83,7 @@ pub fn lost_face_id(body_id: &str, l: &Lost) -> Option<String> {
 }
 
 /// `(body id, index)` of a face or edge id with the given prefix.
-fn split_id(id: &str, prefix: &str) -> Option<(String, u32)> {
+pub(crate) fn split_id(id: &str, prefix: &str) -> Option<(String, u32)> {
     let (on, id) = split_artwork(id);
     let rest = id.strip_prefix(prefix)?;
     let (s, i) = rest.rsplit_once('.')?;

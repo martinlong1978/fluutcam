@@ -532,6 +532,7 @@ impl SetupFrame {
                 model_top: r.model_r.1,
                 model_bottom: r.model_r.0,
                 selection: None,
+                picked: Default::default(),
             };
         }
         HeightEnv {
@@ -541,6 +542,7 @@ impl SetupFrame {
             model_top: self.model.max.z(),
             model_bottom: self.model.min.z(),
             selection: None,
+            picked: Default::default(),
         }
     }
 }

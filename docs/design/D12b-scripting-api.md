@@ -138,6 +138,10 @@ Writing makes it local (`SetSetupField`). Assigning `()` resets it to inherited.
 | `group.to_map()` | `map` | the local values |
 | `toolpath.passes = map` | — | *E*. Replaces the group: keys absent from `map` are cleared (one edit group) |
 
+A height is a map as in the file: `ref` is a name (`"stock_top"`) or a pick
+(`#{ face: id }`, `#{ edge: id }`, `#{ vertex: id }`), and `offset` a length. A `Face` object does
+for its pick: `tp.heights.bottom = #{ ref: face, offset: "-0.5 mm" }`. Reading it gives the map (D20 §8).
+
 Inline tables read as maps; `tp.linking.ramp.angle_deg = 3` reads the map, changes it and writes
 the whole `linking.ramp` back (one edit).
 

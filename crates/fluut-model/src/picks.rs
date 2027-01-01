@@ -13,7 +13,7 @@ use crate::project::{AxisPick, Orientation, Project, Setup, StockSpec};
 use serde::{Deserialize, Serialize};
 
 /// One pick: the toolpath or Setup that holds it, the field, and the id of
-/// the body, face or edge. A Setup's fields are `geometry`, `orientation`
+/// the body, face, edge or corner. A Setup's fields are `geometry`, `orientation`
 /// and `stock`; a toolpath's are parameter paths.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct PickKey {
@@ -22,7 +22,16 @@ pub struct PickKey {
     pub id: String,
 }
 
-/// The fingerprint of a picked face, edge, curve or body.
+impl PickKey {
+    /// Whether a height is tied to this pick (D20 §4). A wrong height can
+    /// damage the part or the machine, so such a pick follows a changed
+    /// model only to what is beyond doubt the same thing.
+    pub fn is_height(&self) -> bool {
+        self.field.starts_with("heights.")
+    }
+}
+
+/// The fingerprint of a picked face, edge, corner, curve or body.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct PickPrint {
     /// `plane`, `line`, `body`, …; [`PickPrint::UNKNOWN`] when nobody knows

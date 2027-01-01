@@ -148,6 +148,7 @@ impl<'a> Job<'a> {
                 model_top: self.far(),
                 model_bottom: 4.0,
                 selection: None,
+                picked: Default::default(),
             },
             stock: None,
             to_work: Affine::identity(),

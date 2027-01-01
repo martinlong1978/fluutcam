@@ -718,6 +718,10 @@ pub(crate) fn wrong_picks(
 ) -> Vec<Diagnostic> {
     let mut out: Vec<Diagnostic> = Vec::new();
     for (field, sel) in t.params.selections() {
+        // `param.heights.reference.sheet` says it better.
+        if field.starts_with("heights.") {
+            continue;
+        }
         let d = match (r.kind == SetupKind::Sheet, sel.in_artwork()) {
             (false, None) => continue,
             (false, Some((a, _))) => Diagnostic::error(

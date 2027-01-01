@@ -95,6 +95,7 @@ fn main() {
         model_top: bb.max.z(),
         model_bottom: bb.min.z(),
         selection: None,
+        picked: Default::default(),
     };
     let sd: f64 = std::env::var("FLUUT_STEP_DOWN")
         .ok()

@@ -251,7 +251,7 @@ fn part_curves(
             Sel::Body(id) => g
                 .body(id)
                 .is_some_and(|b| matches!(b.geom, BodyGeom::Brep(_))),
-            Sel::Artwork(_) => false,
+            Sel::Vertex(_) | Sel::Artwork(_) => false,
         })
         .cloned()
         .collect();

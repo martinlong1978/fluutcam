@@ -50,6 +50,6 @@ pub use defs::{
 };
 pub use diag::{Diagnostic, Marks, Severity};
 pub use params::{
-    Class, FieldKind, FieldMeta, Group, HeightSpec, Num, PValue, ParamMap, Params, Sel,
+    Class, FieldKind, FieldMeta, Group, HeightRef, HeightSpec, Num, PValue, ParamMap, Params, Sel,
     ToolpathTypeId, selection_toml,
 };

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::jobs::Jobs;
+use crate::session::ToolpathStatus;
 use crate::session::tests::opened;
 use crate::session::tests::plans::{TWO, planned};
 use crate::text::{Lang, set_lang};
@@ -307,6 +308,139 @@ fn a_height_edits_its_reference_and_offset_apart() {
     assert!(!field(&tp_vm(&s, "t1"), "heights.retract").set);
 }
 
+/// The words of a height that is tied to the model, and its offset.
+fn tied_of(s: &Snapshot, path: &str) -> (Option<String>, String) {
+    match &field(&tp_vm(s, "t1"), path).widget {
+        Widget::Height {
+            tied,
+            offset,
+            reference,
+            ..
+        } => {
+            assert_eq!(tied.is_some(), reference.is_empty());
+            (tied.clone(), offset.clone())
+        }
+        w => panic!("{w:?}"),
+    }
+}
+
+/// A height that is tied to the model (D20 §4): the row says what to and
+/// where, an edit of its offset or of another field keeps the pick, and a
+/// reference from the list unties it.
+#[test]
+fn a_tied_height_is_shown_in_words_and_kept_by_edits() {
+    const BOTTOM: &str = "heights.bottom";
+    let mut j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let (_, t) = s.project.toolpath("t1").unwrap();
+    let floor = t.params.selections()[0].1.id().to_owned();
+    let mut tie = |v: &str| {
+        let e = ModelEdit::set_toolpath_field("t1", BOTTOM, Some(v));
+        apply(&mut j, Edit::Model(e))
+    };
+    let edge = floor
+        .replace("f-", "e-")
+        .rsplit_once('.')
+        .unwrap()
+        .0
+        .to_owned()
+        + ".0";
+    let corner = edge.replace("e-", "v-");
+    for (key, id, word) in [
+        ("edge", &edge, "Edge at Z "),
+        ("vertex", &corner, "Corner at Z "),
+    ] {
+        let s = tie(&format!("{{ ref = {{ {key} = \"{id}\" }} }}"));
+        let (words, _) = tied_of(&s, BOTTOM);
+        assert!(words.as_ref().unwrap().starts_with(word), "{words:?}");
+    }
+    let s = tie(&format!(
+        "{{ ref = {{ face = \"{floor}\" }}, offset = 0.5 }}"
+    ));
+    let (words, offset) = tied_of(&s, BOTTOM);
+    let z = s.tied["t1"][BOTTOM];
+    assert!(z < 0.0);
+    assert_eq!(
+        (words, &*offset),
+        (Some(format!("Face at Z {z:.3}")), "0.5")
+    );
+    assert_eq!(
+        field(&tp_vm(&s, "t1"), BOTTOM).value,
+        format!("Face at Z {z:.3} + 0.5 mm")
+    );
+    let pick = |s: &Snapshot| {
+        let (_, t) = s.project.toolpath("t1").unwrap();
+        match t.params.get(BOTTOM) {
+            Some(PValue::Height(h)) => h.pick().map(|p| p.id().to_owned()),
+            _ => None,
+        }
+    };
+    assert_eq!(pick(&s).as_ref(), Some(&floor));
+    // Another offset, and another field.
+    let e = height_edit(&s, "t1", BOTTOM, None, Some("-1")).unwrap();
+    let s = apply(&mut j, e);
+    assert!(s.edit_error.is_none(), "{:?}", s.edit_error);
+    assert_eq!(pick(&s).as_ref(), Some(&floor));
+    assert_eq!(tied_of(&s, BOTTOM).1, "-1");
+    let e = number_edit(&s, "t1", "passes.stepover", "2").unwrap();
+    let s = apply(&mut j, e);
+    assert_eq!(pick(&s).as_ref(), Some(&floor));
+    // In inches.
+    let mut inch = Snapshot::clone(&s);
+    inch.project.units = DisplayUnit::Inch;
+    let words = format!("Face at Z {:.4}", z / 25.4);
+    assert_eq!(tied_of(&inch, BOTTOM), (Some(words), "-0.0394".to_owned()));
+    // A reference of the list unties it and keeps the offset.
+    let e = height_edit(&s, "t1", BOTTOM, Some("model_bottom"), None).unwrap();
+    let s = apply(&mut j, e);
+    assert_eq!(pick(&s), None);
+    assert_eq!(tied_of(&s, BOTTOM), (None, "-1".to_owned()));
+    assert_eq!(height_of(&tp_vm(&s, "t1"), BOTTOM).0, "model_bottom");
+    assert!(s.tied.is_empty());
+    j.undo();
+    let s = j.wait_snapshot().unwrap();
+    assert_eq!(pick(&s), Some(floor));
+}
+
+/// The window says what is wrong with a tied height before anything is
+/// calculated, and shows no height for it.
+#[test]
+fn a_tied_height_that_is_not_level_or_not_there_is_an_error_in_its_row() {
+    const BOTTOM: &str = "heights.bottom";
+    let mut j = opened("block");
+    let s = j.snapshot.clone().unwrap();
+    let scene = &s.scenes["s1"];
+    let (_, t) = s.project.toolpath("t1").unwrap();
+    let floor = t.params.selections()[0].1.id().to_owned();
+    let stem = floor.rsplit_once('.').unwrap().0;
+    let mut codes = Vec::new();
+    for face in scene.faces.iter().chain([&format!("{stem}.999")]) {
+        let v = format!("{{ ref = {{ face = \"{face}\" }} }}");
+        let e = ModelEdit::set_toolpath_field("t1", BOTTOM, Some(&v));
+        let s = apply(&mut j, Edit::Model(e));
+        let found: Vec<&str> = (s.diagnostics["t1"].iter())
+            .filter(|d| d.is_error() && d.field.as_deref() == Some(BOTTOM))
+            .map(|d| &*d.code)
+            .collect();
+        let (words, _) = tied_of(&s, BOTTOM);
+        if found.is_empty() {
+            assert!(words.unwrap().starts_with("Face at Z "));
+        } else {
+            assert_eq!(words.as_deref(), Some("Face, height not known"));
+            assert!(!s.tied.contains_key("t1"));
+            let st = s.status["t1"];
+            assert!(
+                matches!(st, ToolpathStatus::Error | ToolpathStatus::Broken),
+                "{st:?}"
+            );
+        }
+        codes.extend(found.into_iter().map(str::to_owned));
+    }
+    for code in ["param.heights.pick.not_level", "model.pick.missing"] {
+        assert!(codes.iter().any(|c| c == code), "{code}: {codes:?}");
+    }
+}
+
 /// Bottom of a 3-D roughing toolpath without a value shows where it really
 /// is: at the lowest picked face, or at the bottom of the model (#241).
 #[test]
@@ -400,6 +534,7 @@ fn every_field_kind_of_every_type_has_an_editor() {
                 material: None,
                 unit: DisplayUnit::Mm,
                 on_sheet: false,
+                tied: None,
             };
             let w = cx.field(path.clone(), m).widget;
             assert_ne!(w, Widget::ReadOnly, "{t:?} {path}");
@@ -422,6 +557,7 @@ fn every_setting_of_every_type_has_help() {
                 material: None,
                 unit: DisplayUnit::Inch,
                 on_sheet: false,
+                tied: None,
             };
             match cx.field(path.clone(), m).help {
                 Some(h) => assert!(!h.contains('`'), "{h}"),
@@ -442,6 +578,7 @@ fn every_setting_of_every_type_has_help() {
         material: None,
         unit: DisplayUnit::Inch,
         on_sheet: false,
+        tied: None,
     };
     let (path, m) = Params::leaf_fields(ToolpathTypeId::Pocket2d)
         .into_iter()

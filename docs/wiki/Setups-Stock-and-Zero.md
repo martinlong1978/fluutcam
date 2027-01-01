@@ -247,7 +247,7 @@ A project with a Sheet is written as `fluut.project/1.5`. `geometry`, `orientati
 | Engrave | **Max depth** |
 | 2D chamfer | **Chamfer width** |
 
-For heights use `stock_top`, the top of the sheet, and `stock_bottom`, its underside. Both follow a new thickness. `model_top`, `model_bottom` and `work_zero` are refused (`param.heights.reference.sheet`).
+For heights use `stock_top`, the top of the sheet, and `stock_bottom`, its underside. Both follow a new thickness. `model_top`, `model_bottom`, `work_zero` and heights tied to a model are refused (`param.heights.reference.sheet`).
 
 **Types.** All 2-D types, the hole types and Manual NC run on a Sheet. The 3-D types need a model and the rotary types a rotary axis: they are refused with the reason.
 

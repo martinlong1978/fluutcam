@@ -29,6 +29,10 @@ The main change: floors with a channel, a hole or an open side are now cut to th
 - The starter tool `ball-6` has 1.8 mm for roughing and keeps 0.6 mm for finishing. If you changed the starter tools, your file stays as it is: set the value yourself in the tool library ([Tools](https://github.com/martinlong1978/fluutcam/wiki/Tools)).
 - A preset without the new value works as before. A warning then says that the stepover is fine for roughing. FluutCAM never takes a wider cut than your preset allows.
 
+**Heights tied to the model, in project files and scripts**
+
+- A height of a toolpath can be tied to a face, an edge or a corner. It follows the model, and a toolpath whose tied height is gone or no longer level stops with a message. The button to pick a height in the window comes in a later beta.
+
 **Linux**
 
 - A library for screen readers (`zbus`) has a security fix.

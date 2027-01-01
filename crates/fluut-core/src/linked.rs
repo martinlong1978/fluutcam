@@ -4,12 +4,13 @@
 //! pick when it is made, re-finding named picks on re-import, and the
 //! `broken` toolpath state.
 
-use crate::names::{self, Outcome};
+use crate::names::{self, Outcome, Part, what};
 use crate::reimport::{Matching, PickReport};
 use crate::session::Session;
 use crate::store::LoadedSource;
-use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id};
+use fluut_cam::geometry::{BodyGeom, SetupBody};
 use fluut_model::edit::Edit;
+use fluut_model::params::{HeightRef, HeightSpec, height_toml};
 use fluut_model::picks::PickKey;
 use fluut_model::{Diagnostic, PValue, Params, Sel, selection_toml};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,30 +30,31 @@ pub struct BrokenPick {
     /// Where the entity was before the update that lost it, when this
     /// session made that update.
     pub at: Option<[f64; 3]>,
+    /// For a height: the Z of what it was tied to
+    /// ([`Session::say_heights`]).
+    pub height: Option<f64>,
 }
 
 impl BrokenPick {
     /// The error `model.pick.missing`, naming the face, where it was and
     /// the toolpath.
     pub fn diagnostic(&self, toolpath_name: &str) -> Diagnostic {
-        Diagnostic::error(
-            "model.pick.missing",
-            missing_message(
-                &self.toolpath,
-                toolpath_name,
-                &self.field,
-                &self.id,
-                &self.name,
-                self.at,
-            ),
-        )
-        .on(&self.toolpath)
-        .at(&self.field)
+        let mut message = missing_message(
+            &self.toolpath,
+            toolpath_name,
+            &self.field,
+            &self.id,
+            &self.name,
+            self.at,
+        );
+        if let Some(z) = self.height {
+            let row = crate::heights::row(&self.field);
+            message.push_str(&format!(". {row} was tied at Z {z:.3}"));
+        }
+        Diagnostic::error("model.pick.missing", message)
+            .on(&self.toolpath)
+            .at(&self.field)
     }
-}
-
-fn what(id: &str) -> &'static str {
-    if id.starts_with("e-") { "edge" } else { "face" }
 }
 
 fn missing_message(
@@ -73,8 +75,38 @@ fn missing_message(
     )
 }
 
-fn sel(face: bool, id: String) -> Sel {
-    if face { Sel::Face(id) } else { Sel::Edge(id) }
+fn sel(part: Part, id: String) -> Sel {
+    match part {
+        Part::Face => Sel::Face(id),
+        Part::Edge => Sel::Edge(id),
+        Part::Corner => Sel::Vertex(id),
+    }
+}
+
+/// The picks of a field and its value in the file, with the names `named`
+/// gives them: the items of a selection, or what a height is tied to. `None`
+/// for a field that holds no picks.
+fn with_picks(v: &PValue, named: &[(Sel, Option<String>)]) -> Option<String> {
+    match (v, named) {
+        (PValue::Selection(_), _) => Some(selection_toml(named)),
+        (PValue::Height(h), [(s, name)]) => h.pick().map(|_| {
+            let h = HeightSpec {
+                reference: HeightRef::Pick(s.clone()),
+                offset: h.offset,
+            };
+            height_toml(&h, name.as_deref())
+        }),
+        _ => None,
+    }
+}
+
+/// The picks that the field `v` holds itself, in their order.
+fn items(v: &PValue) -> Vec<Sel> {
+    match v {
+        PValue::Selection(items) => items.clone(),
+        PValue::Height(h) => h.pick().cloned().into_iter().collect(),
+        _ => Vec::new(),
+    }
 }
 
 fn has_names(bodies: &[SetupBody]) -> bool {
@@ -158,14 +190,18 @@ impl Session {
             .filter(|(_, s)| !matches!(s, Sel::Body(_)))
             .filter_map(|(field, s)| {
                 let name = t.params.pick_name(s.id())?;
-                (names::pick_holds(self.store.bodies(), s.id(), name) == Some(false)).then(|| {
-                    BrokenPick {
-                        toolpath: id.to_owned(),
-                        field,
-                        id: s.id().to_owned(),
-                        name: name.to_owned(),
-                        at: self.places.get(s.id()).copied(),
-                    }
+                let key = PickKey {
+                    owner: id.to_owned(),
+                    field: field.clone(),
+                    id: s.id().to_owned(),
+                };
+                (self.name_holds(&key, name) == Some(false)).then(|| BrokenPick {
+                    toolpath: id.to_owned(),
+                    field,
+                    id: s.id().to_owned(),
+                    name: name.to_owned(),
+                    at: self.places.get(s.id()).copied(),
+                    height: None,
                 })
             })
             .collect()
@@ -223,11 +259,12 @@ impl Session {
             .filter(|t| changed.contains(&t.id))
         {
             for (path, _) in Params::leaf_fields(t.kind()) {
-                let Some(PValue::Selection(items)) = t.params.get(&path) else {
+                let Some(value) = t.params.get(&path) else {
                     continue;
                 };
+                let tied = matches!(value, PValue::Height(_));
                 let mut any = false;
-                let named: Vec<(Sel, Option<String>)> = items
+                let named: Vec<(Sel, Option<String>)> = items(value)
                     .iter()
                     .map(|s| {
                         let cur = t.params.pick_name(s.id()).map(str::to_owned);
@@ -235,17 +272,17 @@ impl Session {
                         {
                             return (s.clone(), cur);
                         }
-                        let n = names::pick_name(bodies.iter().copied(), s.id());
+                        let n = if tied {
+                            names::height_name(bodies.iter().copied(), s.id())
+                        } else {
+                            names::pick_name(bodies.iter().copied(), s.id())
+                        };
                         any |= n.is_some();
                         (s.clone(), n)
                     })
                     .collect();
-                if any {
-                    extra.push(Edit::set_toolpath_field(
-                        &t.id,
-                        &path,
-                        Some(&selection_toml(&named)),
-                    ));
+                if any && let Some(text) = with_picks(value, &named) {
+                    extra.push(Edit::set_toolpath_field(&t.id, &path, Some(&text)));
                 }
             }
         }
@@ -279,12 +316,22 @@ impl Session {
         }
         for t in self.project.setups.iter().flat_map(|s| s.toolpaths.iter()) {
             for (path, _) in Params::leaf_fields(t.kind()) {
-                let Some(PValue::Selection(items)) = t.params.get(&path) else {
+                let Some(value) = t.params.get(&path) else {
                     continue;
+                };
+                // What a height is tied to follows only what is beyond doubt
+                // the same: it cannot become several things, or another one.
+                let tied = matches!(value, PValue::Height(_));
+                let name_in = |bodies: &[SetupBody], id: &str| {
+                    if tied {
+                        names::height_name(bodies, id)
+                    } else {
+                        names::pick_name(bodies, id)
+                    }
                 };
                 let mut out = Vec::new();
                 let mut touched = false;
-                for s in items {
+                for s in &items(value) {
                     let id = s.id();
                     let stored = t.params.pick_name(id).map(str::to_owned);
                     let key = PickKey {
@@ -295,49 +342,44 @@ impl Session {
                     let target = to.get(&key).map(|n| n.as_deref());
                     let split = names::split_pick(id).filter(|_| target.is_some());
                     let target = target.flatten();
-                    let Some((face, ob, _)) = split.filter(|_| !matches!(s, Sel::Body(_))) else {
+                    let Some((part, ob, _)) = split.filter(|_| !matches!(s, Sel::Body(_))) else {
                         out.push((s.clone(), stored));
                         continue;
                     };
                     let nb_id = m.new_id(&ob).unwrap_or(&ob).to_owned();
-                    let name = stored.clone().or_else(|| names::pick_name(old, id));
+                    let name = stored.clone().or_else(|| name_in(old, id));
                     let nb = names::brep(new, &nb_id).filter(|b| b.names.has_faces());
                     let (Some(name), Some(nb)) = (name, nb) else {
                         // Not named: the matching moves it, and a pick that
                         // lands on a named entity takes its name.
                         let nid = target.unwrap_or(id).to_owned();
-                        let n = target.and_then(|n| names::pick_name(new, n));
+                        let n = target.and_then(|n| name_in(new, n));
                         touched |= n.is_some();
-                        out.push((sel(face, nid), n.or(stored)));
+                        out.push((sel(part, nid), n.or(stored)));
                         continue;
                     };
                     let hint = target
                         .and_then(names::split_pick)
                         .filter(|(_, b, _)| *b == nb_id)
                         .map(|(_, _, i)| i);
-                    let found = if face {
-                        names::find_face(&nb.names, &name)
+                    let found = if tied {
+                        let one = names::find_exactly(nb, part, &name);
+                        names::Found {
+                            outcome: one.map_or(Outcome::Missing, |_| Outcome::Exact),
+                            entities: one.into_iter().collect(),
+                        }
                     } else {
-                        names::find_edge(nb, &name, hint)
+                        names::find(nb, part, &name, hint)
                     };
                     let ids: Vec<String> = if found.outcome == Outcome::Missing {
                         vec![id.to_owned()]
                     } else {
-                        found
-                            .entities
-                            .iter()
-                            .map(|&k| {
-                                if face {
-                                    face_id(&nb_id, k)
-                                } else {
-                                    edge_id(&nb_id, k)
-                                }
-                            })
-                            .collect()
+                        let all = found.entities.iter();
+                        all.map(|&k| part.id(&nb_id, k)).collect()
                     };
                     out.extend(
                         ids.iter()
-                            .map(|n| (sel(face, n.clone()), Some(name.clone()))),
+                            .map(|n| (sel(part, n.clone()), Some(name.clone()))),
                     );
                     reports.push(PickReport {
                         owner: t.id.clone(),
@@ -354,12 +396,8 @@ impl Session {
                     handled.insert(key);
                     touched = true;
                 }
-                if touched {
-                    edits.push(Edit::set_toolpath_field(
-                        &t.id,
-                        &path,
-                        Some(&selection_toml(&dedup(out))),
-                    ));
+                if touched && let Some(text) = with_picks(value, &dedup(out)) {
+                    edits.push(Edit::set_toolpath_field(&t.id, &path, Some(&text)));
                 }
             }
         }

@@ -83,6 +83,7 @@ fn env(g: &SetupGeometry) -> HeightEnv {
         model_top: b.max.z(),
         model_bottom: b.min.z(),
         selection: None,
+        picked: Default::default(),
     }
 }
 
@@ -297,6 +298,7 @@ fn rotary_of(t: Toolpath, tool_id: &str, stock: f64) -> Generated {
             model_top: 15.0,
             model_bottom: 8.0,
             selection: None,
+            picked: Default::default(),
         },
         rotary: Some(RotaryInfo {
             stock_radius: stock,
@@ -594,10 +596,11 @@ fn rotary_after_rough(tool_id: &str) -> Generated {
         model_top: 15.0,
         model_bottom: 8.0,
         selection: None,
+        picked: Default::default(),
     };
     let rough = calculate(&StrategyInput {
         setup_kind: SetupKind::Rotary,
-        env,
+        env: env.clone(),
         rotary: Some(info),
         ..input(&g, &rough_t, &rough_tool, None)
     })
@@ -1153,6 +1156,7 @@ fn finned(tool_id: &str, s: Option<&fluut_cam::stock::LayeredStock>) -> Generate
             model_top: 30.0,
             model_bottom: 8.0,
             selection: None,
+            picked: Default::default(),
         },
         rotary: Some(RotaryInfo {
             stock_radius: if s.is_some() { 32.0 } else { 0.0 },

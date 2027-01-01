@@ -394,6 +394,7 @@ fn floor_of(input: &StrategyInput, f: FlatOf) -> Result<Shape, CamError> {
     let c = carving(&StrategyInput {
         toolpath: f.toolpath,
         tool: f.tool,
+        env: input.env.clone(),
         ..*input
     });
     let c = c.map_err(|e| match e {

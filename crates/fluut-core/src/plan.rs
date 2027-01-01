@@ -461,11 +461,13 @@ pub(crate) fn clearing(t: &Toolpath, deep: f64, foot: f64) -> Toolpath {
             }
         }
     }
-    let (reference, offset) = match t.params.get("heights.top") {
-        Some(PValue::Height(h)) => (h.reference.as_str(), h.offset.map_or(0.0, |o| o.v)),
-        _ => ("stock_top", 0.0),
+    // Below the surface of the carving, also where that is tied to a face.
+    let mut bottom = match t.params.get("heights.top") {
+        Some(PValue::Height(h)) => h.clone(),
+        _ => HeightSpec::new("stock_top", 0.0),
     };
-    let bottom = HeightSpec::new(reference, offset - deep);
+    let offset = bottom.offset() - deep;
+    bottom.offset = (offset != 0.0).then_some(Num::float(offset));
     let num = |x| Some(PValue::Num(Num::float(x)));
     set(&mut tp, "heights.bottom", Some(PValue::Height(bottom)));
     set(&mut tp, "passes.stock_to_leave", num(foot));

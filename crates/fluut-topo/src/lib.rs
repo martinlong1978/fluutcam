@@ -6,6 +6,7 @@
 pub mod brep;
 pub mod bvh;
 pub mod check;
+mod corner;
 pub mod mesh;
 pub mod names;
 pub mod pcurve;

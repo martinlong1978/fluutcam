@@ -24,8 +24,9 @@
 //! Toolpath picks that store a name are re-found by that name with RFC
 //! 0001's outcomes ([`PickReport`], [`crate::names`]).
 
-use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id};
-use fluut_geom::{Curve3, Interval, Point3, Surface};
+use crate::names::{self, Part};
+use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id, vertex_id};
+use fluut_geom::{Aabb3, Curve3, Interval, Point3, Surface};
 use fluut_topo::BrepBody;
 use fluut_topo::region::{PickFace, border_edges};
 use std::collections::BTreeMap;
@@ -550,6 +551,113 @@ pub fn match_bodies(old: &[SetupBody], new: &[SetupBody]) -> Matching {
     m
 }
 
+/// The corner of `new` that corner `id` of `old` is now, by the matching `m`
+/// of their faces (D20 §4.2):
+///
+/// 1. Where a name moved one of the faces that meet there: the one corner
+///    where the same faces meet, and no other one. Fewer than three faces do
+///    not say where along their edge a corner is.
+/// 2. Where no face moved: the one corner at the same place. Every face that
+///    is matched must meet there too.
+///
+/// `None` in every other case: a height that is tied to the corner has to be
+/// chosen again.
+pub fn follow_corner(
+    old: &[SetupBody],
+    new: &[SetupBody],
+    m: &Matching,
+    id: &str,
+) -> Option<(String, MatchedBy)> {
+    let (part, body, number) = names::split_pick(id)?;
+    if part != Part::Corner {
+        return None;
+    }
+    let a = names::brep(old, &body)?;
+    let v = a.pick_corner(number)?;
+    let new_body = m.new_id(&body)?;
+    let b = names::brep(new, new_body)?;
+    let faces = a.corner_faces(v);
+    let mut now = Vec::new();
+    let mut moved = false;
+    for f in &faces {
+        let Some((to, by)) = m.ids.get(&face_id(&body, *f)) else {
+            continue;
+        };
+        let (_, to_body, to) = names::split_pick(to)?;
+        if to_body != new_body {
+            return None;
+        }
+        if *by == MatchedBy::Name {
+            // A name that the file is not sure of moves nothing.
+            let name = a.names.face(*f).filter(|n| n.exact)?;
+            if names::find_exactly(b, Part::Face, &name.name) != Some(to) {
+                return None;
+            }
+            moved = true;
+        }
+        now.push(to);
+    }
+    now.sort_unstable();
+    if moved {
+        let whole = now.len() == faces.len() && faces.len() >= 3;
+        if !whole || a.corners_between(&faces)[..] != [v] {
+            return None;
+        }
+        return match b.corners_between(&now)[..] {
+            [w] => Some((vertex_id(new_body, b.corner_id(w)), MatchedBy::Name)),
+            _ => None,
+        };
+    }
+    let (p, tol) = (a.vertices[v as usize].p, MESH_TOL);
+    let here: Vec<u32> = (0..b.vertices.len() as u32)
+        .filter(|w| b.vertices[*w as usize].p.distance(p) <= tol)
+        .collect();
+    let [w] = here[..] else { return None };
+    let meet = b.corner_faces(w);
+    now.iter()
+        .all(|f| meet.contains(f))
+        .then(|| (vertex_id(new_body, b.corner_id(w)), MatchedBy::Signature))
+}
+
+/// Whether two boxes have a point in common, a flat one within rounding.
+fn meet(a: &Aabb3, b: &Aabb3) -> bool {
+    let (al, ah, bl, bh) = (v3(a.min), v3(a.max), v3(b.min), v3(b.max));
+    (0..3).all(|i| al[i] <= bh[i] + MESH_TOL && bl[i] <= ah[i] + MESH_TOL)
+}
+
+/// Whether a height that is tied to `id` of `old` may go on with `to` of
+/// `new`, which the matching found `by`: only where that is the same thing
+/// beyond doubt.
+pub(crate) fn height_may_follow(
+    old: &[SetupBody],
+    new: &[SetupBody],
+    id: &str,
+    to: &str,
+    by: MatchedBy,
+) -> bool {
+    match by {
+        MatchedBy::Id | MatchedBy::Signature => true,
+        // The same plane, but perhaps the floor of another pocket.
+        MatchedBy::Surface => match (names::bounds(old, id), names::bounds(new, to)) {
+            (Some(a), Some(b)) => meet(&a, &b),
+            _ => false,
+        },
+        MatchedBy::Name => {
+            let Some((part, body, i)) = names::split_pick(to) else {
+                return false;
+            };
+            let name = names::height_name(old, id);
+            let b = names::brep(new, &body);
+            // A corner is matched by the names of its faces already.
+            part == Part::Corner
+                || matches!((name, b), (Some(n), Some(b))
+                    if names::find_exactly(b, part, &n) == Some(i))
+        }
+        // That is how another pick was found, perhaps with less care.
+        MatchedBy::Print => false,
+    }
+}
+
 /// A selection whose entity was not found in the new file.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Unmatched {
@@ -583,13 +691,9 @@ pub struct PickReport {
 }
 
 impl PickReport {
-    /// `face` or `edge`.
+    /// `face`, `edge` or `corner`.
     pub fn what(&self) -> &'static str {
-        if self.id.starts_with("e-") {
-            "edge"
-        } else {
-            "face"
-        }
+        crate::names::what(&self.id)
     }
 
     /// The outcome in plain words, as the update report shows it (the
@@ -744,15 +848,9 @@ pub fn references(p: &fluut_model::project::Project) -> Vec<Unmatched> {
         .collect()
 }
 
-/// Whether `id` names a body of `bodies` or one of their faces or edges.
+/// Whether `id` names a body of `bodies` or one of their faces, edges or
+/// corners.
 pub fn belongs(id: &str, bodies: &[SetupBody]) -> bool {
-    bodies.iter().any(|b| {
-        let stem = b.id.strip_prefix("b-").unwrap_or(&b.id);
-        id == b.id
-            || id
-                .strip_prefix("f-")
-                .or_else(|| id.strip_prefix("e-"))
-                .and_then(|r| r.rsplit_once('.'))
-                .is_some_and(|(s, _)| s == stem)
-    })
+    let of = crate::prints::body_of(id);
+    of.is_some_and(|body| bodies.iter().any(|b| b.id == body))
 }

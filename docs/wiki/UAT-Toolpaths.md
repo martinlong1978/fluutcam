@@ -1906,4 +1906,33 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Type `1` in **Stepover** and calculate.
   2. Clear the field and calculate again.
 - **Expected:** Step 1: the passes are 1 mm apart, and the field no longer says where the value comes from. Step 2: they are 1.8 mm apart and the calculation has fewer passes.
+
+### UAT-TP-257 A height tied to a face
+
+- **Preconditions:** A copy of `block`. In `block.fluut`, under toolpath `t1` before `[setup.toolpath.passes]`, add the lines `[setup.toolpath.heights]` and `bottom = { ref = { face = "f-494.10" } }`.
+- **Steps:**
+  1. Open the project, select "Pocket" and look at **Bottom** on the **Heights** tab. Calculate it.
+  2. Type `0.5` as the offset of **Bottom**, and change the stepover on the **Passes** tab. Calculate again.
+  3. Save, and look at the line `bottom` in the file.
+  4. Open the list of **Bottom** and choose **Model bottom**. Then click **Undo**.
+- **Expected:** Step 1: the list shows "Face at Z" and the height of the pocket floor, and the path is the one without the line. Step 2: the words are the same, and the path ends 0.5 mm higher. Step 3: the line has the same face, and the offset 0.5. Step 4: the row shows **Model bottom** with the offset 0.5; after **Undo** it shows the face again.
+- [ ] Pass
+
+### UAT-TP-258 A tied height that is wrong stops the toolpath
+
+- **Preconditions:** As UAT-TP-257.
+- **Steps:**
+  1. In the file change the face to `f-494.0`, a side of the block. Open the project and calculate "Pocket".
+  2. Change it to `f-494.99`, which does not exist, and do the same.
+  3. Choose **Selection** in the list of **Bottom** and calculate.
+- **Expected:** Step 1: **Bottom** shows "Face, height not known" and the error `param.heights.pick.not_level` with the lowest and the highest Z of the face. Step 2: the message says that the face is not in the model. In both, nothing is calculated and nothing can be posted. Step 3: the error is gone and the pocket is calculated.
+- [ ] Pass
+
+### UAT-TP-259 A tied height is not in a template
+
+- **Preconditions:** The project of UAT-TP-257, open.
+- **Steps:**
+  1. Right-click "Pocket" in the Browser, click **Save as template…** and save it.
+  2. Add a toolpath from the template.
+- **Expected:** Step 1: the message after saving says that Bottom of Pocket is not tied in the template and has its default. Step 2: **Bottom** of the new toolpath shows its default, **Selection**.
 - [ ] Pass

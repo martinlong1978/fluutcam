@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Fingerprints of picked faces, edges, curves and bodies (spec 03 §3.5
+//! Fingerprints of picked faces, edges, corners, curves and bodies (spec 03 §3.5
 //! item 5, #178): making them, comparing them, and finding what a pick meant
 //! in a model file that has changed.
 //!
@@ -13,9 +13,9 @@
 //! looked at in its drawing, as `e-g1.1.17`: where the artwork lies does not
 //! change what was picked (D19 §3.6).
 
-use crate::names::{self, Outcome};
+use crate::names::{self, Outcome, Part};
 use crate::reimport::{curve_points, face_bounds};
-use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id};
+use fluut_cam::geometry::{BodyGeom, SetupBody, edge_id, face_id, vertex_id};
 use fluut_geom::{Curve3, Interval, Point3, Surface, Vec3};
 use fluut_model::picks::PickPrint;
 use fluut_topo::region::{PickFace, border_edges};
@@ -28,6 +28,9 @@ const TOL_AT: f64 = 5e-3;
 
 /// How far directions (unit vectors) and angles (radians) may differ.
 const TOL_DIR: f64 = 1e-4;
+
+/// The kind of a corner.
+const CORNER: &str = "vertex";
 
 /// The kind of a body of a linked model, whose id is that of the design.
 const LINKED: &str = "linked_body";
@@ -68,13 +71,32 @@ pub fn fits(a: &PickPrint, b: &PickPrint) -> bool {
         && near(&a.at, &b.at, TOL_AT)
 }
 
-/// The body that `id` names, or whose face or edge it names.
+/// As [`fits`], for the picks of heights: an edge that runs the other way has
+/// the same height, and a file written again can turn edges round.
+fn fits_height(a: &PickPrint, b: &PickPrint) -> bool {
+    fits(a, b) || reversed(a).is_some_and(|a| fits(&a, b))
+}
+
+/// The fingerprint of an open curve run from its end to its start.
+fn reversed(p: &PickPrint) -> Option<PickPrint> {
+    if !matches!(p.kind.as_str(), "line" | "arc" | "ellipse" | "curve") {
+        return None;
+    }
+    let (points, rest) = p.at.split_at(p.at.len() / 3 * 3);
+    let points = points.rchunks_exact(3).flatten();
+    Some(PickPrint {
+        at: points.chain(rest).copied().collect(),
+        ..p.clone()
+    })
+}
+
+/// The body that `id` names, or whose face, edge or corner it names.
 pub fn body_of(id: &str) -> Option<String> {
     if id.starts_with("b-") {
         return Some(id.to_owned());
     }
-    let rest = id.strip_prefix("f-").or_else(|| id.strip_prefix("e-"))?;
-    Some(format!("b-{}", rest.rsplit_once('.')?.0))
+    Part::of(id)?;
+    Some(format!("b-{}", id.get(2..)?.rsplit_once('.')?.0))
 }
 
 /// The points at a quarter, half and three quarters of a curve's length, and
@@ -314,31 +336,57 @@ fn inside(s: &Surface, at: &mut Vec<f64>) {
     }
 }
 
-/// The fingerprint of `id`, which is `body` or one of its faces and edges.
+/// The fingerprint of `id`, which is `body` or one of its faces, edges and
+/// corners.
 fn print_in(body: &SetupBody, id: &str) -> Option<PickPrint> {
     if id == body.id {
         return Some(body_print(body));
     }
-    let (face, _, i) = names::split_pick(id)?;
+    let (part, _, i) = names::split_pick(id)?;
     match &body.geom {
         BodyGeom::Wire(w) => {
-            let c = w.curve(i).filter(|_| !face)?;
+            let c = w.curve(i).filter(|_| part == Part::Edge)?;
             let ends = (c.curve.eval(c.range.lo), c.curve.eval(c.range.hi));
             Some(curve_print(Some(&c.curve), c.range, ends))
         }
         BodyGeom::Brep(b) => {
-            let mut p = if face {
-                face_print(b, &b.pick_face(i)?)
-            } else {
-                let e = b.edges.get(i as usize)?;
-                let ends = (b.vertices[e.v0 as usize].p, b.vertices[e.v1 as usize].p);
-                curve_print(e.curve.map(|c| &b.curves[c as usize]), e.range, ends)
+            let mut p = match part {
+                Part::Face => face_print(b, &b.pick_face(i)?),
+                Part::Edge => {
+                    let e = b.edges.get(i as usize)?;
+                    let ends = (b.vertices[e.v0 as usize].p, b.vertices[e.v1 as usize].p);
+                    curve_print(e.curve.map(|c| &b.curves[c as usize]), e.range, ends)
+                }
+                Part::Corner => corner_print(b, b.pick_corner(i)?),
             };
             if b.names.has_faces() {
                 p.name = names::pick_name([body], id);
             }
             Some(p)
         }
+    }
+}
+
+fn corner_print(b: &BrepBody, v: u32) -> PickPrint {
+    print(CORNER, None, &[], &v3(b.vertices[v as usize].p))
+}
+
+/// The points of the model frame that tell the height of what `print` was
+/// made of, if it was level: one of a flat face, the ends of a line, ….
+/// Nothing for what has no place.
+pub(crate) fn places(print: &PickPrint) -> Vec<Point3> {
+    let at = |r: std::ops::Range<usize>| -> Vec<Point3> {
+        let part = print.at.get(r).unwrap_or_default();
+        let (p, _) = part.as_chunks::<3>();
+        p.iter().map(|p| Point3::new(p[0], p[1], p[2])).collect()
+    };
+    match print.kind.as_str() {
+        CORNER | "circle" => at(0..3),
+        "line" => at(0..6),
+        "arc" | "ellipse" | "curve" => at(0..15),
+        // The middle of the outline, after the two corners of the box.
+        "plane" | "mesh" | "cylinder" | "cone" | "sphere" | "torus" | "surface" => at(6..9),
+        _ => Vec::new(),
     }
 }
 
@@ -406,6 +454,31 @@ pub fn is_same<'a>(
     })
 }
 
+/// As [`is_same`], for the pick of a height: in a model with named faces a
+/// name that finds one entity beyond doubt decides, and otherwise the shape
+/// and the place must be the same. Then the height is the same.
+pub fn is_same_height<'a>(
+    bodies: impl IntoIterator<Item = &'a SetupBody> + Clone,
+    id: &str,
+    print: &PickPrint,
+) -> bool {
+    if print.is_unknown() {
+        return false;
+    }
+    if let Some(name) = &print.name
+        && let Some((part, body, i)) = names::split_pick(id)
+        && let Some(b) = names::brep(bodies.clone(), &body)
+        && b.names.has_faces()
+        && let Some(found) = names::find_exactly(b, part, name)
+    {
+        return found == i;
+    }
+    print_of(bodies, id).is_some_and(|p| {
+        let name = print.name.clone();
+        fits_height(print, &PickPrint { name, ..p })
+    })
+}
+
 /// Finds picks in the bodies of one source by their fingerprints. The
 /// fingerprints of the bodies are made when the first pick needs them.
 #[derive(Debug)]
@@ -423,6 +496,7 @@ impl<'a> Finder<'a> {
     }
 
     /// Every body, face and edge that can be picked: `(body, id, print)`.
+    /// Corners are looked for by their place alone ([`Finder::corner_at`]).
     fn all(&self) -> &[(String, String, PickPrint)] {
         self.all.get_or_init(|| {
             let mut out = Vec::new();
@@ -461,24 +535,75 @@ impl<'a> Finder<'a> {
             return Some(id.to_owned());
         }
         let body = body_of(id)?;
-        if let Some((face, _, _)) = names::split_pick(id)
-            && let Some(name) = &print.name
-            && let Some(b) = names::brep(self.bodies, &body)
-            && b.names.has_faces()
-        {
-            let found = if face {
-                names::find_face(&b.names, name)
-            } else {
-                names::find_edge(b, name, None)
+        if let Some(found) = self.by_name(id, print) {
+            return found;
+        }
+        self.by_shape(id, &body, print, fits)
+    }
+
+    /// As [`Finder::find`], for the pick of a height ([`is_same_height`]).
+    pub fn find_height(&self, id: &str, print: &PickPrint) -> Option<String> {
+        if print.is_unknown() {
+            return None;
+        }
+        if is_same_height(self.bodies, id, print) {
+            return Some(id.to_owned());
+        }
+        if let Some(found) = self.by_name(id, print) {
+            return found;
+        }
+        self.by_shape(id, &body_of(id)?, print, fits_height)
+    }
+
+    /// The entity with the name that `print` has, or that there is none
+    /// beyond doubt. `None` when names say nothing here.
+    fn by_name(&self, id: &str, print: &PickPrint) -> Option<Option<String>> {
+        let (part, body, _) = names::split_pick(id)?;
+        let name = print.name.as_ref()?;
+        let b = names::brep(self.bodies, &body).filter(|b| b.names.has_faces())?;
+        let found = names::find(b, part, name, None);
+        Some(match found.entities[..] {
+            [i] if found.outcome == Outcome::Exact => Some(part.id(&body, i)),
+            _ => None,
+        })
+    }
+
+    /// The only corner at the place of `print`, in its body first.
+    fn corner_at(&self, body: &str, print: &PickPrint) -> Option<String> {
+        let here = |b: &SetupBody| -> Vec<String> {
+            let BodyGeom::Brep(x) = &b.geom else {
+                return Vec::new();
             };
-            return match found.entities[..] {
-                [i] if found.outcome == Outcome::Exact => Some(if face {
-                    face_id(&body, i)
-                } else {
-                    edge_id(&body, i)
-                }),
-                _ => None,
-            };
+            (0..x.vertices.len() as u32)
+                .filter(|&v| {
+                    let name = print.name.clone();
+                    let p = corner_print(x, v);
+                    fits(print, &PickPrint { name, ..p })
+                })
+                .map(|v| vertex_id(&b.id, x.corner_id(v)))
+                .collect()
+        };
+        let own = self.bodies.iter().find(|b| b.id == body).map(here);
+        let mut found = own.unwrap_or_default();
+        if found.is_empty() {
+            found = self.bodies.iter().flat_map(here).collect();
+        }
+        match &found[..] {
+            [v] => Some(v.clone()),
+            _ => None,
+        }
+    }
+
+    /// The only entity that fits in its body, or else in the whole source.
+    fn by_shape(
+        &self,
+        id: &str,
+        body: &str,
+        print: &PickPrint,
+        fits: fn(&PickPrint, &PickPrint) -> bool,
+    ) -> Option<String> {
+        if Part::of(id) == Some(Part::Corner) {
+            return self.corner_at(body, print);
         }
         let kind = id.get(..2)?;
         let fit = |x: &&(String, String, PickPrint)| x.1.starts_with(kind) && fits(print, &x.2);

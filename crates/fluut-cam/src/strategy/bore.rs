@@ -216,7 +216,7 @@ impl ToolpathType for Bore {
             let c = cyls[i];
             let env = HeightEnv {
                 selection: Some((c.lo, c.hi)),
-                ..input.env
+                ..input.env.clone()
             };
             let h = p.heights.resolve(&env).map_err(|d| fail(vec![d]))?;
             let link_cx = LinkCx {
