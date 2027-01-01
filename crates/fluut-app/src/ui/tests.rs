@@ -290,6 +290,57 @@ fn about_dialog_shows_the_logo() {
 }
 
 #[test]
+fn about_links_open_in_the_browser() {
+    use std::cell::RefCell;
+    use std::ffi::OsStr;
+    thread_local! {
+        static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+    fn record(target: &OsStr) -> std::io::Result<()> {
+        OPENED.with(|o| o.borrow_mut().push(target.to_string_lossy().into_owned()));
+        Ok(())
+    }
+    fn fail(_: &OsStr) -> std::io::Result<()> {
+        Err(std::io::Error::other("no browser"))
+    }
+    let mut h = harness();
+    h.step();
+    app(&mut h).ui.open_external = record;
+    h.get_by_label("About FluutCAM").click();
+    h.run_steps(2);
+    for (name, url) in [
+        (
+            "FluutCAM on GitHub",
+            "https://github.com/martinlong1978/fluutcam",
+        ),
+        ("Join us on Discord", "https://discord.gg/BpKxqV2vpz"),
+        (
+            "Support the project",
+            "https://github.com/sponsors/martinlong1978",
+        ),
+    ] {
+        // The address shows before the click.
+        h.get_by_label(name).hover();
+        h.run_steps(60);
+        h.get_by_label(url);
+        assert_eq!(OPENED.with(|o| o.borrow().len()), 0);
+        h.get_by_label(name).click();
+        h.run_steps(2);
+        assert_eq!(OPENED.with(|o| o.take()), [url]);
+    }
+    // Without a browser the address can be read and typed.
+    app(&mut h).ui.open_external = fail;
+    h.get_by_label("Join us on Discord").click();
+    h.run_steps(2);
+    h.get_by_label(
+        "The browser did not start: no browser. The address is https://discord.gg/BpKxqV2vpz",
+    );
+    h.get_by_label("Close").click();
+    h.run_steps(2);
+    assert!(app(&mut h).ui.about_note.is_none());
+}
+
+#[test]
 fn theme_switch() {
     let mut h = harness();
     h.step();

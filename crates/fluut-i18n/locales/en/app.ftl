@@ -933,6 +933,10 @@ severity-warning = Warning
 # About
 about-version = Version { $version }
 about-tagline = Open-source CAM for CNC milling
+about-link-github = FluutCAM on GitHub
+about-link-discord = Join us on Discord
+about-link-support = Support the project
+about-link-failed = The browser did not start: { $error }. The address is { $url }
 about-licence = Licensed under the MIT or Apache-2.0 licence, at your option.
 about-font = Fonts: Noto Sans, SIL Open Font License 1.1; Hack, MIT License and Bitstream Vera License.
 about-close = Close

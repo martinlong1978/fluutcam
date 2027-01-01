@@ -103,6 +103,8 @@ pub struct UiState {
     /// the message id of its name.
     pub inspector_focus: Option<&'static str>,
     pub show_about: bool,
+    /// Why a link of the About dialog did not open.
+    pub about_note: Option<String>,
     pub show_settings: bool,
     /// **Open application data** (#228).
     pub data_folder: data_folder::DataFolder,
@@ -243,6 +245,7 @@ impl Default for UiState {
             gpu_errors: Default::default(),
             inspector_focus: None,
             show_about: false,
+            about_note: None,
             show_settings: false,
             data_folder: data_folder::DataFolder::default(),
             built_in_ui: Default::default(),
