@@ -5,7 +5,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 ## The project
 
 - FluutCAM is an open-source CAM program in Rust, licensed MIT OR Apache-2.0. The Cargo workspace is at the root. The crates are layered, and `cargo xtask check-layers` enforces the layering.
-- `docs/spec/` says what FluutCAM does, `docs/design/` (D01 to D17) says how it is built, and `docs/plan/` holds milestones and plans. `docs/wiki/` is the user manual and the UAT (user acceptance test) scripts. A workflow publishes it to the GitHub wiki.
+- `docs/spec/` says what FluutCAM does, `docs/design/` (D01 to D20) says how it is built, and `docs/plan/` holds milestones and plans. `docs/wiki/` is the user manual and the UAT (user acceptance test) scripts. A workflow publishes it to the GitHub wiki.
 - The desktop app is `fluut-app` (binary `fluutcam`, egui and wgpu). The command line is `fluut-cli` (binary `fluut`).
 
 ## How work is tracked
