@@ -19,6 +19,7 @@
 
 mod apart;
 
+use crate::vm::height_pick::{PickSource, Shared};
 use crate::jobs::{
     Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Program,
     Progress, Recovery, RecoveryOffer, Request,
@@ -45,12 +46,14 @@ use fluut_core::{
 use fluut_core::{InlayFit, SimResult, SimSettings};
 use fluut_geom::{Aabb3, Affine, Point3};
 use fluut_model::PValue;
+use fluut_model::params::HeightSpec;
+use fluut_model::resolve::HeightEnv;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
 use fluut_model::project::{Half, Inlay, SetupKind, Toolpath, half_id, half_of, plan_id};
 use fluut_model::setup::{ResolvedSetup, resolve_all};
-use fluut_model::tools::ToolStore;
+use fluut_model::tools::{Tool, ToolStore};
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};
-use fluut_model::{Diagnostic, Severity};
+use fluut_model::{Diagnostic, Params, Severity};
 use fluut_path::{PathStats, ToolpathResult};
 use std::collections::BTreeMap;
 use std::collections::VecDeque;
@@ -237,6 +240,11 @@ pub struct Snapshot {
     /// Per toolpath: the Z in its Setup of each height that is tied to the
     /// model, by field. Not one that has none, or that is not proven.
     pub tied: BTreeMap<String, BTreeMap<String, f64>>,
+    /// Per toolpath: what each height comes to, by field. Not one that
+    /// depends on the selection, on a lost pick or on a Sheet.
+    pub heights: BTreeMap<String, BTreeMap<String, f64>>,
+    /// Per Setup whose heights can be picked on the model.
+    pub pick_sources: BTreeMap<String, Shared>,
     /// The project's machine clamps its rotary axis after an index move.
     pub rotary_clamp: bool,
 }
@@ -265,6 +273,57 @@ fn snap_points_of(fr: &SetupFrame) -> Vec<SnapPoint> {
             }
         })
         .collect()
+}
+
+/// What each height of `t` comes to, as the calculation resolves it.
+/// `tied` has the Z of each row that is tied to the model. A row that depends
+/// on the selection or on a pick without a Z has none.
+fn height_values(
+    t: &Toolpath,
+    tool: &Tool,
+    material: Option<&str>,
+    env: &HeightEnv,
+    tied: Option<&BTreeMap<String, f64>>,
+) -> BTreeMap<String, f64> {
+    let mut rows = fluut_model::resolve::resolve(&t.params, tool, material).heights;
+    let mut env = HeightEnv {
+        // Not a number: every row that depends on it comes to none.
+        selection: Some((f64::NAN, f64::NAN)),
+        ..env.clone()
+    };
+    let mut picked = BTreeMap::new();
+    for (field, h) in [
+        ("heights.clearance", &mut rows.clearance),
+        ("heights.retract", &mut rows.retract),
+        ("heights.feed", &mut rows.feed),
+        ("heights.top", &mut rows.top),
+        ("heights.bottom", &mut rows.bottom),
+    ] {
+        let Some(pick) = h.pick() else {
+            continue;
+        };
+        match tied.and_then(|z| z.get(field)) {
+            Some(z) => {
+                picked.insert(pick.clone(), *z);
+            }
+            None => *h = HeightSpec::new("selection", 0.0),
+        }
+    }
+    env.picked = Arc::new(picked);
+    let Ok(z) = rows.resolve(&env) else {
+        return BTreeMap::new();
+    };
+    [
+        ("heights.clearance", z.clearance),
+        ("heights.retract", z.retract),
+        ("heights.feed", z.feed),
+        ("heights.top", z.top),
+        ("heights.bottom", z.bottom),
+    ]
+    .into_iter()
+    .filter(|(field, z)| z.is_finite() && Params::meta(t.kind(), field).is_some())
+    .map(|(field, z)| (field.to_owned(), z))
+    .collect()
 }
 
 /// The id under which `Snapshot::scenes` holds the model alone (all bodies
@@ -596,6 +655,9 @@ struct State {
     frame_errors: BTreeMap<String, Diagnostic>,
     /// Model to work frame of each scene that has a frame.
     to_work: BTreeMap<String, Affine>,
+    /// The references of the heights of each such Setup.
+    envs: BTreeMap<String, HeightEnv>,
+    pick_sources: BTreeMap<String, Shared>,
     edit_error: Option<String>,
     sim_settings: SimSettings,
     /// The posts offered, kept while their definitions stay.
@@ -1483,6 +1545,15 @@ impl Worker {
                     Some(tr("why-picks-changed"))
                 }
             }
+            Edit::PickHeight {
+                toolpath,
+                field,
+                sel,
+            } => st
+                .session
+                .pick_height(&toolpath, &field, &sel)
+                .err()
+                .map(|e| e.0),
             // Made into one of the others above.
             Edit::Change(_) => None,
         };
@@ -1743,6 +1814,8 @@ impl State {
             artwork: BTreeMap::new(),
             frame_errors: BTreeMap::new(),
             to_work: BTreeMap::new(),
+            envs: BTreeMap::new(),
+            pick_sources: BTreeMap::new(),
             edit_error: None,
             sim_settings: SimSettings::default(),
             posts: LibraryPosts::default(),
@@ -1851,12 +1924,32 @@ impl State {
             if self.scenes.get(&s.id).is_none_or(|(h, _)| *h != hash) {
                 let fixtures = rs.as_ref().map(|r| r.fixtures.clone()).unwrap_or_default();
                 let on_sheet = rs.as_ref().is_ok_and(|r| r.kind == SetupKind::Sheet);
-                let frame =
-                    rs.and_then(|rs| SetupFrame::new(&rs, self.setup_bodies(&divided, &rs)));
+                let kind = rs.as_ref().ok().map(|r| r.kind);
+                // A body that is the stock is not machined, and has no
+                // heights to pick.
+                let stock = rs.as_ref().ok().and_then(|r| match &r.stock {
+                    Some(StockSpec::Body { body }) => Some(body.clone()),
+                    _ => None,
+                });
+                let mut machined = Vec::new();
+                let frame = rs.and_then(|rs| {
+                    machined = self.setup_bodies(&divided, &rs);
+                    SetupFrame::new(&rs, machined.clone())
+                });
+                self.envs.remove(&s.id);
+                self.pick_sources.remove(&s.id);
                 let scene = match frame {
                     Ok(fr) => {
                         self.frame_errors.remove(&s.id);
                         self.to_work.insert(s.id.clone(), fr.to_work);
+                        let env = fr.height_env();
+                        if !matches!(kind, Some(SetupKind::Rotary | SetupKind::Sheet)) {
+                            machined.retain(|b| Some(&b.id) != stock.as_ref());
+                            let source = PickSource::new(machined, fr.to_work, env.model_top);
+                            let source = Shared(Arc::new(source));
+                            self.pick_sources.insert(s.id.clone(), source);
+                        }
+                        self.envs.insert(s.id.clone(), env);
                         let progress = self.progress.as_deref();
                         let mut scene = scene_of_bodies(&fr.geometry, Some(&fr.stock), progress);
                         scene.snap = snap_points_of(&fr);
@@ -1961,6 +2054,7 @@ impl State {
         let owners = (project.setups.iter())
             .flat_map(|s| std::iter::once(&s.id).chain(s.toolpaths.iter().map(|t| &t.id)));
         let mut tied: BTreeMap<String, BTreeMap<String, f64>> = BTreeMap::new();
+        let mut heights = BTreeMap::new();
         let unproven = owners
             .map(|id| (id.clone(), self.session.own_unproven_picks(id)))
             .filter(|(_, u)| !u.is_empty())
@@ -2052,6 +2146,13 @@ impl State {
                             tied.entry(whole.id.clone()).or_default().insert(field, *z);
                         }
                     }
+                }
+                let env = self.envs.get(&s.id);
+                let own = tied.get(&whole.id);
+                if let (Some(env), Some(tool)) = (env, self.session.tools.get(&t.tool)) {
+                    let material = rs.and_then(|r| r.material.as_deref());
+                    let rows = height_values(t, tool, material, env, own);
+                    heights.insert(whole.id.clone(), rows);
                 }
                 for b in &broken_picks {
                     push_unique(&mut diags, b.diagnostic(&whole.name).on(&t.id));
@@ -2249,6 +2350,8 @@ impl State {
             broken,
             unproven,
             tied,
+            heights,
+            pick_sources: self.pick_sources.clone(),
             rotary_clamp: self
                 .session
                 .project_machine()

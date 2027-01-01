@@ -241,6 +241,8 @@ impl InlayVm {
             unit,
             on_sheet: true,
             tied: None,
+            heights: None,
+            rotary: false,
         };
         let values = VALUES.iter().filter_map(|(key, path)| {
             let m = Params::meta(tp.kind(), path)?;

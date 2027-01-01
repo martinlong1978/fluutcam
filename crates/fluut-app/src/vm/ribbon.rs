@@ -8,6 +8,7 @@
 //! false, today the Library stage) shows, disabled, with a hover text
 //! saying it is coming.
 
+use super::height_pick::{HeightRow, HeightsVm};
 use super::playback::{Playback, PlaybackVm, StockColour};
 use super::setup::{FixtureKind, based_on};
 use super::shortcuts::{Chord, Keymap};
@@ -228,6 +229,19 @@ pub enum Command {
     /// Pick the lower faces that a message of the selected toolpath names,
     /// beside its floors (#238).
     PickLower,
+    /// Pick on the model the height of the row picked last, or Bottom
+    /// (#242).
+    PickHeight,
+    /// The menu of the height commands.
+    PickHeightMenu,
+    /// Pick the height of one row on the model.
+    PickHeightOf(HeightRow),
+    /// Give one row the number it has now, with no tie to the model.
+    UseHeightNumber(HeightRow),
+    /// Draw the height of one row on the model; a toggle.
+    ShowHeight(HeightRow),
+    /// Give one row its default again.
+    ResetHeight(HeightRow),
     /// The menu of the toolpath types the current Setup can hold: what a
     /// context menu offers instead of the galleries.
     AddToolpathMenu,
@@ -391,6 +405,8 @@ impl Command {
             Command::UpdateLinked,
             Command::ConfirmPicks,
             Command::PickLower,
+            Command::PickHeight,
+            Command::PickHeightMenu,
             Command::AddToolpathMenu,
             Command::ToggleBody,
             Command::IsolateBody,
@@ -405,6 +421,14 @@ impl Command {
             Command::RemoveToolLibrary,
         ]);
         v.extend(draw::COMMANDS);
+        for r in HeightRow::ALL {
+            v.extend([
+                Command::PickHeightOf(r),
+                Command::UseHeightNumber(r),
+                Command::ShowHeight(r),
+                Command::ResetHeight(r),
+            ]);
+        }
         v
     }
 
@@ -419,6 +443,7 @@ impl Command {
                 | Command::Measure
                 | Command::SectionView
                 | Command::Timeline
+                | Command::ShowHeight(_)
                 | Command::FlatView
                 | Command::Grid
                 | Command::Snap
@@ -451,7 +476,13 @@ impl Command {
             | Command::Delete
             | Command::Duplicate => &[T::Setup, T::Toolpath, T::Inlay, T::Artwork],
             Command::ConfirmPicks => &[T::Setup, T::Toolpath],
-            Command::PickLower => &[T::Toolpath],
+            Command::PickLower
+            | Command::PickHeight
+            | Command::PickHeightMenu
+            | Command::PickHeightOf(_)
+            | Command::UseHeightNumber(_)
+            | Command::ShowHeight(_)
+            | Command::ResetHeight(_) => &[T::Toolpath],
             Command::ToggleEnabled | Command::AddTool | Command::OneTool => {
                 &[T::Toolpath, T::Inlay]
             }
@@ -610,6 +641,36 @@ impl Command {
             Command::UpdateLinked => "model.update_linked",
             Command::ConfirmPicks => "selection.confirm_picks",
             Command::PickLower => "toolpath.pick_lower",
+            Command::PickHeight => "toolpath.pick_height",
+            Command::PickHeightMenu => "toolpath.pick_height_menu",
+            Command::PickHeightOf(r) => match r {
+                HeightRow::Bottom => "toolpath.pick_height:bottom",
+                HeightRow::Top => "toolpath.pick_height:top",
+                HeightRow::Feed => "toolpath.pick_height:feed",
+                HeightRow::Retract => "toolpath.pick_height:retract",
+                HeightRow::Clearance => "toolpath.pick_height:clearance",
+            },
+            Command::UseHeightNumber(r) => match r {
+                HeightRow::Bottom => "toolpath.height_number:bottom",
+                HeightRow::Top => "toolpath.height_number:top",
+                HeightRow::Feed => "toolpath.height_number:feed",
+                HeightRow::Retract => "toolpath.height_number:retract",
+                HeightRow::Clearance => "toolpath.height_number:clearance",
+            },
+            Command::ShowHeight(r) => match r {
+                HeightRow::Bottom => "toolpath.height_show:bottom",
+                HeightRow::Top => "toolpath.height_show:top",
+                HeightRow::Feed => "toolpath.height_show:feed",
+                HeightRow::Retract => "toolpath.height_show:retract",
+                HeightRow::Clearance => "toolpath.height_show:clearance",
+            },
+            Command::ResetHeight(r) => match r {
+                HeightRow::Bottom => "toolpath.height_reset:bottom",
+                HeightRow::Top => "toolpath.height_reset:top",
+                HeightRow::Feed => "toolpath.height_reset:feed",
+                HeightRow::Retract => "toolpath.height_reset:retract",
+                HeightRow::Clearance => "toolpath.height_reset:clearance",
+            },
             Command::AddToolpathMenu => "toolpath.add_menu",
             Command::ToggleBody => "model.toggle_body",
             Command::IsolateBody => "model.isolate_body",
@@ -648,6 +709,16 @@ impl Command {
         }
         if let Command::AddFixture(k) = self {
             return tr(&format!("ribbon-add-{}", k.as_str()));
+        }
+        let of_row = match self {
+            Command::PickHeightOf(r) => Some(("ribbon-pick-height-of", r)),
+            Command::UseHeightNumber(r) => Some(("ribbon-height-number-of", r)),
+            Command::ShowHeight(r) => Some(("ribbon-height-show-of", r)),
+            Command::ResetHeight(r) => Some(("ribbon-height-reset-of", r)),
+            _ => None,
+        };
+        if let Some((id, row)) = of_row {
+            return tr_args(id, &[("height", &row.label())]);
         }
         tr(match self {
             Command::NewProject => "ribbon-new-project",
@@ -709,6 +780,12 @@ impl Command {
             Command::UpdateLinked => "ribbon-update-linked",
             Command::ConfirmPicks => "ribbon-confirm-picks",
             Command::PickLower => "ribbon-pick-lower",
+            Command::PickHeight => "ribbon-pick-height",
+            Command::PickHeightMenu => "ribbon-pick-height-menu",
+            Command::PickHeightOf(_)
+            | Command::UseHeightNumber(_)
+            | Command::ShowHeight(_)
+            | Command::ResetHeight(_) => unreachable!("returned above"),
             Command::AddToolpathMenu => "ribbon-add-toolpath",
             Command::ToggleBody => "ribbon-hide-body",
             Command::IsolateBody => "ribbon-isolate-body",
@@ -820,6 +897,10 @@ impl Command {
             Command::UpdateLinked => "reload-model",
             Command::ConfirmPicks => "confirm-picks",
             Command::PickLower => "lower-faces",
+            Command::PickHeight | Command::PickHeightMenu | Command::PickHeightOf(_) => "ruler",
+            Command::UseHeightNumber(_) => "lower-faces",
+            Command::ShowHeight(_) => "eye",
+            Command::ResetHeight(_) => "undo",
             Command::AddToolpathMenu => "add-toolpath",
             Command::ToggleBody => "eye",
             Command::IsolateBody => "isolate",
@@ -855,6 +936,7 @@ impl Command {
             Command::Undo => vec![Chord::ctrl("Z")],
             Command::Redo => vec![Chord::ctrl("Y"), Chord::ctrl_shift("Z")],
             Command::Rename => vec![Chord::plain("F2")],
+            Command::PickHeight => vec![Chord::plain("H")],
             Command::Delete => vec![Chord::plain("Delete")],
             Command::MirrorArtwork => vec![Chord::plain("M")],
             Command::SelectArtwork => vec![Chord::ctrl("A")],
@@ -880,6 +962,7 @@ impl Command {
                 | Command::AddFixtureMenu
                 | Command::BaseOn
                 | Command::ChoosePost
+                | Command::PickHeightMenu
         )
     }
 
@@ -892,6 +975,12 @@ impl Command {
                 | Command::Reimport
                 | Command::ConfirmPicks
                 | Command::PickLower
+                | Command::PickHeight
+                | Command::PickHeightMenu
+                | Command::PickHeightOf(_)
+                | Command::UseHeightNumber(_)
+                | Command::ShowHeight(_)
+                | Command::ResetHeight(_)
                 | Command::Undo
                 | Command::Redo
                 | Command::History
@@ -1145,6 +1234,10 @@ pub struct RibbonVm {
     /// The faces that the messages of the selected toolpath offer to pick
     /// beside its floors (#238).
     pub lower: Vec<String>,
+    /// The heights of the selected toolpath (#242).
+    pub heights: Option<HeightsVm>,
+    /// The row of it that is drawn on the model.
+    pub shown_height: Option<HeightRow>,
     busy: bool,
     /// The running job keeps the worker, so Save waits for it too.
     keeps_worker: bool,
@@ -1328,6 +1421,8 @@ impl RibbonVm {
             has_links: false,
             unproven: Vec::new(),
             lower: Vec::new(),
+            heights: None,
+            shown_height: None,
             busy: jobs.is_busy(),
             keeps_worker: !jobs.can_save(),
             open: jobs.snapshot.is_some(),
@@ -1377,6 +1472,9 @@ impl RibbonVm {
             }
             if let Selection::Toolpath(id) = cx.selection {
                 vm.lower = super::pick::lower_faces(s, id);
+                vm.heights = HeightsVm::new(s, id);
+                let shown = cx.display.height.as_ref().filter(|(t, _)| t == id);
+                vm.shown_height = shown.map(|(_, r)| *r);
             }
             vm.place = tree::position(s, cx.selection);
             let hidden = &cx.display.hidden;
@@ -1521,8 +1619,11 @@ impl RibbonVm {
                 let mut selected = Self::selected_group();
                 selected.extend([C::AddTool, C::OneTool, C::PickLower]);
                 // An inlay is made on a Sheet, and there is no other way there.
+                // A Sheet has no model to pick heights on.
                 if self.on_sheet() {
                     selected.push(C::OtherHalf);
+                } else {
+                    selected.push(C::PickHeightMenu);
                 }
                 g.push((GroupId::Selected, selected));
                 g.push((GroupId::Visibility, Self::visibility_group()));
@@ -1631,6 +1732,7 @@ impl RibbonVm {
             // Whether the stock is shown: on this stage only (#214).
             Command::ShowStock => self.stage == Stage::Simulate && self.show_stock,
             Command::ShowToolpaths => self.paths_on,
+            Command::ShowHeight(r) => self.shown_height == Some(r),
             Command::Measure => self.measuring,
             Command::SectionView => self.sectioning,
             Command::Timeline => self.strip.full(),
@@ -1740,6 +1842,7 @@ impl RibbonVm {
             Command::AddTool => Some("ribbon-add-tool-tooltip"),
             Command::OneTool => Some("ribbon-one-tool-tooltip"),
             Command::PickLower => Some("ribbon-pick-lower-tooltip"),
+            Command::PickHeight => Some("ribbon-pick-height-tooltip"),
             Command::AddInlay => Some("ribbon-v-inlay-tooltip"),
             Command::OtherHalf => Some("ribbon-other-half-tooltip"),
             Command::ShowFit => Some("ribbon-show-fit-tooltip"),
@@ -1824,6 +1927,32 @@ impl RibbonVm {
             Command::MoveUp | Command::MoveDown if half && self.place.is_none() => {
                 Some("why-half-nowhere")
             }
+            Command::PickHeight
+            | Command::PickHeightMenu
+            | Command::PickHeightOf(_)
+            | Command::UseHeightNumber(_)
+            | Command::ShowHeight(_)
+            | Command::ResetHeight(_)
+                if !toolpath =>
+            {
+                Some("why-no-toolpath")
+            }
+            Command::PickHeight
+            | Command::PickHeightMenu
+            | Command::PickHeightOf(_)
+            | Command::UseHeightNumber(_)
+            | Command::ShowHeight(_)
+            | Command::ResetHeight(_)
+                if self.setup_kind == Some(SetupKind::Rotary) =>
+            {
+                Some("why-height-rotary")
+            }
+            Command::PickHeight | Command::PickHeightMenu | Command::PickHeightOf(_) => {
+                Some("why-height-no-model")
+            }
+            Command::UseHeightNumber(_) => Some("why-height-not-tied"),
+            Command::ShowHeight(_) => Some("why-height-no-z"),
+            Command::ResetHeight(_) => Some("why-height-default"),
             Command::PickLower if !toolpath => Some("why-no-toolpath"),
             Command::PickLower => Some("why-no-lower"),
             Command::ConfirmPicks if !row => Some("why-no-row"),
@@ -1896,6 +2025,12 @@ impl RibbonVm {
                 | Command::Measure
                 | Command::SectionView
                 | Command::RemoveToolLibrary
+                | Command::PickHeight
+                | Command::PickHeightMenu
+                | Command::PickHeightOf(_)
+                | Command::UseHeightNumber(_)
+                | Command::ShowHeight(_)
+                | Command::ResetHeight(_)
         ) && (c == Command::PlaceArtwork || !draw::COMMANDS.contains(&c))
             && (self.keeps_worker || !matches!(c, Command::Save | Command::SaveAs));
         let key = specific.or_else(|| (self.busy && idle).then_some("why-busy"))?;
@@ -1959,6 +2094,7 @@ impl RibbonVm {
                 };
                 Some(self.posts.iter().map(item).collect())
             }
+            Command::PickHeightMenu => Some(self.height_menu()),
             Command::AddToolpathMenu => {
                 let kind = self.setup_kind;
                 let ready = self.enabled(c);
@@ -2031,7 +2167,7 @@ impl RibbonVm {
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
                 vec![C::MachineAxes],
-                vec![C::ConfirmPicks, C::PickLower],
+                vec![C::ConfirmPicks, C::PickLower, C::PickHeightMenu],
                 vec![C::Delete],
             ],
             Target::Inlay => vec![
@@ -2133,6 +2269,15 @@ impl RibbonVm {
             | Command::Draw(_)
             | Command::AddInlay => self.on_sheet(),
             Command::AddFixture(k) => self.takes(k),
+            Command::PickHeight | Command::PickHeightMenu => {
+                !self.on_sheet() && self.heights.as_ref().is_none_or(|h| !h.rows.is_empty())
+            }
+            Command::PickHeightOf(r)
+            | Command::UseHeightNumber(r)
+            | Command::ShowHeight(r)
+            | Command::ResetHeight(r) => {
+                !self.on_sheet() && self.heights.as_ref().is_none_or(|h| h.rows.contains(&r))
+            }
             // Only some types can have several tools.
             Command::AddTool | Command::OneTool => self.tools != Some(ToolsOf::OnlyOne),
             Command::AddToolpath(t) => self.setup_kind.is_none_or(|k| {
@@ -2221,6 +2366,23 @@ impl RibbonVm {
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,
             Command::ConfirmPicks => ready && self.can_confirm(),
+            // Edits and views, not jobs.
+            Command::PickHeight | Command::PickHeightMenu => self.can_pick_height(),
+            Command::PickHeightOf(r) => {
+                self.can_pick_height() && self.heights.as_ref().is_some_and(|h| h.rows.contains(&r))
+            }
+            Command::UseHeightNumber(r) => {
+                self.open && self.heights.as_ref().is_some_and(|h| h.number(r).is_some())
+            }
+            Command::ShowHeight(r) => {
+                self.can_pick_height()
+                    && self.heights.as_ref().is_some_and(|h| h.z.contains_key(&r))
+            }
+            Command::ResetHeight(r) => {
+                self.open
+                    && self.setup_kind != Some(SetupKind::Rotary)
+                    && self.heights.as_ref().is_some_and(|h| h.set.contains(&r))
+            }
             // An edit, not a job.
             Command::PickLower => self.open && !self.lower.is_empty(),
             // An edit, not a job.
@@ -2273,6 +2435,50 @@ impl RibbonVm {
             | Command::Snap
             | Command::Draw(_) => self.draw_enabled(c),
         }
+    }
+
+    /// A toolpath is selected whose heights can be picked on the model.
+    fn can_pick_height(&self) -> bool {
+        self.open
+            && (self.heights.as_ref()).is_some_and(|h| h.pickable && !h.rows.is_empty())
+    }
+
+    /// The entries of **Pick height**: a row to pick, and for each of the
+    /// other height commands a list of the rows.
+    fn height_menu(&self) -> Vec<MenuItemVm> {
+        let entry = |c: Command| {
+            let item = self.item(c);
+            MenuItemVm {
+                label: item.label,
+                tooltip: item.tooltip,
+                enabled: item.enabled,
+                checked: item.checked,
+                badge: None,
+                action: MenuAction::Run(c),
+            }
+        };
+        let rows: Vec<HeightRow> = (HeightRow::ALL.into_iter())
+            .filter(|r| self.offered(Command::PickHeightOf(*r)))
+            .collect();
+        let mut out = vec![entry(Command::PickHeight)];
+        out.extend(rows.iter().map(|r| entry(Command::PickHeightOf(*r))));
+        let of_rows: [(&str, fn(HeightRow) -> Command); 3] = [
+            ("ribbon-height-number", Command::UseHeightNumber),
+            ("ribbon-height-show", Command::ShowHeight),
+            ("ribbon-height-reset", Command::ResetHeight),
+        ];
+        out.extend(of_rows.map(|(id, command)| {
+            let items: Vec<MenuItemVm> = rows.iter().map(|r| entry(command(*r))).collect();
+            MenuItemVm {
+                label: tr(id),
+                tooltip: String::new(),
+                enabled: items.iter().any(|i| i.enabled),
+                checked: false,
+                badge: None,
+                action: MenuAction::Submenu(items),
+            }
+        }));
+        out
     }
 
     /// A Setup or a toolpath is selected.

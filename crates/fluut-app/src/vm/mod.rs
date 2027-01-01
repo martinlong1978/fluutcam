@@ -17,6 +17,7 @@ pub mod inlay;
 pub mod inspector;
 pub mod library_posts;
 pub mod library_tools;
+pub mod height_pick;
 pub mod link;
 pub mod machines;
 pub mod measure;
@@ -119,6 +120,9 @@ pub struct Display {
     pub measure: Option<measure::MeasureState>,
     /// Section view, while it is on.
     pub section: Option<section::SectionState>,
+    /// **Show on the model**: the toolpath and the row whose height is drawn
+    /// (#242).
+    pub height: Option<(String, height_pick::HeightRow)>,
 }
 
 /// Formats a number for display: no trailing zeros, at most 4 decimals, the

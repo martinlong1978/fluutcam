@@ -13,7 +13,7 @@ use fluut_topo::synth::{self, Tri, extrude, filleted, pocket_block};
 
 /// A new project with the mesh imported, a Setup, and a toolpath of `kind`
 /// selected. The toolpath's id.
-fn with_mesh(
+pub(super) fn with_mesh(
     h: &mut Harness<'static, State>,
     name: &str,
     t: &[Tri],

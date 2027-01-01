@@ -24,6 +24,7 @@ mod editing;
 mod findings;
 mod fixtures;
 mod guide;
+mod height_pick;
 mod help;
 mod inlay;
 mod inspector_menu;

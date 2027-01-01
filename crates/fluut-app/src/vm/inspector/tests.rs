@@ -535,6 +535,8 @@ fn every_field_kind_of_every_type_has_an_editor() {
                 unit: DisplayUnit::Mm,
                 on_sheet: false,
                 tied: None,
+                heights: None,
+                rotary: false,
             };
             let w = cx.field(path.clone(), m).widget;
             assert_ne!(w, Widget::ReadOnly, "{t:?} {path}");
@@ -558,6 +560,8 @@ fn every_setting_of_every_type_has_help() {
                 unit: DisplayUnit::Inch,
                 on_sheet: false,
                 tied: None,
+                heights: None,
+                rotary: false,
             };
             match cx.field(path.clone(), m).help {
                 Some(h) => assert!(!h.contains('`'), "{h}"),
@@ -579,6 +583,8 @@ fn every_setting_of_every_type_has_help() {
         unit: DisplayUnit::Inch,
         on_sheet: false,
         tied: None,
+        heights: None,
+        rotary: false,
     };
     let (path, m) = Params::leaf_fields(ToolpathTypeId::Pocket2d)
         .into_iter()

@@ -10,6 +10,9 @@ use crate::brand::{self, Palette, c};
 use crate::dialogs::{DialogKind, Dialogs};
 use crate::jobs::{Edit, JobKind, Jobs, LinkRead, Outcome};
 use crate::text::{data, tr, tr_args};
+use crate::vm::height_pick::HeightRow;
+use crate::vm::Selection;
+use crate::vm::ribbon::Command;
 use crate::vm::link::{LinkPlan, ReportVm, broken_rows, panels, plan};
 use crate::vm::pick::{PickMode, remove_edit};
 use eframe::egui;
@@ -337,7 +340,12 @@ pub fn model_panel(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, p: &
 /// At the top of a broken toolpath's inspector: what is missing, and
 /// "Pick again", which takes the lost pick out and starts picking that
 /// field on the model.
-pub fn broken_banner(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, tp: &str) {
+pub fn broken_banner(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    tp: &str,
+) {
+    let (jobs, state, dialogs) = run_with;
     let Some(s) = jobs.snapshot.clone() else {
         return;
     };
@@ -360,9 +368,22 @@ pub fn broken_banner(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, tp
             );
             for r in &rows {
                 ui.add(egui::Label::new(&r.text).wrap());
-                // The row of a height has its own list (D20 §7): taking the
-                // pick out would put the default height in its place.
-                if r.height {
+                // A height keeps its lost pick until a new one is picked
+                // (D20 §7): taking it out would put the default height in
+                // its place, and the toolpath would cut to it.
+                if let Some(row) = HeightRow::of_field(&r.field) {
+                    let pick = Command::PickHeightOf(row);
+                    let selection = Selection::Toolpath(tp.to_owned());
+                    let vm = super::ribbon::vm_for(jobs, state, &selection);
+                    let item = vm.item(pick);
+                    let button = egui::Button::new(tr("broken-pick-again"));
+                    if ui
+                        .add_enabled(item.enabled, button)
+                        .on_disabled_hover_text(&item.tooltip)
+                        .clicked()
+                    {
+                        super::ribbon::run(pick, &vm, jobs, state, dialogs);
+                    }
                     continue;
                 }
                 if ui.button(tr("broken-pick-again")).clicked() {

@@ -10,6 +10,7 @@ use crate::jobs::Edit;
 use crate::scene::{FaceGeom, FaceKind, SetupScene};
 use crate::session::Snapshot;
 use crate::vm::Selection;
+use crate::vm::height_pick::{self, HeightPick, HeightRow, PickSource};
 use crate::vm::inspector::value_edit;
 use crate::vm::setup::{setup_axis_change, setup_pick_change};
 use fluut_model::project::{AxisDir, AxisPick, Half, Orientation, StockSpec, half_id};
@@ -28,6 +29,8 @@ pub enum PickFilter {
     Bodies,
     /// A direction: planar and cylindrical faces, and edges.
     Directions,
+    /// A height: what is level, and any corner (#242).
+    Heights,
 }
 
 /// What a Setup pick is for (spec 03 §3.9): its bodies, the stock body or
@@ -93,13 +96,16 @@ impl PickFilter {
     pub fn wants_edges(self) -> bool {
         matches!(
             self,
-            PickFilter::Curves | PickFilter::Bodies | PickFilter::Directions
+            PickFilter::Curves
+                | PickFilter::Bodies
+                | PickFilter::Directions
+                | PickFilter::Heights
         )
     }
 
     fn takes_face(self, kind: FaceKind) -> bool {
         match self {
-            PickFilter::Faces | PickFilter::Bodies => true,
+            PickFilter::Faces | PickFilter::Bodies | PickFilter::Heights => true,
             PickFilter::Cylinders => kind == FaceKind::Cylinder,
             PickFilter::Curves => kind == FaceKind::Plane,
             PickFilter::Directions => matches!(kind, FaceKind::Plane | FaceKind::Cylinder),
@@ -130,6 +136,9 @@ pub struct PickMode {
     /// The single curves of an artwork that the last click replaced by all of
     /// it: a double click brings them back.
     replaced: Option<(String, Vec<Sel>)>,
+    /// For a height pick: what is under the pointer, and the typed number.
+    /// `path` is the height's field.
+    pub height: Option<HeightPick>,
 }
 
 impl PickMode {
@@ -145,6 +154,7 @@ impl PickMode {
             refused: None,
             inside: None,
             replaced: None,
+            height: None,
         }
     }
 
@@ -161,13 +171,40 @@ impl PickMode {
             refused: None,
             inside: None,
             replaced: None,
+            height: None,
         }
+    }
+
+    /// A pick of the height of `row` of toolpath `toolpath`.
+    pub fn for_height(kind: ToolpathTypeId, toolpath: &str, row: HeightRow) -> PickMode {
+        PickMode {
+            filter: PickFilter::Heights,
+            height: Some(HeightPick::default()),
+            ..PickMode::new(kind, toolpath, row.field())
+        }
+    }
+
+    /// The row that a height pick is for.
+    pub fn height_row(&self) -> Option<HeightRow> {
+        self.height.as_ref()?;
+        HeightRow::of_field(&self.path)
+    }
+
+    /// The model that a height is picked on.
+    pub fn source<'a>(&self, s: &'a Snapshot) -> Option<&'a PickSource> {
+        let (setup, _) = s.project.toolpath(&self.toolpath)?;
+        s.pick_sources.get(&setup.id).map(|x| &**x)
     }
 
     /// What is picked now: a toolpath field's items, or the Setup's bodies,
     /// stock body or direction.
     pub fn current(&self, s: &Snapshot) -> Vec<Sel> {
         let Some((setup, role)) = &self.setup else {
+            if let Some(row) = self.height_row() {
+                let t = s.project.toolpath(&self.toolpath);
+                let h = t.and_then(|(_, t)| height_pick::local(&t.params, row));
+                return h.and_then(|h| h.pick()).cloned().into_iter().collect();
+            }
             return selected(s, &self.toolpath, &self.path);
         };
         let Ok(r) = resolve_setup(&s.project, setup) else {
@@ -222,6 +259,10 @@ impl PickMode {
 
     /// Whether the entity may go in this field.
     pub fn accepts(&self, s: &Snapshot, sel: &Sel) -> bool {
+        // Only what has one height.
+        if self.height.is_some() {
+            return self.source(s).is_some_and(|m| m.height(sel).is_ok());
+        }
         let Some(scene) = self.scene(s) else {
             return false;
         };
@@ -317,6 +358,9 @@ impl PickMode {
     /// A click on `sel`: the edit that toggles it, if the field takes it.
     /// An edge just added offers its closed loop.
     pub fn hit(&mut self, s: &Snapshot, sel: &Sel) -> Option<Edit> {
+        if self.height.is_some() {
+            return self.hit_height(s, sel);
+        }
         if !self.accepts(s, sel) {
             return None;
         }
@@ -348,6 +392,18 @@ impl PickMode {
             (Vec::new(), vec![sel.clone()])
         };
         Some(change::select(&self.toolpath, &self.path, add, remove))
+    }
+
+    /// A click on `sel` in a height pick: the edit that ties the row to it,
+    /// which ends the pick, or why it has no single height.
+    fn hit_height(&mut self, s: &Snapshot, sel: &Sel) -> Option<Edit> {
+        let row = self.height_row()?;
+        let found = self.source(s)?.height(sel);
+        let e = found.map_err(|why| height_pick::refusal(sel, &why, s.project.units));
+        let e = e.map(|_| height_pick::tie(&self.toolpath, row, sel.clone()));
+        let e = self.take(e)?;
+        self.done = true;
+        Some(e)
     }
 
     /// Whether this picks a Setup's direction, which an axis of the model
@@ -510,6 +566,11 @@ pub struct Highlight {
     pub edges: Vec<u32>,
     pub hover_face: Option<u32>,
     pub hover_edges: Vec<u32>,
+}
+
+/// Adds what the scene draws of `sel` to what is tinted.
+pub fn light(scene: &SetupScene, sel: &Sel, h: &mut Highlight) {
+    indices(scene, sel, h);
 }
 
 fn indices(scene: &SetupScene, sel: &Sel, h: &mut Highlight) {

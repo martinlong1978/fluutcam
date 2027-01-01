@@ -119,6 +119,17 @@ fn make(now: &mut Snapshot, e: &Edit) -> Option<ModelEdit> {
                 .ok()?
                 .0
         }
+        // Without the name and the fingerprint, which the model gives: after
+        // a crash the pick is named again from the model.
+        Edit::PickHeight {
+            toolpath,
+            field,
+            sel,
+        } => {
+            let h = fluut_model::params::HeightSpec::tied(sel, 0.0);
+            let text = fluut_model::params::height_toml(&h, None);
+            ModelEdit::set_toolpath_field(&toolpath, &field, Some(&text))
+        }
         // Not known here: the worker finds the picks to confirm in the
         // model. After a crash the user is asked to confirm them again.
         Edit::ConfirmPicks { .. } => return None,
