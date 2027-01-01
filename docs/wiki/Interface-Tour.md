@@ -13,7 +13,7 @@ This page names every part of the FluutCAM window, so the other pages can say "t
 - **Settings**: see [Settings and updates](Settings-and-Updates).
 - **Commands**: opens the [command palette](Keyboard-Shortcuts#command-palette), a searchable list of every command, which also goes to a Setup, toolpath or tool by name. **Ctrl+K** does the same.
 - **Getting started**: opens or closes the [Getting started card](Getting-Started), a checklist for a first job. It shows at the first start.
-- **About FluutCAM**: the version and licence.
+- **About FluutCAM**: the version and licence, and links to FluutCAM on GitHub, to our Discord and to the page where you can support the project. A link opens in your browser; hover it to see the address.
 
 **Ribbon.** The tabs under the title bar choose a stage of the work, from left to right: Model, Setup, Draw, Toolpaths, Simulate, Post and Library. Each stage shows groups of commands. Hover a button to see its name and its shortcut. A button that does not apply now is greyed out; for example Save is greyed out until a project is open.
 

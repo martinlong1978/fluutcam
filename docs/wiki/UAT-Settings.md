@@ -63,3 +63,12 @@ Tests of the Settings window's release channel. Part of the [user acceptance tes
   4. Start FluutCAM without the variable and do step 1 again. Repeat on Linux with the Flatpak.
 - **Expected:** Step 1: the folder is made, and the file manager of the system shows it. Step 2: the same folder opens. Step 3: the window shows the path of that folder, and the button opens it. Step 4: the usual data folder opens, on Linux the Flatpak's own (`~/.var/app/io.github.martinlong1978.FluutCAM/data/fluutcam`). Where no file manager can be started, a message shows the path, and **Copy path** puts it on the clipboard.
 - [ ] Pass
+
+### UAT-STG-07 Links in About FluutCAM
+
+- **Preconditions:** FluutCAM open. A browser is installed.
+- **Steps:**
+  1. Click **About FluutCAM** and hover each of the three links under the version.
+  2. Click **FluutCAM on GitHub**, **Join us on Discord** and **Support the project**.
+- **Expected:** Step 1: the address of each link shows. Step 2: the browser opens the project on GitHub, an invitation to the FluutCAM Discord server, and the GitHub Sponsors page of the project. On Linux this also works in the Flatpak.
+- [ ] Pass
