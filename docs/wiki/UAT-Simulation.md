@@ -517,3 +517,19 @@ Tests of simulating a calculated Setup, the playback controls, the colours, the 
   2. Change `flute_length` in `tools/shop.toml` to 3, open the project again, calculate and simulate.
 - **Expected:** Step 1: no finding "Cuts above the flute length" for "Pocket", although the shank runs along its walls. Step 2: "Pocket" has the warning `cam.collision.trimmed`, and the simulation has no such finding for it either, because the moves where the shank would go into the stock are left out.
 - [ ] Pass
+
+### UAT-SIM-56 A floor cut past an open edge
+
+- **Preconditions:** UAT-TP-247 after step 1 (the floor alone), calculated.
+- **Steps:**
+  1. Simulate the Setup and look at the floor and the channel from above.
+- **Expected:** The floor is clean up to the edge of the channel. Where the warning names a rib, the stock stands over the middle of the channel up to the height of the stock. The **Findings** list has no gouge and no collision.
+- [ ] Pass
+
+### UAT-SIM-57 A channel that is milled over
+
+- **Preconditions:** UAT-TP-247 after step 2, calculated.
+- **Steps:**
+  1. Simulate the Setup and look at the floor and the channel from above.
+- **Expected:** Nothing stands above the floor but in the corners of the walls, where the tool is too wide. The channel itself is filled with stock up to the height of the floor. The **Findings** list has no gouge.
+- [ ] Pass

@@ -203,6 +203,7 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | `drive_curves` | Selection (curves) | edges, wire curves, planar faces | empty | — | Setup `geometry` | R |
 | `check_faces` | Selection (faces) | | all faces not in `drive_faces` or `excluded_faces` [S 03 §3.3] | — | `drive_faces`, `excluded_faces` | R |
 | `excluded_faces` | Selection (faces) | | empty | — | — | R |
+| `open_edges` | Bool | | `true` | — | `drive_faces`; `pocket_2d`, `optimised_load_2d` and `horizontal` only | R |
 | `boundary.curves` | Selection (curves) | closed chains | absent = no boundary | — | — | R |
 | `boundary.side` | Enum `inside` \| `outside` | | `inside` † | — | `boundary.curves` | R |
 | `boundary.tool_containment` | Enum `inside` \| `centre` \| `outside` | | `inside` † | — | `boundary.curves`, tool radius | R |
@@ -217,6 +218,11 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
   follow their chains (`contour_2d`, `trace`, `chamfer_2d`) the Z range must be the same too, and an
   open chain that lies on a part of another chain is left out as well. A closed chain in another one
   that is not a copy is an island.
+- `open_edges` (#238, D09 §2.2): where the part beside a picked floor is lower than the floor, the edge
+  is no wall, and the tool goes past it as far as it must to cut the floor clean. Other faces that lie
+  below a floor and touch it can then be drive faces too: they are milled over at the depth of the
+  floor, and what is below the floor is not cut. Picked curves are always walls. `false` makes every
+  edge of a floor a wall.
 - `boundary` is one inline table with the three keys [S 03 §3.3]. `tool_containment` offsets the
   boundary by −R, 0 or +R before it limits the region (D08 §3).
 - `rest_from = "previous"` takes the starting stock from the in-process stock after all earlier
@@ -226,7 +232,11 @@ chain, in selection order. Chains are projected along the tool axis onto the XY 
 | Code | Sev | Rule |
 |---|---|---|
 | `param.geometry.drive.empty` | E | a 2-D type has both `drive_curves` and `drive_faces` empty |
-| `param.geometry.drive_faces.kind` | E | a 2-D type has a drive face it cannot use (`contour_2d`: not a vertical wall; `pocket_2d`: not planar and horizontal) |
+| `param.geometry.drive_faces.kind` | E | a 2-D type has a drive face it cannot use (`contour_2d`: not a vertical wall; `pocket_2d` with `open_edges = false`, or with no floor picked at all: not planar and horizontal) |
+| `param.geometry.drive_faces.above_floor` | E | with `open_edges`, a drive face of `pocket_2d` or `optimised_load_2d` that is no floor reaches above the floor it touches; the message names the face (W in `horizontal`, which leaves the face out) |
+| `param.geometry.drive_faces.apart` | E | with `open_edges`, a drive face of `pocket_2d` or `optimised_load_2d` that is no floor touches no picked floor, not even through other lower faces |
+| `cam.geometry.rib_left` | W | material stands above a floor over lower ground that is not picked, between the passes on both sides; the message has the size, the places and the faces |
+| `cam.geometry.edges_closed` | W | the part cannot be sectioned at a floor: the edges of the floors are walls there |
 | `param.geometry.selection.missing` | E | a selected id is not in the model (after re-import, [S 03 §3.5]) |
 | `param.geometry.overlap` | E | a face is in more than one of `drive_faces`, `check_faces`, `excluded_faces` |
 | `param.geometry.boundary.open` | E | a `boundary` chain is not closed |
@@ -545,7 +555,7 @@ Clears closed regions in Z steps with an offset or raster pattern (D09 §2.2). R
 
 **Common fields used:** item keys; all of `tool_params`; `drive_curves` (closed chains; nested
 chains become islands), `drive_faces` (planar floor faces: their loops give the region and their
-Z the floor), `excluded_faces`, `boundary`, `rest_from`; all heights; all common Passes fields;
+Z the floor; with `open_edges` also lower faces beside them), `excluded_faces`, `open_edges`, `boundary`, `rest_from`; all heights; all common Passes fields;
 all of `linking`. **Not used:** `check_faces` (§7, decision 5).
 
 **Type defaults for common fields:** `heights.top = { ref = "stock_top" }`,
@@ -579,7 +589,7 @@ all of `linking`. **Not used:** `check_faces` (§7, decision 5).
   decision 9).
 - **Wall:** with a `wall_allowance` the rings or lines clear a region that is smaller by it, and
   the pass along the wall follows the whole wall on each level, also with rest machining
-  (D19 §4.3).
+  (D19 §4.3). It does not go along open edges.
 - **Rest:** with `rest_from = "previous"`, the region at each level is intersected with the
   remaining stock grown by R (D09 §2.2).
 
