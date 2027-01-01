@@ -65,6 +65,14 @@ pub fn iso_date(epoch: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Today in UTC, `YYYY-MM-DD`.
+pub fn today() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    iso_date(now)
+}
+
 /// `SOURCE_DATE_EPOCH` (reproducible-builds.org), if set and valid.
 pub fn source_date_epoch() -> Option<u64> {
     std::env::var("SOURCE_DATE_EPOCH").ok()?.trim().parse().ok()

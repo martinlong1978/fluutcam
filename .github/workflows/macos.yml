@@ -1,0 +1,120 @@
+# The macOS packages of a release. release.yml calls this for a tag that a
+# person pushed. A nightly starts it as a run of its own instead and waits for
+# it only a limited time (packaging/nightly/wait-macos.sh), because GitHub can
+# be short of macOS runners (issue #278). Nothing here uses a secret.
+
+name: macOS packages
+
+run-name: macOS packages ${{ inputs.request }}
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      request:
+        description: Name of this run, so that the caller finds it
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  info:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      epoch: ${{ steps.v.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - id: v
+        run: |
+          echo "version=$(cargo xtask version)" >> "$GITHUB_OUTPUT"
+          echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+
+  # The steps are those of `build` in release.yml.
+  build:
+    needs: info
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: macos-aarch64, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, target: x86_64-apple-darwin }
+    runs-on: macos-latest
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.info.outputs.epoch }}
+      CONST_RANDOM_SEED: fluutcam-release
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: rustup target add ${{ matrix.target }}
+      - name: Release flags (path remapping, control-flow guard)
+        shell: bash
+        run: echo "RUSTFLAGS=$(cargo xtask rustflags)" >> "$GITHUB_ENV"
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p fluut-cli -p fluut-app
+      - name: Collect binaries
+        shell: bash
+        run: |
+          mkdir bin
+          for b in fluut fluutcam; do
+            cp "target/${{ matrix.target }}/release/$b" bin/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.name }}
+          path: bin/
+          if-no-files-found: error
+
+  package:
+    needs: [info, build]
+    runs-on: macos-latest
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.info.outputs.epoch }}
+      VERSION: ${{ needs.info.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-macos-*
+          path: in
+      - name: Universal binaries
+        run: |
+          mkdir bin
+          for b in fluut fluutcam; do
+            lipo -create -output "bin/$b" "in/bin-macos-aarch64/$b" "in/bin-macos-x86_64/$b"
+            chmod +x "bin/$b"
+            lipo -info "bin/$b"
+          done
+      - run: cargo xtask icons icons
+      - run: cargo xtask package --platform macos-universal --bin-dir bin --icons icons --out dist
+
+      # No Developer ID and no notarisation, by decision (docs/CODE_SIGNING.md).
+      # A universal binary made by lipo has lost its signature, and Apple
+      # Silicon refuses to run unsigned code, so the app is signed ad hoc.
+      - name: Sign the app ad hoc
+        run: |
+          app=dist/FluutCAM.app
+          codesign --force --sign - "$app/Contents/MacOS/fluut"
+          codesign --force --sign - "$app/Contents/MacOS/fluutcam"
+          codesign --force --sign - "$app"
+
+      - name: Disk image
+        run: |
+          mkdir dmg
+          cp -R dist/FluutCAM.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname FluutCAM -srcfolder dmg -ov -format UDZO \
+            "dist/fluutcam-$VERSION-macos-universal.dmg"
+          rm -rf dist/FluutCAM.app dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/
+          if-no-files-found: error

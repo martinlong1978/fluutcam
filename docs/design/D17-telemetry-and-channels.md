@@ -4,6 +4,7 @@
 crash reports stay local, and a later version may offer an opt-in upload through GitHub (§2.5).
 Part 2 (release channels) is built and confirmed: `stable` and `beta`, the cadence in §3.7, and
 stable only on Flathub. The program sends nothing beyond the opt-in update check.
+On 2027-01-01 the maintainer decided on nightly betas that publish themselves (#278, §3.7).
 
 **Satisfies:** spec 06 §6.4 (telemetry) and §6.5 (release channels, update cadence).
 **Touches:** `fluut-core::update`, `fluut-core::settings`, `fluut-app` (Settings window),
@@ -17,11 +18,11 @@ Plan: [2026-11-11-release-channels](../plan/2026-11-11-release-channels.md).
 |---|---|---|---|
 | T1 | Telemetry / usage analytics | **None in v1.** No analytics, no usage statistics, no crash upload. Any future telemetry needs a design change that meets the gate in §2.4 | Maintainer: **decided, option B** (2026-11-28) |
 | T2 | Crash reports | Stay local in v1 (as [PRIVACY.md](../../PRIVACY.md) already says). Sending them is telemetry by this document and goes through the same gate | Maintainer: **decided**: local in v1; a later opt-in upload goes through GitHub (§2.5) |
-| C1 | Channels | Two: `stable` (default) and `beta`. No nightly | Built; confirmed by the maintainer |
+| C1 | Channels | Two: `stable` (default) and `beta`. No separate nightly channel: the beta is made nightly (§3.7) | Built; confirmed by the maintainer |
 | C2 | Manifest layout | One signed manifest **per channel**, same format `fluut.releases/1` | Built |
-| C3 | Where the beta list lives | Rolling pre-release `update-channels`, refreshed after a person publishes a release | Built |
+| C3 | Where the beta list lives | Rolling pre-release `update-channels`, refreshed after a release is published | Built |
 | C4 | Channel choice in the app | Setting `update.channel` (`stable` or `beta`), default `stable`; `fluut update-check --channel` | Built |
-| C5 | Cadence | §3.7 | Confirmed by the maintainer (2026-11-28) |
+| C5 | Cadence | §3.7 | Maintainer: 2026-11-28; betas nightly since 2027-01-01 |
 | C6 | Flathub | Stable only, on the `stable` branch. Betas stay on GitHub as `.flatpak` files | Decided by the maintainer (2026-11-28) |
 
 ## 2. Telemetry (pending the maintainer's decision)
@@ -168,8 +169,10 @@ How the files look (format `fluut.releases/1` is unchanged; the top-level `chann
 `https://github.com/martinlong1978/fluutcam/releases/download/update-channels/releases-beta.json` and `.minisig`.
 
 **How it gets there.** The release workflow builds and signs `releases-beta.json` with the other release files and
-attaches it to the **draft** release, like `releases.json`. A person publishes the draft (D14 §5.2). The workflow
-`.github/workflows/channels.yml` runs on `release: published` and copies the two beta files, unchanged, to
+attaches it to the **draft** release, like `releases.json`. The draft of a nightly beta is checked and published by the
+workflow (§3.7); any other draft is published by a person (D14 §5.2). The workflow
+`.github/workflows/channels.yml` runs on `release: published`, or is called by the release workflow (a release that a
+workflow publishes raises no event), and copies the two beta files, unchanged, to
 `update-channels` (`gh release upload --clobber`). It has no signing key and signs nothing; the signature the
 workflow made is the one the app checks. It stops with an error when the list does not hold the published version.
 The copy is made after publication so the list never points at assets of an unpublished draft.
@@ -212,7 +215,8 @@ bundle like the others and is only on that release page.
 
 - SignPath: a pre-release is a release (it is public and installable), so the same project, signing policy and
   **person approving each request** apply. There is no separate "test" certificate. The cost to the
-  maintainer is one approval per beta; this limits how often it makes sense to cut betas.
+  maintainer is one approval per beta, which does not fit a beta made every night: signing and the
+  nightly must be settled when SignPath is set up (§3.7).
 - minisign: `releases.json`, `releases-beta.json` and `SHA256SUMS` are signed with the one key whose public half is
   compiled into the app. A second key would add a second thing to protect and rotate, with no benefit: both lists
   are made by the same workflow.
@@ -222,15 +226,43 @@ bundle like the others and is only on that release page.
   a newer release. HTTPS-only transport covers the path today. A `generated` time in the list and a refusal of an
   older one is a follow-up.
 
-### 3.7 Cadence (suggestions for the maintainer)
+### 3.7 Cadence
 
-| Item | Suggestion |
+| Item | Rule |
 |---|---|
-| Update check | Unchanged: at most once a day, opt-in |
-| Stable | When a milestone or a set of fixes is ready, not on a calendar; roughly every 6–10 weeks while the program is changing, longer later |
-| Beta | One or two betas before each minor or major stable release (`X.Y.0-beta.1`, then `-rc.1` if the beta needed fixes); a soak of about a week without a new high-priority issue before the stable tag |
-| Patch releases | `X.Y.Z` fixes go straight to stable, without a beta, when the fix is small and tested |
-| Limit | Each release needs a SignPath approval and a person to publish the draft, so betas should be few |
+| Update check | At most once a day, opt-in |
+| Beta | **Nightly** (maintainer, 2027-01-01, #278): what is in `main` at midnight UTC is the next beta. It publishes itself and is marked "Latest" until there is a first stable release, and is a pre-release after that. No night without a change of the program makes a release |
+| Stable | When the maintainer decides, by a tag pushed by hand and a draft published by hand. Before it, a soak of about a week without a new high-priority issue |
+| Patch releases | `X.Y.Z` fixes go straight to stable when the fix is small and tested |
+| macOS | Best effort: a nightly waits at most an hour for the macOS packages and goes ahead without them |
+
+**How a night runs** (`.github/workflows/nightly.yml`, logic in `xtask/src/nightly.rs`):
+
+1. `main` always carries the version of the **next** beta, so the tag stands on exactly the files that were tested.
+2. The nightly takes the newest commit of `main` that has a green CI run (or has the files of one). It stops when only
+   documents, workflows or the version changed since the last tag.
+3. Gates on that commit: `cargo deny check` and the `guitar_body` test. A failed gate makes no tag.
+4. It tags `v<version>` (the message begins "Nightly beta", which marks the tag as its own) and starts `release.yml`
+   on the tag with `publish`.
+5. `release.yml` builds, makes the draft, downloads it again, checks the files, `SHA256SUMS`, the minisign signatures
+   and the notes, publishes it, and updates the beta list.
+6. It commits to `main`: the notes as `docs/releases/<version>.md`, the changed parts of `docs/releases/next.md`
+   cleared, the version raised (`cargo xtask after-release`). Lines that reached `next.md` after the tag stay. It starts
+   CI for the commit, without the macOS tests.
+
+A second run goes on where an earlier one stopped: a tag of the nightly without a release is released again, and a
+published release without the commit on `main` gets it. A draft of a tag that a person pushed is never published by
+the nightly. To build newer code after a release that failed because of the code, delete its tag. The repository
+variable `SKIP_NIGHTLY` set to `true` stops the nightly, but not a dry run; a run by hand is a dry run unless told
+otherwise.
+
+**Notes.** Each branch adds its lines to `docs/releases/next.md`, in the blocks between `<!-- clear:... -->` and
+`<!-- /clear -->`, which are cleared after a release; the text outside them stays. When no branch added a line to
+"What changed", the titles of the merges since the last tag stand there.
+
+**Signing is not settled.** SignPath needs a person to approve each release, and a nightly waits two hours for that
+and then fails, leaving a tag without a release. Before SignPath is set up, decide between unsigned nightly betas
+(signing only for releases a person tags), an approval each morning, or a different policy.
 
 ### 3.8 Privacy and documents
 
@@ -263,7 +295,9 @@ stable releases only.
 - `fluut-app` `updates::tests`: the check gets the chosen channel; a channel change clears the result and is saved.
 - `fluut-cli`: the saved channel is used unless `--channel` is given; a bad channel is refused (status 2) before any
   request.
-- `xtask`: pre-release identifiers order by SemVer; the stable manifest refuses a pre-release; the beta manifest keeps both
+- `xtask`: the nightly's choice of commit, the next version, the notes, the check of a release and the commit after it
+  (`nightly`, `notes`, `version`);
+  pre-release identifiers order by SemVer; the stable manifest refuses a pre-release; the beta manifest keeps both
   kinds newest first; a previous list of another channel is refused; unknown channels are refused.
 - Workflows (`release.yml`, `channels.yml`) cannot be run locally. They are checked as YAML; the first beta tag
   is their real test (see the plan's manual check).

@@ -38,7 +38,8 @@ scripts and workflows are source code: changes to them are reviewed like any oth
 
 ## Release process
 
-1. A release is a tag `vX.Y.Z` on `main`. The tag must equal the workspace version.
+1. A release is a tag `vX.Y.Z` on `main`. The tag must equal the workspace version. The nightly
+   beta is tagged by a workflow ([D17](design/D17-telemetry-and-channels.md) §3.7).
 2. The release workflow builds the executables and checks their version resource (product
    name `FluutCAM`, product version equal to the tag).
 3. Once SignPath signing is set up, it sends the Windows executables to SignPath (the installer, built from them, goes in a second request). An approver checks the request and approves
@@ -46,7 +47,9 @@ scripts and workflows are source code: changes to them are reviewed like any oth
 4. The workflow verifies the signatures, packages every platform, writes checksums, the SBOM
    and the update manifest, signs the manifest and checksums with minisign, and attests every
    file.
-5. The result is a draft GitHub release. A person publishes it after looking at it.
+5. The result is a draft GitHub release. A person publishes it after looking at it. The draft of
+   a nightly beta is instead downloaded again, checked and published by the workflow. How an
+   approver fits in has to be settled before SignPath signing starts.
 
 ## Checking a download
 

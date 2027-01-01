@@ -1,0 +1,45 @@
+# The commit on main after a nightly release (issue #278): the released notes,
+# the notes of the next version cleared, the version raised, and a CI run for
+# it. Called by release.yml and nightly.yml; safe to run again.
+
+name: After release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The released version, without "v"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The released version, without "v"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: after-release
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    # !cancelled(): a caller may have skipped jobs further up.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to main
+      actions: write # start ci.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: rustup show
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: bash packaging/nightly/after-release.sh "$VERSION"
