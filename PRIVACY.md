@@ -24,6 +24,8 @@ and a link to the release page, and you download the file yourself.
 
 ## What stays local
 
+- **Links**, such as those in **About FluutCAM**, open a page in your browser when you click
+  them. FluutCAM itself sends nothing.
 - **Crash reports** are written to files in your settings folder. FluutCAM never sends
   them. Your home folder is written as `~` in them, so they do not name your user
   account. After a crash the window shows the report; its **Send…** button puts the report

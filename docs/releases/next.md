@@ -33,6 +33,10 @@ The main change: floors with a channel, a hole or an open side are now cut to th
 
 - A height of a toolpath can be tied to a face, an edge or a corner. It follows the model, and a toolpath whose tied height is gone or no longer level stops with a message. The button to pick a height in the window comes in a later beta.
 
+**Links to the project**
+
+- **About FluutCAM** has links to GitHub, to our Discord and to the page where you can support the project. They open in your browser when you click them.
+
 **Linux**
 
 - A library for screen readers (`zbus`) has a security fix.
