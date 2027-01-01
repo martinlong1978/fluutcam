@@ -121,7 +121,9 @@ A tag with neither file fails in the first job.
 
 **macOS does not hold a release back** (GitHub can be short of macOS runners). It is built by
 `macos.yml`, which `release.yml` calls for a tag a person pushed. A nightly starts it as a run
-of its own and waits at most an hour. The `release` job runs when `check` and the
+of its own and waits at most an hour; it starts the run again when GitHub cancelled it for want
+of a runner. One job builds both processors, joins them and makes the package, so one runner is
+enough (#282). The `release` job runs when `check` and the
 Windows and Linux package jobs all succeeded, whatever became of macOS. Without a
 macOS package in `dist`, the SBOM, checksums and manifests are made from the other files, and
 the notes say "This release has no macOS package." The update check on macOS does not offer
