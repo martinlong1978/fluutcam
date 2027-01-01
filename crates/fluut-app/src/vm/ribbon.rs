@@ -819,7 +819,7 @@ impl Command {
             Command::EditMachine => "edit-machine",
             Command::UpdateLinked => "reload-model",
             Command::ConfirmPicks => "confirm-picks",
-            Command::PickLower => "pick-lower",
+            Command::PickLower => "lower-faces",
             Command::AddToolpathMenu => "add-toolpath",
             Command::ToggleBody => "eye",
             Command::IsolateBody => "isolate",
