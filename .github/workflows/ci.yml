@@ -6,6 +6,11 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Run the macOS tests too
+        type: boolean
+        default: true
 
 # A new push to a branch ends the run of the one before. On main every commit
 # has a run of its own.
@@ -52,7 +57,8 @@ jobs:
 
   # Whether these files have a green run already (#233): that of the same
   # commit on another branch, or of the branch that this commit merges when the
-  # merge changed nothing. The slow jobs are then skipped. A pull request and a
+  # merge changed nothing. A run started by hand counts too: the commit after
+  # a nightly release has no other (#278). The slow jobs are then skipped. A pull request and a
   # run on request are always tested. When the question fails, all is tested.
   tested:
     runs-on: ubuntu-latest
@@ -76,7 +82,8 @@ jobs:
               sha=$(git rev-parse -q --verify "$c^{commit}") || continue
               [ "$(git rev-parse "$sha^{tree}")" = "$tree" ] || continue
               runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs"
-              green=$(gh api "$runs?head_sha=$sha&event=push&status=success" --jq .total_count) || continue
+              green=$(gh api "$runs?head_sha=$sha&status=success&per_page=100" --jq \
+                '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")] | length') || continue
               if [ "$green" -gt 0 ]; then
                 echo "$sha has the same files and a green run"
                 already=true
@@ -129,7 +136,8 @@ jobs:
       - run: rustup show
       - run: cargo test --workspace --locked
 
-  # The macOS tests run only when this workflow is started by hand: GitHub is
+  # The macOS tests run only when this workflow is started by hand (and not for
+  # the commit of the nightly, which passes `macos: false`): GitHub is
   # often short of macOS runners, and a job that gets none ends the run as
   # cancelled. A skipped job does not. Start it on a branch before a release
   # that has a macOS package. The repository variable SKIP_MACOS ("true") skips
@@ -137,7 +145,7 @@ jobs:
   test-macos:
     name: test (macos-latest)
     needs: tested
-    if: ${{ github.event_name == 'workflow_dispatch' && vars.SKIP_MACOS != 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.macos && vars.SKIP_MACOS != 'true' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

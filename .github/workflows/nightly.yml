@@ -1,0 +1,171 @@
+# The nightly beta (issue #278, design D17 §3.7): what is in `main` at
+# midnight becomes the next beta and is published without a person.
+#
+# `pick` chooses the newest commit of main with a green CI run, unless nothing
+# of the program changed since the last tag. The gates (`cargo deny` and the
+# guitar body test) run on it; then it is tagged and release.yml is started on
+# the tag, which builds, checks, publishes, updates the beta list and makes
+# the commit on main with the next version. A second run goes on where an
+# earlier one stopped (xtask/src/nightly.rs).
+#
+# Set the repository variable SKIP_NIGHTLY to "true" to stop it. No secret or
+# personal token beyond those of release.yml.
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 0 * * *" # UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Pick and test only; no tag, release or commit
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  pick:
+    if: github.repository == 'martinlong1978/fluutcam' && vars.SKIP_NIGHTLY != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.pick.outputs.mode }}
+      sha: ${{ steps.pick.outputs.sha }}
+      version: ${{ steps.pick.outputs.version }}
+      # Whether this run may change anything.
+      act: ${{ steps.act.outputs.act }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - run: rustup show
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/nightly/pick.sh
+      - id: act
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          act=true
+          if [ "$DRY_RUN" = "true" ]; then
+            act=false
+            echo "Dry run: no tag, release or commit." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            act=false
+            echo "::error::start the nightly on main"
+            exit 1
+          fi
+          echo "act=$act" >> "$GITHUB_OUTPUT"
+
+  deny:
+    needs: pick
+    if: needs.pick.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.pick.outputs.sha }}
+      - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # About 26 minutes on 24 threads; a hosted runner has far fewer.
+  guitar:
+    needs: pick
+    if: needs.pick.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 270
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.pick.outputs.sha }}
+      - run: rustup show
+      - name: Guitar body
+        timeout-minutes: 240
+        run: cargo test --release --locked -p fluut-cli --test guitar_body -- --ignored --nocapture
+
+  tag:
+    needs: [pick, deny, guitar]
+    if: >-
+      ${{ !cancelled() && needs.pick.outputs.act == 'true'
+      && (needs.pick.outputs.mode == 'resume'
+      || (needs.pick.outputs.mode == 'release'
+      && needs.deny.result == 'success' && needs.guitar.result == 'success')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag
+      actions: write # start release.yml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.pick.outputs.version }}
+          SHA: ${{ needs.pick.outputs.sha }}
+        run: bash packaging/nightly/start-release.sh "$VERSION" "$SHA"
+
+  # A release that was published but not followed up.
+  channels:
+    needs: pick
+    if: needs.pick.outputs.mode == 'finish' && needs.pick.outputs.act == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/channels.yml
+    with:
+      tag: v${{ needs.pick.outputs.version }}
+
+  after-release:
+    needs: [pick, channels]
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/after-release.yml
+    with:
+      version: ${{ needs.pick.outputs.version }}
+
+  start-ci:
+    needs: pick
+    if: needs.pick.outputs.mode == 'ci' && needs.pick.outputs.act == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main -f macos=false
+
+  summary:
+    needs: [pick, deny, guitar, tag, channels, after-release, start-ci]
+    if: ${{ !cancelled() && needs.pick.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          MODE: ${{ needs.pick.outputs.mode }}
+          RESULTS: >-
+            pick=${{ needs.pick.result }} cargo-deny=${{ needs.deny.result }}
+            guitar-body=${{ needs.guitar.result }} tag-and-start=${{ needs.tag.result }}
+            beta-list=${{ needs.channels.result }} commit-on-main=${{ needs.after-release.result }}
+            start-ci=${{ needs.start-ci.result }}
+        run: |
+          {
+            echo "### Nightly result (mode: ${MODE:-none})"
+            for r in $RESULTS; do echo "- ${r%%=*}: ${r#*=}"; done
+            echo
+            echo "A step that did not run changed nothing. The next run goes on from here."
+            echo "The release itself, if started, is a run of the Release workflow."
+          } >> "$GITHUB_STEP_SUMMARY"

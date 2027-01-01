@@ -4,6 +4,11 @@
 # packages them, adds an SBOM, checksums and the update manifest, and creates a
 # DRAFT GitHub release. A person publishes the draft after looking at it.
 #
+# The nightly beta (issue #278, nightly.yml) starts this workflow on the tag it
+# pushed, with `publish`: the draft is then checked and published, the beta
+# list is updated (channels.yml) and the next version is committed to main
+# (after-release.yml). A tag pushed by a person gives a draft only.
+#
 # Signing (docs/CODE_SIGNING.md):
 # - Windows executables: Authenticode through SignPath (SignPath Foundation
 #   open-source programme). An approver approves each request in SignPath, so
@@ -26,10 +31,11 @@
 # The Linux AppImage is built from the tarball with a pinned appimagetool, and
 # the Flatpak bundle from the same tarball with flatpak-builder (unsigned).
 #
-# macOS has jobs of its own, and a release does not depend on them: GitHub can
+# macOS is built by macos.yml, and a release does not depend on it: GitHub can
 # be short of macOS runners. The draft is made when the Windows and Linux
-# packages are there, and its notes say when there is no macOS package. Set the
-# repository variable SKIP_MACOS to "true" to skip the macOS jobs at once
+# packages are there, and its notes say when there is no macOS package. With
+# `publish`, the macOS build is a run of its own and is waited for at most an
+# hour. Set the repository variable SKIP_MACOS to "true" to skip it at once
 # (Settings, Secrets and variables, Actions, Variables).
 
 name: Release
@@ -39,11 +45,20 @@ on:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
   # Dry run: the same jobs from any branch, to test the workflow before a tag.
   # Nothing is signed, attested or released; the packages are uploaded as the
-  # `dry-run-dist` workflow artifact instead.
+  # `dry-run-dist` workflow artifact instead. Started on a tag, it releases.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: On a tag, check the draft and publish it (the nightly)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -60,6 +75,8 @@ jobs:
       sign_windows: ${{ steps.secrets.outputs.windows }}
       sign_windows_msi: ${{ steps.secrets.outputs.windows_msi }}
       sign_minisign: ${{ steps.secrets.outputs.minisign }}
+      publish: ${{ steps.mode.outputs.publish }}
+      published: ${{ steps.mode.outputs.published }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
@@ -71,8 +88,9 @@ jobs:
             exit 1
           fi
           # A release says what it is: stop before the builds without its notes.
-          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ ! -f "docs/releases/$version.md" ]; then
-            echo "::error::the release notes docs/releases/$version.md are missing"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ ! -f "docs/releases/$version.md" ] &&
+            [ ! -f docs/releases/next.md ]; then
+            echo "::error::there are no release notes: docs/releases/$version.md or next.md"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -80,6 +98,24 @@ jobs:
           echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
           case "$version" in *-*) pre=true ;; *) pre=false ;; esac
           echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
+      # `published`: a second run for a release that is out already builds
+      # nothing and only finishes what is left.
+      - id: mode
+        name: Publish it?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          publish=false
+          published=false
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$PUBLISH" = "true" ]; then
+            publish=true
+            draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --json isDraft --jq .isDraft 2>/dev/null) || draft=none
+            if [ "$draft" = "false" ]; then published=true; fi
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
       - id: secrets
         name: Which signing secrets are set?
         env:
@@ -106,6 +142,7 @@ jobs:
 
   build:
     needs: check
+    if: needs.check.outputs.published != 'true'
     strategy:
       fail-fast: true
       matrix:
@@ -199,42 +236,34 @@ jobs:
           path: bin/
           if-no-files-found: error
 
-  # The macOS builds, apart from `build`: a matrix fails as a whole when one
-  # leg gets no runner. The steps are those of `build`.
-  build-macos:
+  # macOS for a tag that a person pushed: part of this run.
+  macos:
     needs: check
-    if: ${{ vars.SKIP_MACOS != 'true' }}
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { name: macos-aarch64, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, target: x86_64-apple-darwin }
-    runs-on: macos-latest
-    env:
-      SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
-      CONST_RANDOM_SEED: fluutcam-release
+    if: needs.check.outputs.publish != 'true' && vars.SKIP_MACOS != 'true'
+    uses: ./.github/workflows/macos.yml
+
+  # macOS for a nightly: a run of its own, taken when it is ready in time.
+  macos-nightly:
+    needs: check
+    if: >-
+      needs.check.outputs.publish == 'true' && needs.check.outputs.published != 'true'
+      && vars.SKIP_MACOS != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: write # start and read macos.yml
     steps:
       - uses: actions/checkout@v4
-      - run: rustup show
-      - run: rustup target add ${{ matrix.target }}
-      - name: Release flags (path remapping, control-flow guard)
-        shell: bash
-        run: echo "RUSTFLAGS=$(cargo xtask rustflags)" >> "$GITHUB_ENV"
-      - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p fluut-cli -p fluut-app
-      - name: Collect binaries
-        shell: bash
-        run: |
-          mkdir bin
-          for b in fluut fluutcam; do
-            cp "target/${{ matrix.target }}/release/$b" bin/
-          done
+      - id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash packaging/nightly/wait-macos.sh "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@v4
+        if: steps.wait.outputs.found == 'true'
         with:
-          name: bin-${{ matrix.name }}
-          path: bin/
-          if-no-files-found: error
+          name: dist-macos
+          path: dist/
 
   # Archives that need no platform tools: the Windows zip and the Linux
   # tarball are written by `cargo xtask package`, with the same bytes for the
@@ -258,56 +287,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dist-portable
-          path: dist/
-          if-no-files-found: error
-
-  package-macos:
-    needs: [check, build-macos]
-    if: ${{ vars.SKIP_MACOS != 'true' }}
-    runs-on: macos-latest
-    env:
-      SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup show
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bin-macos-*
-          path: in
-      - name: Universal binaries
-        run: |
-          mkdir bin
-          for b in fluut fluutcam; do
-            lipo -create -output "bin/$b" "in/bin-macos-aarch64/$b" "in/bin-macos-x86_64/$b"
-            chmod +x "bin/$b"
-            lipo -info "bin/$b"
-          done
-      - run: cargo xtask icons icons
-      - run: cargo xtask package --platform macos-universal --bin-dir bin --icons icons --out dist
-
-      # No Developer ID and no notarisation, by decision (docs/CODE_SIGNING.md).
-      # A universal binary made by lipo has lost its signature, and Apple
-      # Silicon refuses to run unsigned code, so the app is signed ad hoc.
-      - name: Sign the app ad hoc
-        run: |
-          app=dist/FluutCAM.app
-          codesign --force --sign - "$app/Contents/MacOS/fluut"
-          codesign --force --sign - "$app/Contents/MacOS/fluutcam"
-          codesign --force --sign - "$app"
-
-      - name: Disk image
-        run: |
-          mkdir dmg
-          cp -R dist/FluutCAM.app dmg/
-          ln -s /Applications dmg/Applications
-          hdiutil create -volname FluutCAM -srcfolder dmg -ov -format UDZO \
-            "dist/fluutcam-$VERSION-macos-universal.dmg"
-          rm -rf dist/FluutCAM.app dmg
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist-macos
           path: dist/
           if-no-files-found: error
 
@@ -469,8 +448,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [check, package-portable, package-macos, package-msi, package-appimage, package-flatpak]
-    # Goes on whatever became of package-macos (skipped, failed, no runner).
+    needs: [check, package-portable, macos, macos-nightly, package-msi, package-appimage, package-flatpak]
+    # Goes on whatever became of the macOS jobs (skipped, failed, no runner).
     # Every other package must have succeeded: name each one here.
     if: >-
       ${{ !cancelled()
@@ -490,14 +469,22 @@ jobs:
     env:
       SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
       VERSION: ${{ needs.check.outputs.version }}
+    outputs:
+      macos: ${{ steps.mac.outputs.macos }}
     steps:
+      # The whole history: the notes may name the merges since the last tag.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: rustup show
       - uses: actions/download-artifact@v4
         with:
           pattern: dist-*
           merge-multiple: true
           path: dist
+      - id: mac
+        run: |
+          if compgen -G 'dist/*-macos-*' >/dev/null; then echo macos=true; else echo macos=false; fi >> "$GITHUB_OUTPUT"
 
       # CycloneDX SBOM of the two shipped programs (D14 §5.3).
       - name: SBOM
@@ -519,6 +506,8 @@ jobs:
       # and is copied to the rolling release `update-channels` by channels.yml
       # once a person publishes this draft.
       - name: Update manifests
+        env:
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
         run: |
           repo="https://github.com/${{ github.repository }}/releases"
           fetch_previous() {
@@ -529,8 +518,8 @@ jobs:
               *) echo "::error::could not read the previous manifest $1 (HTTP $code)"; exit 1 ;;
             esac
           }
-          base="$repo/download/${{ github.ref_name }}"
-          if [ "${{ needs.check.outputs.prerelease }}" != "true" ]; then
+          base="$repo/download/$GITHUB_REF_NAME"
+          if [ "$PRERELEASE" != "true" ]; then
             fetch_previous "$repo/latest/download/releases.json" previous.json
             prev=()
             if [ -f previous.json ]; then prev=(--previous previous.json); fi
@@ -578,7 +567,8 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # The notes are docs/releases/<version>.md, then "Code signing policy":
+      # The notes are docs/releases/<version>.md, else next.md without its
+      # markers (cargo xtask release-notes), then "Code signing policy":
       # SignPath Foundation asks for it on the download page, so every release
       # names and links it, with the privacy policy. --generate-notes adds the
       # list of merged pull requests and the link to all changes: both short.
@@ -587,6 +577,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ needs.check.outputs.sign_windows }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          PUBLISH: ${{ needs.check.outputs.publish }}
         run: |
           repo="https://github.com/${{ github.repository }}/blob/main"
           # Claim SignPath only for a release it actually signed.
@@ -598,7 +590,8 @@ jobs:
           Every file carries a build provenance attestation, and the checksums are signed with minisign."
           fi
           # The release notes first, then the text below.
-          { cat "docs/releases/$VERSION.md"; echo; } > "$RUNNER_TEMP/notes.md"
+          cargo xtask release-notes --version "$VERSION" --out "$RUNNER_TEMP/notes.md"
+          echo >> "$RUNNER_TEMP/notes.md"
           if ! compgen -G 'dist/*-macos-*' >/dev/null; then
             printf 'This release has no macOS package.\n\n' >> "$RUNNER_TEMP/notes.md"
           fi
@@ -612,5 +605,54 @@ jobs:
 
           NOTES
           args=(--draft --verify-tag --title "FluutCAM $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes)
-          if [ "${{ needs.check.outputs.prerelease }}" = "true" ]; then args+=(--prerelease); fi
+          if [ "$PRERELEASE" = "true" ]; then args+=(--prerelease); fi
+          # A draft that an earlier night left behind is made again; the tag stays.
+          if [ "$PUBLISH" = "true" ] &&
+            [ "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"
+
+  # Only for the nightly. The three jobs name the results they need: a skipped
+  # job further up would skip them otherwise.
+  publish:
+    needs: [check, release]
+    if: ${{ !cancelled() && needs.check.outputs.publish == 'true' && needs.release.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup show
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          MACOS: ${{ needs.release.outputs.macos }}
+        run: bash packaging/nightly/publish.sh "$VERSION" "$MACOS"
+
+  # Publishing with GITHUB_TOKEN starts no workflow by event.
+  channels:
+    needs: [check, publish]
+    if: >-
+      ${{ !cancelled() && needs.check.outputs.publish == 'true'
+      && (needs.publish.result == 'success' || needs.check.outputs.published == 'true') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/channels.yml
+    with:
+      tag: ${{ github.ref_name }}
+
+  after-release:
+    needs: [check, channels]
+    if: ${{ !cancelled() && needs.channels.result == 'success' }}
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/after-release.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
