@@ -861,6 +861,11 @@ pub(super) fn run(
                 });
             }
         }
+        Command::PickLower => {
+            if let Selection::Toolpath(id) = &vm.selection {
+                jobs.edit(crate::vm::pick::lower_edit(id, &vm.lower));
+            }
+        }
         Command::EditMachine => {
             if let (Some(s), Some(_)) = (&jobs.snapshot, &vm.setup) {
                 // The project's machine, which every Setup uses (#95).

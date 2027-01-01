@@ -7,6 +7,7 @@
 use super::editing::{click_menu, newer};
 use super::inspector_menu::open_more;
 use super::*;
+use crate::jobs::CalcTargets;
 use crate::session::ToolpathStatus;
 use egui::accesskit::Role;
 use fluut_core::Session;
@@ -292,4 +293,72 @@ fn unproven_picks_are_confirmed_where_the_toolpath_is() {
     app(&mut h).jobs.undo();
     newer(&mut h, r);
     assert!(broken(&mut h));
+}
+
+/// A rib that stands over lower ground beside a floor (#238): its message
+/// offers the faces there, from the inspector, the menu or the ribbon.
+#[test]
+fn lower_faces_are_picked_where_the_toolpath_is() {
+    const FACES: &str = "geometry.drive_faces";
+    // The floor is the top of the block, and the pocket is a hole in it.
+    const TOP: &str = "f-494.5";
+    let d = temp("pick_lower");
+    let from = project("block");
+    let dir = from.parent().unwrap();
+    std::fs::create_dir(d.join("tools")).unwrap();
+    for f in ["block.step", "tools/shop.toml"] {
+        std::fs::copy(dir.join(f), d.join(f)).unwrap();
+    }
+    let text = std::fs::read_to_string(&from).unwrap();
+    let text = text
+        .replace("margin = [5, 5, 0]", "margin = [5, 5, 4]")
+        .replacen("f-494.10", TOP, 1);
+    let file = d.join("block.fluut");
+    std::fs::write(&file, text).unwrap();
+
+    let mut h = harness();
+    h.step();
+    open(&mut h, file);
+    stage(&mut h, "TOOLPATHS");
+    let id = "t1".to_owned();
+    app(&mut h).ui.selection = Selection::Toolpath(id.clone());
+    h.run_steps(2);
+    assert_eq!(buttons(&h, "Pick lower faces"), 1, "the ribbon, greyed out");
+    app(&mut h)
+        .jobs
+        .calculate(CalcTargets::Toolpaths(vec![id.clone()]));
+    let rib = |h: &mut Harness<'static, State>| -> Vec<String> {
+        let s = snapshot(h);
+        let of = s.diagnostics("t1").iter();
+        of.flat_map(|d| d.marks.faces.clone()).collect()
+    };
+    wait_for(&mut h, "the rib", |h| !rib(h).is_empty());
+    h.run_steps(2);
+    assert_eq!(buttons(&h, "Pick lower faces"), 2, "ribbon and inspector");
+    let named = rib(&mut h);
+    h.get_all_by_label("Pocket")
+        .next()
+        .unwrap()
+        .click_secondary();
+    h.run_steps(3);
+    assert_eq!(buttons(&h, "Pick lower faces"), 3, "and the menu");
+    let r = snapshot(&mut h).revision;
+    click_menu(&mut h, "Pick lower faces");
+    newer(&mut h, r);
+    let picked = |h: &mut Harness<'static, State>| -> Vec<String> {
+        let s = snapshot(h);
+        let all = crate::vm::pick::selected(&s, "t1", FACES);
+        all.iter().map(|s| s.id().to_owned()).collect()
+    };
+    let now = picked(&mut h);
+    assert!(
+        now.iter().any(|f| f == TOP) && now.len() == 1 + named.len(),
+        "{now:?}"
+    );
+    assert!(named.iter().all(|f| now.contains(f)));
+    // One undo step.
+    let r = snapshot(&mut h).revision;
+    app(&mut h).jobs.undo();
+    newer(&mut h, r);
+    assert_eq!(picked(&mut h), [TOP]);
 }

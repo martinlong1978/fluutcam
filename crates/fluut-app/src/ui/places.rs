@@ -45,7 +45,7 @@ fn of_selection(s: &Snapshot, state: &UiState) -> Vec<[f64; 3]> {
         return Vec::new();
     };
     let all = s.diagnostics(&id).iter();
-    all.flat_map(|d| d.places.iter().copied()).collect()
+    all.flat_map(|d| d.marks.places.iter().copied()).collect()
 }
 
 fn vec3(p: [f64; 3]) -> glam::Vec3 {

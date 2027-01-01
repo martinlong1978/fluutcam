@@ -1018,10 +1018,10 @@ fn messages(ui: &mut egui::Ui, jobs: &Jobs, state: &mut UiState) {
                 if !who.is_empty() {
                     ui.label(egui::RichText::new(who).color(c(p.weak_text)));
                 }
-                let r = if d.places.is_empty() {
+                let r = if d.marks.places.is_empty() {
                     ui.label(diagnostic(d))
                 } else {
-                    places::link(ui, state, id, diagnostic(d).into(), &d.places)
+                    places::link(ui, state, id, diagnostic(d).into(), &d.marks.places)
                 };
                 r.on_hover_text(&d.code);
                 if let Some(f) = changed_file_of(s, d)

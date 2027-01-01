@@ -132,6 +132,7 @@ fn ids_are_pinned_and_unique() {
         (Command::EditMachine, "setup.edit_machine"),
         (Command::UpdateLinked, "model.update_linked"),
         (Command::ConfirmPicks, "selection.confirm_picks"),
+        (Command::PickLower, "toolpath.pick_lower"),
         (Command::AddToolpathMenu, "toolpath.add_menu"),
         (Command::ToggleBody, "model.toggle_body"),
         (Command::IsolateBody, "model.isolate_body"),

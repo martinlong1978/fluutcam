@@ -265,14 +265,18 @@ fn more_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dia
     });
 }
 
-/// Confirm picks in sight, beside its message, while there is something to
-/// confirm; it is in the menu of the object too.
-fn confirm_picks(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
+/// The commands that answer a message, in sight beside it while there is
+/// something to do: Confirm picks, and the one that picks the lower faces
+/// beside a floor. They are in the menu of the object too.
+fn answers(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
     let (jobs, state, dialogs) = run_with;
     let selection = state.selection.clone();
     let vm = super::ribbon::vm_for(jobs, state, &selection);
-    if !vm.unproven.is_empty() {
-        super::ribbon::command_row(ui, &vm, &[Command::ConfirmPicks], (jobs, state, dialogs));
+    let mut all = Vec::new();
+    all.extend((!vm.unproven.is_empty()).then_some(Command::ConfirmPicks));
+    all.extend((!vm.lower.is_empty()).then_some(Command::PickLower));
+    if !all.is_empty() {
+        super::ribbon::command_row(ui, &vm, &all, (jobs, state, dialogs));
     }
 }
 
@@ -299,7 +303,7 @@ fn setup(
     for d in &s.diagnostics {
         diag(ui, d);
     }
-    confirm_picks(ui, (jobs, state, dialogs));
+    answers(ui, (jobs, state, dialogs));
     ui.separator();
     egui::ScrollArea::vertical().show(ui, |ui| {
         let cols = Columns::of(ui, &s.groups, &s.info);
@@ -705,7 +709,7 @@ fn toolpath(
             super::places::link(ui, state, &t.id, diag_text(d), &d.places).on_hover_text(&d.code);
         }
     }
-    confirm_picks(ui, (jobs, state, dialogs));
+    answers(ui, (jobs, state, dialogs));
     ui.separator();
     ui.horizontal_wrapped(|ui| {
         for (i, tab) in t.tabs.iter().enumerate() {
