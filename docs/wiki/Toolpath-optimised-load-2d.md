@@ -6,6 +6,8 @@ Type id `optimised_load_2d` · category: 2-D · runs in Setups of kind: three_ax
 
 Clears closed shapes level by level with a path that keeps the tool's sideways load steady: no full-width cuts and smooth turns. This lets you cut deeper and faster. A closed pocket is entered with the ramp you set, one that is open by the width of the tool from outside. Material that the tool cannot cut at this load, as in a channel hardly wider than the tool, is left and reported. A roughing type.
 
+**Open edges.** The tool goes past the edge of a picked floor where the model beside it is lower, as in [2D pocket](Toolpath-pocket-2d), and **Pick lower faces** mills over a channel in the floor in the same way. The load is held there too, as the stock over the channel still stands. A strip of floor beside an open edge that is hardly wider than the tool is left and reported, since the tool has no room there to cut it at the load. Pick the lower faces beside it to give it room, or cut it with 2D pocket.
+
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). The cutter above its flute length may touch a wall that has been cut, but not go into it.
 
@@ -31,9 +33,10 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 
 | Setting | File key | Value | Default | What it does |
 |---|---|---|---|---|
-| Drive faces | `geometry.drive_faces` | selection of bodies, faces or edges | not set | The faces this toolpath machines. 3-D types machine every face of the Setup's bodies when this is empty; 2-D types need something selected. In the app, click Pick, then click faces on the model. Allowed: faces of the Setup's bodies. Depends on: Setup `geometry`. |
+| Drive faces | `geometry.drive_faces` | selection of bodies, faces or edges | not set | The flat floors to clear, each to its own depth. With Open edges on you can also pick lower faces of any form that touch a floor, such as a round channel in it: they are milled over at the depth of the floor, and nothing below it is cut. In the app, click Pick, then click faces on the model. Allowed: faces of the Setup's bodies. Depends on: Setup `geometry`. |
 | Drive curves | `geometry.drive_curves` | selection of bodies, faces or edges | not set | The curves this toolpath follows or fills. 2-D types need curves or faces. In the app, click Pick, then click edges, wire curves or flat faces on the model. After an edge, the inspector offers its closed loop as one button. Allowed: edges, wire curves, planar faces. Depends on: Setup `geometry`. |
 | Excluded faces | `geometry.excluded_faces` | selection of bodies, faces or edges | not set | Faces to leave out: the tool is allowed to cut into them. |
+| Open edges | `geometry.open_edges` | yes or no | yes | Lets the tool go past the edge of a picked floor where the model beside it is lower than the floor, as far as it must to cut the floor clean. Other faces that lie below a floor and touch it can then be picked too: they are milled over at the depth of the floor. Switched off, every edge of a floor is a wall. Depends on: `drive_faces`; `pocket_2d`, `optimised_load_2d` and `horizontal` only. |
 | Boundary | `geometry.boundary` | group of settings (below) |  |  |
 | Curves | `geometry.boundary.curves` | selection of bodies, faces or edges | not set | Closed curves that limit where the toolpath may work. Pick them on the model like drive curves. Allowed: closed chains. |
 | Side | `geometry.boundary.side` | `inside`, `outside` | `inside` | Whether the toolpath works inside or outside the boundary. Depends on: `boundary.curves`. |

@@ -427,6 +427,27 @@ pub fn selected(s: &Snapshot, toolpath: &str, path: &str) -> Vec<Sel> {
     }
 }
 
+const FACES: &str = "geometry.drive_faces";
+
+/// The faces that the messages of `toolpath` offer to pick and that it does
+/// not have yet (#238).
+pub fn lower_faces(s: &Snapshot, toolpath: &str) -> Vec<String> {
+    let has = selected(s, toolpath, FACES);
+    let mut out: Vec<String> = Vec::new();
+    for f in s.diagnostics(toolpath).iter().flat_map(|d| &d.marks.faces) {
+        if !out.contains(f) && !has.iter().any(|h| h.id() == f) {
+            out.push(f.clone());
+        }
+    }
+    out
+}
+
+/// The edit that picks `faces` beside the floors of `toolpath`.
+pub fn lower_edit(toolpath: &str, faces: &[String]) -> Edit {
+    let add = faces.iter().map(|f| Sel::Face(f.clone())).collect();
+    change::select(toolpath, FACES, add, Vec::new())
+}
+
 /// The edit that removes one item.
 pub fn remove_edit(toolpath: &str, path: &str, sel: &Sel) -> Edit {
     change::select(toolpath, path, Vec::new(), vec![sel.clone()])
@@ -446,7 +467,6 @@ pub fn seed(
     kind: ToolpathTypeId,
     sel: &Selection,
 ) -> Option<(&'static str, Vec<Sel>)> {
-    const FACES: &str = "geometry.drive_faces";
     const CURVES: &str = "geometry.drive_curves";
     use ToolpathTypeId as T;
     let has = |path| Params::meta(kind, path).is_some();

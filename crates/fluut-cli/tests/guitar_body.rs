@@ -5,7 +5,8 @@
 //! collision and no rapid in stock in any Setup, but for a graze ([`GRAZE`]). A
 //! toolpath that is added to the project is checked without a change here. The
 //! 3D pocket is calculated once more for the whole body, for the way it goes
-//! between its cuts (#245).
+//! between its cuts (#245). A floor with lower ground beside it is cut with open
+//! edges, with and without the lower faces picked (#238).
 //!
 //! Run it with
 //! `cargo test --release -p fluut-cli --test guitar_body -- --ignored --nocapture`.
@@ -347,4 +348,150 @@ fn the_whole_body_is_roughed_one_place_after_the_other() {
     );
     assert!(stats.cut_length > 5e6, "{} mm", stats.cut_length);
     assert!(stats.rapid_length < 60e3, "{} mm", stats.rapid_length);
+}
+
+/// The project with only the toolpaths `toolpaths`, written in `name`.
+fn only(name: &str, toolpaths: &str) -> Session {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/projects/guitar-body");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(from.join("guitar-body.step"), dir.join("guitar-body.step")).unwrap();
+    let text = std::fs::read_to_string(from.join("guitar-body.fluut")).unwrap();
+    let (before, _) = text.split_once("  [[setup.toolpath]]\n").unwrap();
+    let file = dir.join("guitar-body.fluut");
+    std::fs::write(&file, format!("{before}{toolpaths}")).unwrap();
+    Session::open(&file, &[]).unwrap()
+}
+
+/// What stands over the height `z` after a simulation: how many square
+/// millimetres of the floor there the tool of radius `r` can reach, and the
+/// same for the lower ground in the rectangle `channel`.
+fn stands(sim: &fluut_core::fluut_sim::Simulation, z: f64, r: f64, channel: [f64; 4]) -> [f64; 2] {
+    let (d, part) = (sim.stock_final(), sim.part.as_ref().unwrap());
+    let grid = &d.grids[2];
+    let (nu, nv) = (grid.nu as i64, grid.nv as i64);
+    let top = |i: i64, j: i64| f64::from(part.top[(j * nu + i) as usize]);
+    let stock = |i: i64, j: i64| {
+        let ray = grid.ray(i as usize, j as usize).last();
+        ray.map_or(f64::MIN, |s| d.origin.z + f64::from(s.hi))
+    };
+    let round = |r: f64| -> Vec<(i64, i64)> {
+        let n = (r / d.res).ceil() as i64;
+        let all = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j)));
+        all.filter(|(i, j)| ((i * i + j * j) as f64) * d.res * d.res <= r * r)
+            .collect()
+    };
+    let on = |(i, j): (i64, i64)| (0..nu).contains(&i) && (0..nv).contains(&j);
+    // The tool keeps a ray's width off what is higher, and cuts as much less.
+    let (wide, narrow) = (round(r + d.res), round(r - d.res));
+    let free = |i: i64, j: i64| {
+        let mut all = wide.iter().map(|(a, b)| (i + a, j + b)).filter(|p| on(*p));
+        all.all(|(a, b)| top(a, b).is_nan() || top(a, b) < z + 0.02)
+    };
+    let mut out = [0.0; 2];
+    for (i, j) in (0..nu).flat_map(|i| (0..nv).map(move |j| (i, j))) {
+        let (p, s) = (top(i, j), stock(i, j));
+        if p.is_nan() || p > z + 0.02 || s <= z + 0.02 {
+            continue;
+        }
+        let floor = p > z - 0.02;
+        let (x, y) = (d.origin.x + i as f64 * d.res, d.origin.y + j as f64 * d.res);
+        let inside = |[x0, y0, x1, y1]: [f64; 4]| x > x0 && x < x1 && y > y0 && y < y1;
+        if !floor && !inside(channel) {
+            continue;
+        }
+        if narrow
+            .iter()
+            .any(|(a, b)| on((i + a, j + b)) && free(i + a, j + b))
+        {
+            out[usize::from(!floor)] += d.res * d.res;
+        }
+    }
+    out
+}
+
+/// The flat floor with a round channel that runs out into it (#238): the tool
+/// goes past the edge at the channel and leaves nothing of the floor that it
+/// can reach. Over the channel it leaves a rib with the floor alone, and
+/// nothing with the faces of the channel.
+#[test]
+#[ignore = "takes minutes: run with --release"]
+fn a_floor_with_a_channel_is_cut_clean() {
+    let _alone = alone();
+    const FLOOR: &str = "{ face = \"f-12019.67\" }";
+    const CHANNEL: &str = ", { face = \"f-12019.26\" }, { face = \"f-12019.27\" }";
+    const NECK: &str = "{ face = \"f-12019.93\" }";
+    let mut bad = Vec::new();
+    for (k, (kind, faces, more)) in [
+        ("pocket_2d", FLOOR.to_owned(), ""),
+        ("pocket_2d", FLOOR.to_owned(), "open_edges = false"),
+        ("pocket_2d", format!("{FLOOR}{CHANNEL}"), ""),
+        ("optimised_load_2d", FLOOR.to_owned(), ""),
+        ("optimised_load_2d", format!("{FLOOR}{CHANNEL}"), ""),
+        ("pocket_2d", NECK.to_owned(), ""),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let what = format!("{kind} [{faces}] {more}");
+        let mut s = only(
+            &format!("guitar_channel_{k}"),
+            &format!(
+                "  [[setup.toolpath]]\n  id   = \"t1\"\n  name = \"Pocket\"\n  type = \"{kind}\"\n  \
+                 tool = \"fluut/starter#flat-6\"\n\n    [setup.toolpath.geometry]\n    \
+                 drive_faces = [{faces}]\n    {more}\n"
+            ),
+        );
+        let began = Instant::now();
+        let r = s.calculate(&Targets::All);
+        println!("{what}: {:?} in {:?}", r[0].state, began.elapsed());
+        for d in &r[0].diagnostics {
+            println!("  {}: {} {:?}", d.code, d.message, d.marks.faces);
+        }
+        if !matches!(r[0].state, JobState::Done { .. }) {
+            bad.push(format!("{what}: {:?}", r[0].state));
+            continue;
+        }
+        let rib = (r[0].diagnostics.iter()).find(|d| d.code == "cam.geometry.rib_left");
+        let low = (s.result("t1").unwrap().segments())
+            .filter_map(|s| s.end())
+            .fold(f64::MAX, |z, p| z.min(p.xyz.z()));
+        let sim = s.simulate("s1", &SimSettings::default(), &Quiet).unwrap();
+        for f in &sim.sim.findings {
+            bad.push(format!(
+                "{what}: {:?} {} at {:?}",
+                f.check, f.depth, f.position
+            ));
+        }
+        let [floor, channel] = stands(&sim.sim, low, 3.0, [190.0, 145.0, 217.0, 193.0]);
+        println!(
+            "  lowest Z {low:.3}, {floor:.1} mm2 of the floor and {channel:.1} of the channel stand"
+        );
+        let named = rib.map(|d| d.marks.faces.join(" "));
+        let want = (kind == "pocket_2d" && more.is_empty() && faces == FLOOR)
+            .then(|| "f-12019.26 f-12019.27".to_owned());
+        if kind == "pocket_2d" && named != want {
+            bad.push(format!("{what}: a rib over {named:?}, not {want:?}"));
+        }
+        // With closed edges a strip stays beside the channel, 54 mm2 of it.
+        // Between the channel and the wall 2D optimised load has no room to
+        // turn for all of it.
+        let most = match (kind, faces == FLOOR) {
+            _ if !more.is_empty() => 60.0,
+            ("optimised_load_2d", true) => 45.0,
+            _ => 1.0,
+        };
+        if floor > most || (!more.is_empty() && floor < 50.0) {
+            bad.push(format!("{what}: {floor} mm2 of the floor is left"));
+        }
+        if faces.contains(CHANNEL) && channel > 1.0 {
+            bad.push(format!("{what}: {channel} mm2 of the channel is left"));
+        }
+        let z = if faces == NECK { -21.0 } else { -20.0 };
+        if (low - z).abs() > 1e-3 {
+            bad.push(format!("{what}: the lowest cut is at Z {low}"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }

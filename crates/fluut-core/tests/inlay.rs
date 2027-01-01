@@ -889,7 +889,7 @@ fn halves_that_would_cut_into_each_other_stop() {
             assert!(failed(r), "{x} {y} {r:#?}");
             let d = &r.diagnostics[0];
             assert_eq!(d.code, "inlay.overlap");
-            assert!(!d.places.is_empty());
+            assert!(!d.marks.places.is_empty());
         }
         assert!(post(&mut s, None).is_err());
         // One half that is off does not cut into the other.
@@ -1103,7 +1103,7 @@ fn details_that_are_too_narrow_are_named() {
         let places: Vec<[f64; 3]> = r
             .iter()
             .flat_map(|r| r.diagnostics.iter())
-            .flat_map(|d| d.places.iter().copied())
+            .flat_map(|d| d.marks.places.iter().copied())
             .collect();
         (c, places, r)
     };

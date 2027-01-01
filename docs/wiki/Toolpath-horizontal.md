@@ -6,6 +6,8 @@ Type id `horizontal` · category: 3-D finishing · runs in Setups of kind: three
 
 Finishes only the flat faces of the model, at their exact height. A finishing type.
 
+**Open edges.** The tool goes past the edge of a flat where the model beside it is lower, as far as it must to cut the flat clean, and no farther. Lower faces that touch a picked flat can be picked too: they are milled over at the height of the flat (see [2D pocket](Toolpath-pocket-2d)). The warning about a rib is given only when earlier toolpaths of the Setup left stock there. **Open edges** in the **Geometry** group switches this off.
+
 - Takes the material it cuts out of the stock for the toolpaths after it: yes.
 - Follows the surface of the model: stock to leave is measured along the surface normal.
 - Keeps the tool's holder, a shank wider than the cutter and the cutter above its flute length off the model and the stock that the earlier toolpaths and its own earlier passes left: moves where they would touch either are left out and reported (`cam.collision.trimmed`, see [Calculate and simulate](Calculate-and-Simulate#the-holder-and-the-shank)). The cutter above its flute length may touch a wall that has been cut, but not go into it.
@@ -32,9 +34,10 @@ In the project file a setting is written as `group.key`, for example `passes.ste
 
 | Setting | File key | Value | Default | What it does |
 |---|---|---|---|---|
-| Drive faces | `geometry.drive_faces` | selection of bodies, faces or edges | calculated from all faces of the Setup's bodies | The faces this toolpath machines. 3-D types machine every face of the Setup's bodies when this is empty; 2-D types need something selected. In the app, click Pick, then click faces on the model. Allowed: faces of the Setup's bodies. Depends on: Setup `geometry`. |
+| Drive faces | `geometry.drive_faces` | selection of bodies, faces or edges | calculated from all faces of the Setup's bodies | The flat faces to finish, each at its own height. Left empty, every flat face of the Setup's bodies. With Open edges on you can also pick lower faces of any form that touch a flat, such as a round channel in it: they are milled over at the height of the flat. In the app, click Pick, then click faces on the model. Allowed: faces of the Setup's bodies. Depends on: Setup `geometry`. |
 | Check faces | `geometry.check_faces` | selection of bodies, faces or edges | calculated from faces not in drive_faces or excluded_faces | Faces the tool must not cut into. Left empty, every face that is not a drive face or an excluded face. Depends on: `drive_faces`, `excluded_faces`. |
 | Excluded faces | `geometry.excluded_faces` | selection of bodies, faces or edges | not set | Faces to leave out: the tool is allowed to cut into them. |
+| Open edges | `geometry.open_edges` | yes or no | yes | Lets the tool go past the edge of a picked floor where the model beside it is lower than the floor, as far as it must to cut the floor clean. Other faces that lie below a floor and touch it can then be picked too: they are milled over at the depth of the floor. Switched off, every edge of a floor is a wall. Depends on: `drive_faces`; `pocket_2d`, `optimised_load_2d` and `horizontal` only. |
 | Boundary | `geometry.boundary` | group of settings (below) |  |  |
 | Curves | `geometry.boundary.curves` | selection of bodies, faces or edges | not set | Closed curves that limit where the toolpath may work. Pick them on the model like drive curves. Allowed: closed chains. |
 | Side | `geometry.boundary.side` | `inside`, `outside` | `inside` | Whether the toolpath works inside or outside the boundary. Depends on: `boundary.curves`. |

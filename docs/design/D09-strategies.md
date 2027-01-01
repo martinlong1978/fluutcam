@@ -68,6 +68,39 @@ free to be next, a branch, a loop of one part, a piece of a line, or in 3-D roug
 of the level, the nearest is next. The passes themselves are the same as before; only their order
 and the links between them differ.
 
+**Open edges** (#238, `floors.rs`, `strategy/open_edges.rs`; `pocket_2d`, `optimised_load_2d` and
+`horizontal`, with `geometry.open_edges`). Let S be the picked floors of a step with the lower faces
+picked beside them, and W what the part has above the step, seen from above.
+
+- **W** is the section a hair above the floor together with what hangs over it (§4.1). It is asked of
+  the part, not of the faces that share an edge with the floor. W only grows downwards, so one W holds
+  for all levels of a step, also for a wall that begins above the floor. Files with coarse edges can
+  have a gap of some hundredths of a millimetre between a floor and its wall (#243), so the sections
+  0.02 mm and 0.1 mm higher are added. What lies outside picked curves is W as well.
+- **Centres.** The tool is free where its centre is R + stock to leave off W. There the centres are
+  those of §4.1, *Over picked faces*: first R inside S, then, only for what those leave of S, farther
+  out in steps of R/4. Two steps overlap by R/8, so that a corner needs no entry of its own. A ball or
+  bull tool cuts clean with its flat part or half a stepover, and that counts as its radius here.
+- **Steps.** A step gets the centres of the deeper steps of its pocket too, so that the tool never
+  meets more than one step down beside a floor.
+- **Nothing open.** Where the free centres are those R inside the floor, the old region is used, so
+  the path is the same as with closed edges to the last digit.
+- **A floor that is cut deeper than it lies** (a typed Bottom) stands over its own step. It is taken out
+  of W, and what the part has over the floor itself stays in W.
+- **Lower faces** (`join_lower`). A picked face joins S if it does not reach above a floor and touches
+  it, directly or through other lower faces. A level lower face is a floor too and has its own depth.
+- **Ribs** (`ribs`). What the lower faces cover, less what the tool sweeps, W and the stock that is gone,
+  can hold ribs: places where two sides that the tool made are opposite each other. A rib is longer than
+  it is wide, unless it is most of its area, and its width is that of the largest circle in it. Ribs
+  thinner than 0.1 mm do not count. The message has the places and the faces under the ribs, for the
+  command that picks them. A level face that lies under less than half of a rib is not among them: it is
+  a large neighbour at the end of the rib, and the command would clear all of it.
+- **Places behind a narrow strip.** Two parts of a floor can hang together only by a strip past an open
+  edge that is too narrow for the load of `optimised_load_2d`. What its search leaves behind the strip
+  gets an entry of its own if it is larger than two circles of the tool (`beyond`).
+- **The pass along a wall** with an allowance keeps to the parts of its way that run along W.
+- If the part has no whole section at a step, all edges are closed (`cam.geometry.edges_closed`).
+
 ### 2.3 `optimised_load_2d`
 
 Constant-engagement clearing. The highest-risk v1 algorithm (CH-16).
@@ -514,6 +547,11 @@ model tolerance, or else within tol/4. A loop that does not close even so may be
 island. The flat is then left out with `cam.horizontal.flat_open`; `pocket_2d`,
 `optimised_load_2d` and `face` stop with `cam.geometry.face_open`. The border of a mesh region is
 treated the same.
+
+**Open edges (2027-01-01, #238).** With `geometry.open_edges` the centres may go past the edge of a
+flat as §2.2 has it, inside what the waterline leaves free. The flat stays as it was where that cannot
+be worked out. A rib is reported only when the stock that earlier toolpaths left is known, as this type
+comes after roughing.
 
 ### 4.6 `spiral`
 

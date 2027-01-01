@@ -1797,3 +1797,76 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Select "Waterline" and read the top of the inspector and the **Messages** tab.
 - **Expected:** The first message, `cam.collision.mostly_left_out`, says how much of the cutting is left out in percent, that the holder is the reason, and what to do. The message `cam.collision.trimmed` with the places comes after it. A toolpath of which only a small part is left out has the second message only.
 - [ ] Pass
+
+### UAT-TP-245 The tool goes past an open edge
+
+- **Preconditions:** The `block` project, with the stock margin on top set to 4 mm (Setup, **Stock**). The top of the block is the floor here, and its pocket is a hole in that floor.
+- **Steps:**
+  1. Select "Pocket", remove the picked face, pick the top face of the block and calculate. Look at the path from above and from the side.
+  2. Switch **Open edges** off (**Geometry** tab) and calculate again.
+- **Expected:** Step 1: the path is at the height of the top face. It goes past the outside of the block only at the corners, and past the edge of the pocket only at the corners there. Nothing goes down into the pocket. Step 2: the centre of the tool stays one radius inside the edges of the face everywhere, and the corners stay uncut.
+- [ ] Pass
+
+### UAT-TP-246 A rib is reported, and Pick lower faces mills it away
+
+- **Preconditions:** As UAT-TP-245, after step 1.
+- **Steps:**
+  1. Read the messages of "Pocket" and click the underlined places in the **Messages** tab.
+  2. Find **Pick lower faces** under the messages, in the ribbon (Toolpaths stage, **Selected**), on the right-click menu of the toolpath, in the menu **⋯** of the inspector and in the command palette (**Ctrl+K**). Click one of them.
+  3. Click **Undo**, then click another one of them and calculate.
+- **Expected:** Step 1: the warning `cam.geometry.rib_left` gives the size of the material that stands over the pocket, and the view goes to the place. Step 2: the lower faces are added to **Drive faces** at once, and the command is greyed out with the reason. Step 3: one **Undo** takes all of them away again. After the calculation the message is gone. The floor of the pocket is level, so it is cut to its own depth, as the message said.
+- [ ] Pass
+
+### UAT-TP-247 A round channel in a floor
+
+- **Preconditions:** The project `guitar-body` (in `crates/fluut-cli/tests/projects`). Turn off all its toolpaths.
+- **Steps:**
+  1. Add a **2D pocket** with the 6 mm flat end mill, pick the flat floor with the round channel that runs out into it (the floor that "3D pocket 1" has picked), and calculate.
+  2. Click **Pick lower faces** and calculate again.
+  3. Look at the path from the side.
+- **Expected:** Step 1: the tool goes past the edge of the floor at the channel, and no strip of the floor stays uncut beside it. Step 2: the channel is milled over at the depth of the floor. Step 3: no cut is deeper than the floor.
+- [ ] Pass
+
+### UAT-TP-248 Faces that cannot be milled over
+
+- **Preconditions:** As UAT-TP-247, step 1.
+- **Steps:**
+  1. Pick a wall of the pocket as well, and calculate.
+  2. Remove it, pick a round face that is far from the pocket, and calculate.
+  3. Remove it, pick the channel and switch **Open edges** off. Calculate.
+- **Expected:** Each step gives an error that names the face, and nothing is calculated. Step 1: the face reaches above the floor. Step 2: it touches no picked floor. Step 3: it is not a flat, horizontal face.
+- [ ] Pass
+
+### UAT-TP-249 A curve is always a wall
+
+- **Preconditions:** The `plate` project.
+- **Steps:**
+  1. Calculate a **2D pocket** or a **2D optimised load** with picked curves, with **Open edges** on and then off.
+- **Expected:** The path is the same both times and stays inside the curves.
+- [ ] Pass
+
+### UAT-TP-250 The wall pass beside an open edge
+
+- **Preconditions:** As UAT-TP-247, step 1.
+- **Steps:**
+  1. Set **Wall allowance** to 0.5 mm (**Passes** tab) and calculate. Play the simulation to the end of a level.
+  2. Set **Pass along the wall** to `none` and calculate.
+- **Expected:** Step 1: the last pass of each level goes along the walls only, and not along the edge at the channel. Step 2: 0.5 mm stays on the walls. Beside the channel the floor is cut clean up to its edge.
+- [ ] Pass
+
+### UAT-TP-251 An open edge with 2D optimised load
+
+- **Preconditions:** As UAT-TP-247, with the type **2D optimised load**.
+- **Steps:**
+  1. Calculate with the floor alone.
+  2. Click **Pick lower faces** and calculate again.
+- **Expected:** Step 1: the tool goes past the edge at the channel. If a strip there is too narrow for the load, the warning `cam.optimised_load_2d.incomplete` gives its size and place. Step 2: the floor and the channel are milled over at the depth of the floor, with no full-width cut after the entry.
+- [ ] Pass
+
+### UAT-TP-252 Horizontal goes past an open edge
+
+- **Preconditions:** As UAT-TP-245, with a new toolpath of the type **Horizontal** and the top face of the block picked.
+- **Steps:**
+  1. Calculate with **Open edges** on, and then off.
+- **Expected:** On: the tool goes past the outside of the block only at its corners, and the corners are cut clean. Off: the centre of the tool stays one radius inside the edges, and the corners stay uncut. Nothing goes down into the pocket.
+- [ ] Pass

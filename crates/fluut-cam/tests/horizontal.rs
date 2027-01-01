@@ -52,10 +52,12 @@ fn walls_are_kept_at_radius_plus_stock() {
         let near = pts.iter().map(|p| radial(*p)).fold(f64::INFINITY, f64::min);
         assert!(near >= 15.0 + stl - tol / 2.0, "{stl}: {near}");
         assert!(near <= 15.0 + stl + 1e-3, "{stl}: {near}");
-        // The tool stays on the flat at the block's edges.
+        // The tool stays on the flat at the block's edges, and goes past
+        // them only for the corners (#238).
         for p in &pts {
-            assert!(p.x() >= 3.0 - 1e-9 && p.x() <= 77.0 + 1e-9, "{p:?}");
-            assert!(p.y() >= 3.0 - 1e-9 && p.y() <= 57.0 + 1e-9, "{p:?}");
+            let (x, y) = (p.x().min(80.0 - p.x()), p.y().min(60.0 - p.y()));
+            let least = if x.max(y) < 6.0 { 1.5 } else { 3.0 };
+            assert!(x.min(y) >= least - 2.1 * tol, "{p:?}");
         }
         assert_no_gouge(&g, &r, &tool("f6"), stl, tol + 1e-9);
     }
@@ -84,7 +86,7 @@ fn offset_rings_outside_in_and_climb() {
         // The first ring is the area boundary: the outer loop, travelled
         // with the wall on the right for climb (counter-clockwise).
         let first = &rs[0];
-        assert!(first.iter().any(|p| (p.x() - 3.0).abs() < 1e-6));
+        assert!(first.iter().any(|p| (p.x() - 3.0).abs() < 0.021));
         assert!(area(first) * sign > 0.0, "{dir}");
     }
 }
@@ -96,6 +98,8 @@ fn raster_lines_are_a_stepover_apart() {
         &g,
         &horizontal("f6", "[passes]\npattern = \"raster\"\nstepover = 3\n"),
     );
+    // The area begins 3 mm inside the edges, and at the corners 1.5 mm. The
+    // first line is then only in the corners, too short to be counted here.
     let mut ys: Vec<f64> = runs(&r)
         .iter()
         .filter(|l| {
@@ -109,7 +113,7 @@ fn raster_lines_are_a_stepover_apart() {
     // A line on the area boundary may clip to nothing; the boundary ring
     // cuts that edge.
     assert!(
-        (ys[0] - 3.0).abs() < 1e-9 && 57.0 - ys[ys.len() - 1] <= 3.0 + 1e-9,
+        (1.4..4.5).contains(&ys[0]) && 57.0 - ys[ys.len() - 1] <= 3.0 + 1e-9,
         "{ys:?}"
     );
     assert!(ys.windows(2).all(|w| w[1] - w[0] <= 3.0 + 1e-9));

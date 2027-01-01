@@ -31,7 +31,7 @@ const LEVEL: f64 = 0.1;
 /// body (0.0001 mm) would refuse. A step within the machining tolerance is
 /// no more than any cut may be out. A tolerance set coarse for roughing
 /// stops at [`LEVEL`], so that it does not hide a real step.
-fn level_within(input: &StrategyInput, p: &ResolvedParams) -> f64 {
+pub(crate) fn level_within(input: &StrategyInput, p: &ResolvedParams) -> f64 {
     let tol = p.passes.machining_tolerance.max(1e-4);
     tol.min(LEVEL).max(input.geometry.tol_model())
 }

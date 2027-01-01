@@ -361,7 +361,7 @@ fn a_flat_area_that_is_left_is_told_with_its_places() {
     let t = path("", "[passes]\nmax_depth = 3\nclear_flat = false\n");
     let r = made(&g, &t, &v(90.0, 0.0), None);
     assert_eq!(codes(&r), ["cam.engrave.flat_area"]);
-    let at = &r.diagnostics[0].places;
+    let at = &r.diagnostics[0].marks.places;
     assert_eq!(at.len(), 1, "{at:?}");
     assert!((at[0][0] - 15.0).abs() < 12.0 && (at[0][1] - 10.0).abs() < 7.0);
     assert!((at[0][2] - (TOP - 3.0)).abs() < 1e-9);

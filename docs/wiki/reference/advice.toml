@@ -192,6 +192,22 @@ match = "cam.pocket_3d.section.open"
 text = "See `cam.<type>.section.open` above."
 
 [[advice]]
+match = "param.geometry.drive_faces.above_floor"
+text = "You picked a face beside a floor that goes up above the floor, for example a wall or a rounding at its foot. 2D pocket, 2D optimised load and Horizontal stay at the depth of the floor, so they cannot cut it. Remove it from the picked faces; the tool keeps off it by itself. To clear sloped and round faces down to their own shape, use 3D pocket. Horizontal leaves the face out and cuts the rest."
+
+[[advice]]
+match = "param.geometry.drive_faces.apart"
+text = "A face that is not a flat floor is milled over at the depth of the floor it touches, and this one touches none of the picked floors. Pick the floor beside it too, or the lower faces between them, or remove the face."
+
+[[advice]]
+match = "cam.geometry.rib_left"
+text = "Beside the floor there is a lower area that you did not pick, such as a channel. The tool goes past the edge of the floor only as far as it must, and so the stock over the middle of that area stays. Often this is wanted, because another toolpath clears the area. If not, click **Pick lower faces** and calculate again: the area is then milled over at the depth of the floor. A flat and level face among them is cut to its own depth; remove it from the picks if you do not want that. A large, deep area at the end of a channel is not added."
+
+[[advice]]
+match = "cam.geometry.edges_closed"
+text = "FluutCAM looks at a section of the model at each floor to see where the ground beside the floor is lower. The model has a fault there, so it cannot tell, and to be safe no edge is open: the tool stays inside the floors. Repair the model and import it again, or go on if that is enough."
+
+[[advice]]
 match = "param.geometry.drive_faces.not_from_above"
 text = "3D pocket and 3D optimised load clear the stock over the faces you pick, as seen from above. An upright wall or the underside of the part has nothing over it that the tool could clear. Pick the floor, slope or rounded face that the tool is to reach. To clear the stock over the whole model, remove all picks."
 

@@ -17,6 +17,7 @@ use fluut_geom::Point3;
 use fluut_path::{Motion, linearize};
 use support::audit::{Columns, Shape};
 use support::cam::*;
+use support::over::{Grid, H};
 use support::parts::Rng;
 use support::prisms::{Prism, Prisms};
 use support::step;
@@ -39,110 +40,6 @@ fn passes(kind: &str, step: f64) -> String {
         "optimal_load = 1.5\n"
     };
     format!("[passes]\nstep_down = {step}\n{load}")
-}
-
-/// Points `H` apart, to say where the tool may go and what it reaches.
-struct Grid {
-    lo: [f64; 2],
-    n: [usize; 2],
-    /// How far each point is out of the picked faces, less than 0 over them.
-    out: Vec<f64>,
-}
-
-const H: f64 = 0.5;
-
-impl Grid {
-    fn new(stock: &Stock, part: &Prisms, picked: &[usize]) -> Grid {
-        let lo = [0, 1].map(|k| stock.min[k] - 2.0 * R + 0.013);
-        let n = [0, 1].map(|k| ((stock.max[k] + 2.0 * R - lo[k]) / H) as usize + 1);
-        let mut g = Grid {
-            lo,
-            n,
-            out: Vec::new(),
-        };
-        let over: Vec<bool> = (0..n[0] * n[1])
-            .map(|k| {
-                let p = g.at(k);
-                picked
-                    .iter()
-                    .any(|&i| part.0[i].distance(p[0], p[1]) <= 0.0)
-            })
-            .collect();
-        // The nearest point of the other kind, half a step off the edge.
-        let edge: Vec<usize> = (0..over.len())
-            .filter(|&k| {
-                let (i, j) = (k % n[0], k / n[0]);
-                let mut beside = vec![];
-                beside.extend((i > 0).then(|| k - 1));
-                beside.extend((i + 1 < n[0]).then_some(k + 1));
-                beside.extend((j > 0).then(|| k - n[0]));
-                beside.extend((j + 1 < n[1]).then_some(k + n[0]));
-                beside.into_iter().any(|b| over[b] != over[k])
-            })
-            .collect();
-        g.out = (0..over.len())
-            .map(|k| {
-                let p = g.at(k);
-                let far = (edge.iter().filter(|&&e| over[e] != over[k]))
-                    .map(|&e| dist(p, g.at(e)))
-                    .fold(f64::INFINITY, f64::min);
-                if over[k] {
-                    0.5 * H - far
-                } else {
-                    far - 0.5 * H
-                }
-            })
-            .collect();
-        g
-    }
-
-    fn at(&self, k: usize) -> [f64; 2] {
-        [k % self.n[0], k / self.n[0]]
-            .into_iter()
-            .zip(self.lo)
-            .map(|(i, lo)| lo + i as f64 * H)
-            .collect::<Vec<_>>()
-            .try_into()
-            .unwrap()
-    }
-
-    /// The points within `r` of `p`.
-    fn near(&self, p: [f64; 2], r: f64) -> impl Iterator<Item = usize> + '_ {
-        let span = [0, 1].map(|k| {
-            let a = ((p[k] - r - self.lo[k]) / H).ceil().max(0.0) as usize;
-            let b = ((p[k] + r - self.lo[k]) / H).floor().max(-1.0) + 1.0;
-            a..(b as usize).min(self.n[k])
-        });
-        let [x, y] = span;
-        y.flat_map(move |j| x.clone().map(move |i| j * self.n[0] + i))
-            .filter(move |&k| dist(self.at(k), p) <= r)
-    }
-
-    /// For each point over the faces, how far out of them the tool centre has
-    /// to go to cut there at the height `z`; `None` where it cannot. The
-    /// tool keeps `clear` more than its radius off the walls and reaches
-    /// `short` less far than its radius.
-    fn needed(&self, part: &Prisms, z: f64, clear: f64, short: f64) -> Vec<Option<f64>> {
-        let mut best = vec![None::<f64>; self.out.len()];
-        for k in 0..self.out.len() {
-            let p = self.at(k);
-            let blocked =
-                (part.0.iter()).any(|b| b.top > z + 1e-3 && b.distance(p[0], p[1]) < R + clear);
-            if blocked || self.out[k] > R {
-                continue;
-            }
-            for q in self.near(p, R - short) {
-                if self.out[q] < 0.0 {
-                    best[q] = Some(best[q].map_or(self.out[k], |b| b.min(self.out[k])));
-                }
-            }
-        }
-        best
-    }
-}
-
-fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
-    libm::hypot(a[0] - b[0], a[1] - b[1])
 }
 
 /// The heights a toolpath from `top` to `bottom` is cut at.
@@ -171,7 +68,7 @@ fn check(
     let flats: Vec<f64> = picked.iter().map(|&i| part.0[i].top).collect();
     let bottom = flats.iter().copied().fold(f64::INFINITY, f64::min);
     let zs = heights(stock.max[2], bottom, step, &flats);
-    let grid = Grid::new(stock, part, picked);
+    let grid = Grid::new(stock, part, picked, R);
     // How far out the tool has to go for each place, at any height: a level
     // cuts what a lower one goes through.
     let mut out: Vec<Option<f64>> = vec![None; grid.out.len()];

@@ -225,6 +225,9 @@ pub enum Command {
     /// Say that the picks of the selected Setup or toolpath are right as
     /// they are, after the model file changed (#178).
     ConfirmPicks,
+    /// Pick the lower faces that a message of the selected toolpath names,
+    /// beside its floors (#238).
+    PickLower,
     /// The menu of the toolpath types the current Setup can hold: what a
     /// context menu offers instead of the galleries.
     AddToolpathMenu,
@@ -387,6 +390,7 @@ impl Command {
             Command::EditMachine,
             Command::UpdateLinked,
             Command::ConfirmPicks,
+            Command::PickLower,
             Command::AddToolpathMenu,
             Command::ToggleBody,
             Command::IsolateBody,
@@ -447,6 +451,7 @@ impl Command {
             | Command::Delete
             | Command::Duplicate => &[T::Setup, T::Toolpath, T::Inlay, T::Artwork],
             Command::ConfirmPicks => &[T::Setup, T::Toolpath],
+            Command::PickLower => &[T::Toolpath],
             Command::ToggleEnabled | Command::AddTool | Command::OneTool => {
                 &[T::Toolpath, T::Inlay]
             }
@@ -604,6 +609,7 @@ impl Command {
             Command::EditMachine => "setup.edit_machine",
             Command::UpdateLinked => "model.update_linked",
             Command::ConfirmPicks => "selection.confirm_picks",
+            Command::PickLower => "toolpath.pick_lower",
             Command::AddToolpathMenu => "toolpath.add_menu",
             Command::ToggleBody => "model.toggle_body",
             Command::IsolateBody => "model.isolate_body",
@@ -702,6 +708,7 @@ impl Command {
             Command::EditMachine => "ribbon-edit-machine",
             Command::UpdateLinked => "ribbon-update-linked",
             Command::ConfirmPicks => "ribbon-confirm-picks",
+            Command::PickLower => "ribbon-pick-lower",
             Command::AddToolpathMenu => "ribbon-add-toolpath",
             Command::ToggleBody => "ribbon-hide-body",
             Command::IsolateBody => "ribbon-isolate-body",
@@ -812,6 +819,7 @@ impl Command {
             Command::EditMachine => "edit-machine",
             Command::UpdateLinked => "reload-model",
             Command::ConfirmPicks => "confirm-picks",
+            Command::PickLower => "lower-faces",
             Command::AddToolpathMenu => "add-toolpath",
             Command::ToggleBody => "eye",
             Command::IsolateBody => "isolate",
@@ -883,6 +891,7 @@ impl Command {
                 | Command::SaveAs
                 | Command::Reimport
                 | Command::ConfirmPicks
+                | Command::PickLower
                 | Command::Undo
                 | Command::Redo
                 | Command::History
@@ -1133,6 +1142,9 @@ pub struct RibbonVm {
     has_links: bool,
     /// The unproven picks of the selected Setup or toolpath (#178).
     pub unproven: Vec<fluut_core::UnprovenPicks>,
+    /// The faces that the messages of the selected toolpath offer to pick
+    /// beside its floors (#238).
+    pub lower: Vec<String>,
     busy: bool,
     /// The running job keeps the worker, so Save waits for it too.
     keeps_worker: bool,
@@ -1315,6 +1327,7 @@ impl RibbonVm {
             sheet_sized: false,
             has_links: false,
             unproven: Vec::new(),
+            lower: Vec::new(),
             busy: jobs.is_busy(),
             keeps_worker: !jobs.can_save(),
             open: jobs.snapshot.is_some(),
@@ -1361,6 +1374,9 @@ impl RibbonVm {
             vm.has_links = !s.links.is_empty();
             if let Selection::Setup(id) | Selection::Toolpath(id) = cx.selection {
                 vm.unproven = s.unproven.get(id).cloned().unwrap_or_default();
+            }
+            if let Selection::Toolpath(id) = cx.selection {
+                vm.lower = super::pick::lower_faces(s, id);
             }
             vm.place = tree::position(s, cx.selection);
             let hidden = &cx.display.hidden;
@@ -1503,7 +1519,7 @@ impl RibbonVm {
                     vec![C::NewFromTemplate, C::SaveAsTemplate],
                 ));
                 let mut selected = Self::selected_group();
-                selected.extend([C::AddTool, C::OneTool]);
+                selected.extend([C::AddTool, C::OneTool, C::PickLower]);
                 // An inlay is made on a Sheet, and there is no other way there.
                 if self.on_sheet() {
                     selected.push(C::OtherHalf);
@@ -1723,6 +1739,7 @@ impl RibbonVm {
             Command::Draw(_) => Some("ribbon-draw-tooltip"),
             Command::AddTool => Some("ribbon-add-tool-tooltip"),
             Command::OneTool => Some("ribbon-one-tool-tooltip"),
+            Command::PickLower => Some("ribbon-pick-lower-tooltip"),
             Command::AddInlay => Some("ribbon-v-inlay-tooltip"),
             Command::OtherHalf => Some("ribbon-other-half-tooltip"),
             Command::ShowFit => Some("ribbon-show-fit-tooltip"),
@@ -1807,6 +1824,8 @@ impl RibbonVm {
             Command::MoveUp | Command::MoveDown if half && self.place.is_none() => {
                 Some("why-half-nowhere")
             }
+            Command::PickLower if !toolpath => Some("why-no-toolpath"),
+            Command::PickLower => Some("why-no-lower"),
             Command::ConfirmPicks if !row => Some("why-no-row"),
             Command::ConfirmPicks if self.unproven.is_empty() => Some("why-no-unproven"),
             Command::ConfirmPicks if !self.can_confirm() => Some("why-picks-gone"),
@@ -2012,7 +2031,7 @@ impl RibbonVm {
                 vec![C::MoveUp, C::MoveDown],
                 vec![C::ToggleBody, C::IsolateBody, C::ShowAllBodies],
                 vec![C::MachineAxes],
-                vec![C::ConfirmPicks],
+                vec![C::ConfirmPicks, C::PickLower],
                 vec![C::Delete],
             ],
             Target::Inlay => vec![
@@ -2202,6 +2221,8 @@ impl RibbonVm {
             Command::EditMachine => self.open && self.setup.is_some(),
             Command::UpdateLinked => ready && self.has_links,
             Command::ConfirmPicks => ready && self.can_confirm(),
+            // An edit, not a job.
+            Command::PickLower => self.open && !self.lower.is_empty(),
             // An edit, not a job.
             Command::RemoveToolLibrary => {
                 self.open && matches!(self.selection, Selection::ToolLibrary(_))

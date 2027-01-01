@@ -751,7 +751,7 @@ fn the_v_tool_clears_what_is_too_narrow_for_the_others() {
     .unwrap();
     let r = s.calculate(&Targets::All);
     assert_eq!(codes(&r), [("t1~2", "cam.engrave.flat_area")]);
-    assert!(!r[1].diagnostics[0].places.is_empty());
+    assert!(!r[1].diagnostics[0].marks.places.is_empty());
     // What the end mill clears is no news, but it is round in the corners.
     let wide = Art::of(vec![rect(10.0, 10.0, 60.0, 40.0)]);
     let mut c = c;
@@ -760,7 +760,7 @@ fn the_v_tool_clears_what_is_too_narrow_for_the_others() {
     let r = s.calculate(&Targets::All);
     done(&r);
     assert_eq!(codes(&r), [("t1~2", "cam.engrave.flat_area")]);
-    let at = &r[1].diagnostics[0].places;
+    let at = &r[1].diagnostics[0].marks.places;
     assert_eq!(at.len(), 4, "{at:?}");
     for p in at {
         let far = [

@@ -101,7 +101,11 @@ impl Part {
         diags.retain(|d| match d.code.as_str() {
             // `cam.pocket_2d.left` says it for all the tools together.
             "cam.pocket_2d.region.unreachable" => false,
-            "cam.pocket_2d.wall_left" => self.is_last(),
+            // What the last tool leaves standing is what all of them leave, and
+            // the edges of the floors are the same for each tool.
+            "cam.pocket_2d.wall_left" | "cam.geometry.rib_left" | "cam.geometry.edges_closed" => {
+                self.is_last()
+            }
             _ => true,
         });
         if !self.reach.is_empty() {
@@ -288,7 +292,11 @@ pub(crate) fn order_note(
 pub fn is_of_plan(code: &str) -> bool {
     matches!(
         code,
-        "cam.pocket_2d.left" | "cam.pocket_2d.left_unknown" | "cam.pocket_2d.wall_left"
+        "cam.pocket_2d.left"
+            | "cam.pocket_2d.left_unknown"
+            | "cam.pocket_2d.wall_left"
+            | "cam.geometry.rib_left"
+            | "cam.geometry.edges_closed"
     )
 }
 

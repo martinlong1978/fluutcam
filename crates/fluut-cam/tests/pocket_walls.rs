@@ -348,7 +348,7 @@ fn square_corners_are_left_with_their_size() {
     let want = 4.0 * 1.5 * 1.5 * (1.0 - std::f64::consts::FRAC_PI_4);
     assert!((area_of(&v[0].1) - want).abs() < 0.02, "{} {want}", v[0].1);
     // All the places, for the window: each in a corner, on the floor.
-    let places = left_at(&g, &[6.0, 1.5], "").remove(0).places;
+    let places = left_at(&g, &[6.0, 1.5], "").remove(0).marks.places;
     assert_eq!(places.len(), 4);
     for c in [[0.0, 0.0], [60.0, 0.0], [0.0, 40.0], [60.0, 40.0]] {
         let near = |p: &&[f64; 3]| (p[0] - c[0]).abs() < 1.0 && (p[1] - c[1]).abs() < 1.0;

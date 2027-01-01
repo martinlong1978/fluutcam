@@ -418,8 +418,8 @@ fn every_setting_of_every_type_has_help() {
     // A type's own text wins over the shared one.
     let drill = crate::text::field_help_id("drill", "geometry.drive_faces");
     assert_eq!(drill, "help-drill-geometry-drive_faces");
-    let pocket = crate::text::field_help_id("pocket_2d", "geometry.drive_faces");
-    assert_eq!(pocket, "help-geometry-drive_faces");
+    let contour = crate::text::field_help_id("contour_2d", "geometry.drive_faces");
+    assert_eq!(contour, "help-geometry-drive_faces");
 }
 
 #[test]

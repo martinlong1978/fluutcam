@@ -86,7 +86,7 @@ fn a_loop_round_the_end_of_a_channel_is_not_cut() {
         }
         // Where: the lowest of it.
         assert!(d.message.contains("(45.000, "), "{kind}: {}", d.message);
-        assert!(!d.places.is_empty(), "{kind}");
+        assert!(!d.marks.places.is_empty(), "{kind}");
     }
 }
 

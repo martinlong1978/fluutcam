@@ -85,7 +85,7 @@ impl DiagVm {
             error: d.severity == Severity::Error,
             code: d.code.clone(),
             text: diagnostic(d),
-            places: d.places.clone(),
+            places: d.marks.places.clone().into(),
         }
     }
 

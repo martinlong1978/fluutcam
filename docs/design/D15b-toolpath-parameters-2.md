@@ -255,8 +255,9 @@ Clears closed regions in Z steps with constant tool engagement: no full-width cu
 direction changes (D09 §2.3). Roughing type.
 
 **Common fields used:** as `pocket_2d` (D15 §4): item keys; all of `tool_params`;
-`drive_curves` (closed chains; nested chains become islands), `drive_faces` (planar floor faces),
-`excluded_faces`, `boundary`, `rest_from`; all heights; `machining_tolerance`,
+`drive_curves` (closed chains; nested chains become islands), `drive_faces` (planar floor faces,
+and lower faces beside them), `excluded_faces`, `open_edges`, `boundary`, `rest_from`; all heights;
+`machining_tolerance`,
 `max_segment_length`, `output_arcs`, `stock_to_leave`, `stock_to_leave_axial`; all of `linking`.
 **Not used:** `check_faces` (D15 §7, decision 5), `pass_layout` (paths are not laid out).
 
@@ -1004,6 +1005,9 @@ gap kept from walls. **Not used:** `order`.
 
 - **Flats** are the planar horizontal faces among the drive faces with Z in [`bottom`, `top`].
   Flats at equal Z are cleared together.
+- **Open edges** (`geometry.open_edges`, on by default, #238): the tool goes past the edge of a flat
+  where the part beside it is lower, as far as it must to cut the flat clean. Lower drive faces that
+  touch a flat are milled over at its height (D09 §2.2, §4.5).
 - **Area per flat:** the face region offset by −R (the tool stays on the flat), minus the
   walls: the section just above the flat offset by R + `stock_to_leave`. Cut at Z = flat +
   `stock_to_leave_axial`.

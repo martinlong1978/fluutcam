@@ -26,7 +26,7 @@
 //! share their end points.
 
 use fluut_geom::{Point3, UnitVec3, Vec3};
-use fluut_model::{Diagnostic, Severity};
+use fluut_model::{Diagnostic, Marks, Severity};
 use fluut_path::{
     AxisPos, CompSide, CycleKind, CycleParams, FeedRef, MarkerKind, Motion, MotionInfo, Pass,
     PassKind, PersistId, Segment, ToolpathResult,
@@ -39,7 +39,7 @@ use std::time::{Duration, SystemTime};
 
 pub const MAGIC: &[u8; 4] = b"FLUT";
 /// Bumped when the file layout or the mirror types change.
-pub const SCHEMA: u16 = 3;
+pub const SCHEMA: u16 = 4;
 /// Unreferenced files younger than this survive garbage collection.
 pub const KEEP_UNUSED: Duration = Duration::from_secs(7 * 24 * 3600);
 /// Unreferenced files beyond this many bytes are deleted, oldest first,
@@ -152,6 +152,7 @@ struct D {
     toolpath: Option<String>,
     field: Option<String>,
     places: Vec<[f64; 3]>,
+    faces: Vec<String>,
 }
 
 const PASS_KINDS: [PassKind; 5] = [
@@ -418,7 +419,8 @@ pub fn encode(hash: &str, r: &ToolpathResult, diags: &[Diagnostic]) -> Option<Ve
                 message: d.message.clone(),
                 toolpath: d.toolpath.clone(),
                 field: d.field.clone(),
-                places: d.places.to_vec(),
+                places: d.marks.places.clone(),
+                faces: d.marks.faces.clone(),
             })
             .collect(),
     };
@@ -486,7 +488,10 @@ pub fn decode(bytes: &[u8], hash: &str) -> Option<Entry> {
             message: d.message,
             toolpath: d.toolpath,
             field: d.field,
-            places: d.places.into(),
+            marks: Box::new(Marks {
+                places: d.places,
+                faces: d.faces,
+            }),
         })
         .collect();
     Some((result, diags))
