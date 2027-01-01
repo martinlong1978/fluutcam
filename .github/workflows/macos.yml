@@ -22,73 +22,36 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  info:
-    runs-on: ubuntu-22.04
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      epoch: ${{ steps.v.outputs.epoch }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup show
-      - id: v
-        run: |
-          echo "version=$(cargo xtask version)" >> "$GITHUB_OUTPUT"
-          echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
-
-  # The steps are those of `build` in release.yml.
-  build:
-    needs: info
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { name: macos-aarch64, target: aarch64-apple-darwin }
-          - { name: macos-x86_64, target: x86_64-apple-darwin }
+  # One job on one runner for all of it: every further macOS job is another
+  # wait for a runner, and GitHub cancels a job that gets none in about 15
+  # minutes (issue #282). The build steps are those of `build` in release.yml.
+  package:
     runs-on: macos-latest
+    timeout-minutes: 60
     env:
-      SOURCE_DATE_EPOCH: ${{ needs.info.outputs.epoch }}
       CONST_RANDOM_SEED: fluutcam-release
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
-      - run: rustup target add ${{ matrix.target }}
-      - name: Release flags (path remapping, control-flow guard)
-        shell: bash
-        run: echo "RUSTFLAGS=$(cargo xtask rustflags)" >> "$GITHUB_ENV"
-      - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p fluut-cli -p fluut-app
-      - name: Collect binaries
-        shell: bash
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Version, build time and release flags (path remapping)
         run: |
-          mkdir bin
-          for b in fluut fluutcam; do
-            cp "target/${{ matrix.target }}/release/$b" bin/
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bin-${{ matrix.name }}
-          path: bin/
-          if-no-files-found: error
-
-  package:
-    needs: [info, build]
-    runs-on: macos-latest
-    env:
-      SOURCE_DATE_EPOCH: ${{ needs.info.outputs.epoch }}
-      VERSION: ${{ needs.info.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup show
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bin-macos-*
-          path: in
+          {
+            echo "VERSION=$(cargo xtask version)"
+            echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)"
+            echo "RUSTFLAGS=$(cargo xtask rustflags)"
+          } >> "$GITHUB_ENV"
+      - name: Build for Apple silicon
+        run: cargo build --release --locked --target aarch64-apple-darwin -p fluut-cli -p fluut-app
+      - name: Build for Intel
+        run: cargo build --release --locked --target x86_64-apple-darwin -p fluut-cli -p fluut-app
       - name: Universal binaries
         run: |
           mkdir bin
           for b in fluut fluutcam; do
-            lipo -create -output "bin/$b" "in/bin-macos-aarch64/$b" "in/bin-macos-x86_64/$b"
-            chmod +x "bin/$b"
+            lipo -create -output "bin/$b" \
+              "target/aarch64-apple-darwin/release/$b" "target/x86_64-apple-darwin/release/$b"
+            lipo "bin/$b" -verify_arch arm64 x86_64
             lipo -info "bin/$b"
           done
       - run: cargo xtask icons icons
