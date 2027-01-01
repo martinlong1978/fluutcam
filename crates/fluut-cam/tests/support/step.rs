@@ -435,17 +435,20 @@ impl Writer {
         let list: Vec<String> = self.faces.iter().map(|f| format!("#{f}")).collect();
         let shell = self.add(&format!("CLOSED_SHELL('',({}))", list.join(",")));
         let body = self.add(&format!("MANIFOLD_SOLID_BREP('{name}',#{shell})"));
+        // The ids of the units, past those of a big part.
+        let n = if self.next > 9000 { 900_000 } else { 9000 };
+        let [n1, n2, n3, n4, n5] = [n + 1, n + 2, n + 3, n + 4, n + 5];
         format!(
             "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('FluutCAM test part'),'2;1');\n\
              FILE_NAME('{name}.step','',(''),(''),'','','');\n\
              FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));\nENDSEC;\nDATA;\n{}\
-             #9001=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{body}),#9002);\n\
-             #9002=(GEOMETRIC_REPRESENTATION_CONTEXT(3) \
-             GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#9005)) \
-             GLOBAL_UNIT_ASSIGNED_CONTEXT((#9003,#9004)) REPRESENTATION_CONTEXT('',''));\n\
-             #9003=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n\
-             #9004=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n\
-             #9005=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#9003,'','');\n\
+             #{n1}=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{body}),#{n2});\n\
+             #{n2}=(GEOMETRIC_REPRESENTATION_CONTEXT(3) \
+             GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{n5})) \
+             GLOBAL_UNIT_ASSIGNED_CONTEXT((#{n3},#{n4})) REPRESENTATION_CONTEXT('',''));\n\
+             #{n3}=(LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.));\n\
+             #{n4}=(NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.));\n\
+             #{n5}=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),#{n3},'','');\n\
              ENDSEC;\nEND-ISO-10303-21;\n",
             self.text
         )

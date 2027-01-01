@@ -415,7 +415,7 @@ pub fn plate(rng: &mut Rng, dense: f64) -> Known {
 }
 
 /// STEP wants a point in every number, also in `6e-17`.
-fn decimals(text: &str) -> String {
+pub fn decimals(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for part in text.split_inclusive(['(', ',', ')']) {
         let number = part.trim_end_matches(['(', ',', ')']);
