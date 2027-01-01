@@ -62,7 +62,7 @@ update check, which is off until you turn it on. See the [Privacy policy](PRIVAC
 - **Contribute money** towards the web server, AI tokens and code signing. There is no donation page
   yet; ask on Discord.
 
-Questions, ideas and pictures of what you made: [join us on Discord](https://discord.gg/3CccFNdxY).
+Questions, ideas and pictures of what you made: [join us on Discord](https://discord.gg/BpKxqV2vpz).
 
 ## Licence
 
