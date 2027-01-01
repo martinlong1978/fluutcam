@@ -98,7 +98,8 @@ fn raster_lines_are_a_stepover_apart() {
         &g,
         &horizontal("f6", "[passes]\npattern = \"raster\"\nstepover = 3\n"),
     );
-    // The area begins 3 mm inside the edges, and at the corners 1.5 mm.
+    // The area begins 3 mm inside the edges, and at the corners 1.5 mm. The
+    // first line is then only in the corners, too short to be counted here.
     let mut ys: Vec<f64> = runs(&r)
         .iter()
         .filter(|l| {
@@ -112,7 +113,7 @@ fn raster_lines_are_a_stepover_apart() {
     // A line on the area boundary may clip to nothing; the boundary ring
     // cuts that edge.
     assert!(
-        (1.4..3.0).contains(&ys[0]) && 57.0 - ys[ys.len() - 1] <= 3.0 + 1e-9,
+        (1.4..4.5).contains(&ys[0]) && 57.0 - ys[ys.len() - 1] <= 3.0 + 1e-9,
         "{ys:?}"
     );
     assert!(ys.windows(2).all(|w| w[1] - w[0] <= 3.0 + 1e-9));

@@ -179,10 +179,12 @@ impl ToolpathType for Horizontal {
             .collect();
         let cutter = Cutter::of(tool, stepover, stl);
         let zone = |c: Region2| c.intersect(&region);
-        let past: Vec<Option<Region2>> = (pockets.iter().zip(&beside))
-            .map(|(k, g)| {
+        // The walls on the flat are traced below, closer than the ground is
+        // known: a gap as wide as the tool must not shut here.
+        let past: Vec<Option<Region2>> = (pockets.iter().zip(&beside).zip(&on_flat))
+            .map(|((k, g), on)| {
                 let c = centres(k, g, cutter, &zone, tol).swap_remove(0);
-                c.open.map(|_| c.all)
+                c.open.map(|_| c.all.union(on))
             })
             .collect();
         let inner: Vec<&Region2> = (past.iter().zip(&on_flat))

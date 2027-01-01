@@ -147,8 +147,11 @@ fn with_tool(g: &SetupGeometry, t: &Toolpath, tool: &Tool) -> Generated {
 #[test]
 fn lips_over_the_floor_count_unless_the_shank_is_narrow() {
     let (g, floor) = t_slot();
-    let t = tp("pocket_2d", "f6", &picks([floor]));
-    let r = run(&g, &t, stock());
+    // With open edges the tool keeps off what hangs over the floor (#238).
+    let r = run(&g, &tp("pocket_2d", "f6", &picks([floor])), stock());
+    assert!(!codes(&r).contains(&CUT.into()), "{:?}", r.diagnostics);
+    let floor = format!("{}open_edges = false\n", picks([floor]));
+    let r = run(&g, &tp("pocket_2d", "f6", &floor), stock());
     assert!(codes(&r).contains(&CUT.into()), "{:?}", r.diagnostics);
     // A cutter that goes under the lips beside its shank cannot be checked
     // there, and that is said instead.
@@ -160,7 +163,7 @@ fn lips_over_the_floor_count_unless_the_shank_is_narrow() {
     };
     let own = "[heights]\ntop = { ref = \"selection\", offset = 5 }\n\
                feed = { ref = \"stock_top\", offset = 2 }\n";
-    let t = tp("pocket_2d", "f6", &format!("{}{own}", picks([floor])));
+    let t = tp("pocket_2d", "f6", &format!("{floor}{own}"));
     let r = with_tool(&g, &t, &slotter);
     assert!(codes(&r).contains(&HANGS.into()), "{:?}", r.diagnostics);
 }
