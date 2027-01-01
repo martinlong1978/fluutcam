@@ -2,15 +2,20 @@
 
 This is a beta. Check every program in the simulation and with a dry run above the part before you cut. Keep a hand on the stop.
 
+<!-- clear:summary -->
 The main change: floors with a channel, a hole or an open side are now cut to their edges.
+<!-- /clear -->
 
 ## Safety
 
+<!-- clear:safety -->
 - **The tool can now go outside a picked floor.** It goes past the edge where the model beside it is lower. Check that no clamp stands close to the part there. **Open edges** in the **Geometry** group switches this off.
+<!-- /clear -->
 - **Do not run a program made with 0.2.0-beta.5 or older** of the kinds named in the [notes of 0.2.0-beta.6](https://github.com/martinlong1978/fluutcam/blob/main/docs/releases/0.2.0-beta.6.md). They are 3D pocket, 3D optimised load, and 2D toolpaths on edges that step or slope.
 
 ## What changed since 0.2.0-beta.7
 
+<!-- clear:changes -->
 **Pockets with open edges**
 
 - **2D pocket**, **2D optimised load** and **Horizontal** go past the edge of a picked floor where the part beside it is lower, as far as they must to cut the floor clean. Before, every edge was a wall, and corners beside a channel stayed uncut ([2D pocket](https://github.com/martinlong1978/fluutcam/wiki/Toolpath-pocket-2d)).
@@ -27,6 +32,7 @@ The main change: floors with a channel, a hole or an open side are now cut to th
 **Linux**
 
 - A library for screen readers (`zbus`) has a security fix.
+<!-- /clear -->
 
 ## Known faults
 
@@ -43,7 +49,10 @@ Read [Known limits](https://github.com/martinlong1978/fluutcam/wiki/Known-Limits
 
 ## What was tested, and what was not
 
-- Open edges were tested on random parts and on a guitar body. The simulation found no gouge and no collision. None of this was run on a machine by us.
+- Each beta is built from a commit whose test suite passed on Linux and Windows. None of it was run on a machine by us.
+<!-- clear:tested -->
+- Open edges were tested on random parts and on a guitar body. The simulation found no gouge and no collision.
+<!-- /clear -->
 
 ## Report a problem
 

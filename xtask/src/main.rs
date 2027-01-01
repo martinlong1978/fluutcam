@@ -6,14 +6,19 @@
 //! - `icons <out-dir>`: render the app icons from `assets/` (D14 §5.2).
 //! - `version`: print the workspace version.
 //! - `package`, `checksums`, `manifest`: release files (D14 §5.2, §5.3).
+//! - `next-version`, `nightly-pick`, `release-notes`, `release-check`,
+//!   `after-release`: the nightly beta (#278).
 //! - `rustflags`, `repro-check`: reproducible builds (D14 §5.4).
 
 mod archive;
 mod icons;
 mod manifest;
+mod nightly;
+mod notes;
 mod package;
 mod repro;
 mod util;
+mod version;
 
 use std::collections::BTreeMap;
 use std::process::{Command, ExitCode};
@@ -25,6 +30,11 @@ const USAGE: &str = "usage: cargo xtask <task>
   package --platform <windows-x86_64|linux-x86_64|macos-universal> --bin-dir D --icons D --out D [--version V]
   checksums <dir>
   manifest --dist D --base-url U --out F [--version V] [--date YYYY-MM-DD] [--channel stable|beta] [--previous F]
+  next-version [--to V] [--date YYYY-MM-DD] [--root DIR]
+  nightly-pick --green F --published F --running F --head-has-run true|false [--main REF]
+  release-notes --version V --out F
+  release-check --dir D --version V --macos true|false
+  after-release --version V [--date YYYY-MM-DD]
   rustflags
   repro-check
   screenshots [<out-dir> | --check]
@@ -55,6 +65,11 @@ fn run(task: &str, args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         "manifest" => manifest::run(args),
+        "next-version" => version::run(args),
+        "nightly-pick" => nightly::run_pick(args),
+        "release-notes" => nightly::run_notes(args),
+        "release-check" => nightly::run_check(args),
+        "after-release" => nightly::run_after(args),
         "rustflags" => repro::print_rustflags(),
         "repro-check" => repro::repro_check(),
         // Both run an example of the crate that owns the data, so xtask
