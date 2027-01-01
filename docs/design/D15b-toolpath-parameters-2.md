@@ -686,7 +686,8 @@ is its initial plane.
   cylinders (a counterbore) is one hole whose bottom is the deepest cylinder whose diameter is
   at least the tool diameter. Circles take `top` and `bottom` from the heights.
 - **Depth.** `bottom` is the end of the cylinder. With `to_cone_tip` and a cone bottom face,
-  it is the cone tip. With `depth_to = "full_diameter"` the depth is extended by
+  it is the cone tip, unless `bottom` is tied to the model (D20 §4): then it is the height of
+  that pick. With `depth_to = "full_diameter"` the depth is extended by
   (D/2) / tan(point angle / 2), so the full diameter reaches `bottom` (D09 §3.1).
   `param.heights.below_stock` counts the depth with this point (#183).
 - **Cycles.** `peck` retracts to the R plane after each `peck_depth`; `chip_break` retracts by

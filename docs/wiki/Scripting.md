@@ -196,6 +196,18 @@ All keys are properties that can be read and set. An inlay also has `id`, `calcu
 
 The five groups `tool_params`, `geometry`, `heights`, `passes`, `linking` are objects: `t.passes.stepover = 2.0` sets a value, `t.passes.stepover` reads the value you set (or `()` when it takes its default), `t.passes.stepover = ()` goes back to the default. `group.keys()` lists what you set, `group.fields()` lists everything the type has, and `group.to_map()` gives the values. A key the type does not have is an error: "`passes.stepover_x` is not a field of pocket_2d". The setting names are the ones on the [toolpath type pages](Toolpath-Types).
 
+A height is a map with a reference and an offset. The reference is a name, or a level face, edge or corner of the model. Then the height follows the model when it changes. A `Face` object does for its id:
+
+```
+t.heights.bottom = #{ ref: "stock_top", offset: -5 };
+let floor = fluut.project.model.bodies[0].faces.filter(|f| f.kind == "plane" && f.params.normal_is_vertical)[0];
+t.heights.bottom = #{ ref: floor, offset: "0.2 mm" };
+t.heights.top = #{ ref: #{ edge: "e-494.3" } };
+print(t.heights.bottom.ref.face);
+```
+
+A corner is `#{ vertex: "v-494.3" }`. See [Add a toolpath](Add-a-Toolpath#heights-tied-to-the-model) for the rules.
+
 A **2D pocket** can have a [list of tools](Add-a-Toolpath#a-pocket-with-several-tools) in place of its one tool. Set the whole list at once, and clear `tool`:
 
 ```

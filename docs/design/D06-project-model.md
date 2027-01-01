@@ -135,6 +135,9 @@ pub struct CommonParams {
 }
 ```
 
+The reference of a height is a name or a pick of the model (`HeightRef`, D20 §4.1). `fluut-model`
+has no geometry: `fluut-core` gives it the Z of each pick, and a pick without one is an error.
+
 Every field is `Option<T>`; `None` means "default", resolved from the tool preset
 [S 02 §2.4] and the Setup (heights from stock and clearance). Resolution happens at calculation
 time, so changing a tool preset updates every toolpath that uses its defaults.

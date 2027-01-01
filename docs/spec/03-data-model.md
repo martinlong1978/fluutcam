@@ -259,6 +259,9 @@ STEP files change during design iteration. On re-import:
    - Calculation, simulation and posting MUST refuse a toolpath with an unproven pick, of its own
      or in its Setup (bodies, orientation, body stock, inherited ones included), and name the
      toolpath or the Setup (`model.pick.unproven`).
+   - A height that is tied to a face, edge or corner (§3.10.2) is a pick like any other here, and its
+     messages name the height it had. For a height a name counts only when exactly one entity has
+     it, by its history: not a split, merged or "by geometry" one.
    - The user picks again, or confirms the picks of one toolpath or Setup as they are. That is
      one command and one undo step.
    - A copy of an unproven pick is unproven.
@@ -605,7 +608,7 @@ like Fusion). A type declares which fields of each group it uses.
 |---|---|
 | **Tool** | tool ref; spindle rpm; feeds: cutting, lead-in, lead-out, ramp, plunge, transition; coolant |
 | **Geometry** | drive faces / curves / holes; check faces; excluded faces; boundary + tool containment; rest machining source (§3.10.5) |
-| **Heights** | clearance, retract, feed, top, bottom. Each is "reference + offset"; references: stock top/bottom, model top/bottom, selection, Setup clearance, work zero. Rotary Setups use radii instead of Z (03 §3.9) |
+| **Heights** | clearance, retract, feed, top, bottom. Each is "reference + offset"; references: stock top/bottom, model top/bottom, selection, Setup clearance, work zero, or a level face, edge or corner of the model (a tied height, D20). Rotary Setups use radii instead of Z (03 §3.9) |
 | **Passes** | the type's own pattern parameters (stepover, step-down, angle, direction, pass layout, stock to leave radial/axial, machining tolerance, spring passes, …) |
 | **Linking** | retract policy (full / minimum / stay down); lead-in/out (arc, linear, radius); ramp type (plunge, zigzag, helix, profile) and angle; transitions; ordering |
 

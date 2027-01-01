@@ -263,6 +263,9 @@ Toolpath keys:
   `{ edge = "e-0.3", name = "F2:top|F4:side:l4" }`. The id says where the entity is in the
   loaded body; the name says which entity was meant, and re-import finds it by name first
   (03 §3.5). The application writes names; a hand-written selection may leave them out.
+- A height is `{ ref = …, offset = … }`. `ref` is a name (03 §3.10.2) or a pick of the model, one of
+  `{ face = id }`, `{ edge = id }` and `{ vertex = id }`, with its `name` as in a selection. `vertex`
+  names a corner, `v-<body>.<n>`, and stands only in a height.
 - In a Sheet a selection is `{ artwork = "a1" }`, everything that the artwork shows, or
   `{ artwork = "a1", curve = "e-g1.1.17" }`, one curve of it.
 - `material` on a Setup selects the `[[tool.preset]]` with the same `material` (2.4). A child

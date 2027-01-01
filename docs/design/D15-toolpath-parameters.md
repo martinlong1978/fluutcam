@@ -147,7 +147,7 @@ Keys directly in `[[setup.toolpath]]`, outside the groups.
 | `param.type.setup_kind` | E | type allowed in the Setup's kind [S 03 §3.10.3]; all three types here: `three_axis`, `indexed`, `sheet` |
 | `param.type.sheet` | E | the type needs a model or a rotary axis, and the Setup is a `sheet` (#136) |
 | `param.sheet.depth` | E | the depth field is set, on a `sheet` (D19 §3.2, #136) |
-| `param.heights.reference.sheet` | E | no `model_top`, `model_bottom` or `work_zero` on a `sheet` (#136) |
+| `param.heights.reference.sheet` | E | no `model_top`, `model_bottom`, `work_zero` or pick on a `sheet` (#136, #242) |
 | `param.tool.missing` | E | `tool` resolves in the definition library |
 | `param.tool.diameter` | E | tool diameter > 0 (D09 §7) |
 
@@ -260,6 +260,7 @@ Each height is `{ ref = <reference>, offset = <Length> }` [S 03 §3.10.2]. `offs
 | `model_top`, `model_bottom` | bounds of the Setup's bodies along the tool axis |
 | `work_zero` | Z = 0 of the work frame W (§7, decision 4) |
 | `selection` | top/`feed`/`retract`/`clearance`: highest Z of the drive selection; `bottom`: lowest Z of the drive selection. The 2-D and hole types resolve `bottom` for each floor, chain or hole by itself (#169), and `chamfer_2d` and `engrave` their `top` |
+| `{ face = id }`, `{ edge = id }`, `{ vertex = id }` | a **tied height** (#242, D20 §4): the Z of that face, edge or corner. It must be level within 0.01 mm; its highest point counts. Not in a rotary Setup and not on a Sheet |
 
 | Key | Range | Default | Depends on |
 |---|---|---|---|
@@ -272,6 +273,9 @@ Each height is `{ ref = <reference>, offset = <Length> }` [S 03 §3.10.2]. `offs
 `offset` is a Length (mm in the file), accepts expressions, and may be negative. All Heights
 fields are class **R**: they move cuts or links.
 
+A tied height that is missing (`model.pick.missing`) or not proven (`model.pick.unproven`) stops the
+toolpath, as every pick does. It never falls back to the default.
+
 `feed`'s default refers to the resolved `top`; this is the only height that may take `top` as a
 reference. Users cannot choose `top` or another height as a reference (§7, decision 4).
 
@@ -279,6 +283,10 @@ reference. Users cannot choose `top` or another height as a reference (§7, deci
 |---|---|---|
 | `param.heights.order` | E | clearance ≥ retract ≥ feed ≥ top, and top > bottom (top ≥ bottom for `parallel`) |
 | `param.heights.reference.empty` | E | `selection` used but the drive selection is empty |
+| `param.heights.reference.unknown` | E | the reference is none of the above |
+| `param.heights.pick.not_level` | E | the lowest and the highest point of what the height is tied to are more than 0.01 mm apart in this Setup |
+| `param.heights.pick.body` | E | what the height is tied to is on a body that the Setup does not have |
+| `param.heights.pick.rotary` | E | the height is tied to the model in a rotary Setup, where heights are radii |
 | `param.heights.below_stock` | W | `bottom` below `stock_bottom` (cuts the fixture) |
 
 ### 2.5 Passes group — common fields
