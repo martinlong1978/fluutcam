@@ -168,7 +168,7 @@ A height can be tied to a face, an edge or a corner. It then has the Z of that t
 
 **Pick a height on the model.** Under each height on the **Heights** tab are a **Pick** button, the Z that the row comes to, and a **⋯** button.
 
-1. Click **Pick** under **Top**, **Bottom**, **Feed**, **Retract** or **Clearance**. **Pick height** in the ribbon does the same, and so does the key **H** for the row you picked last, or **Bottom**.
+1. Click **Pick** under **Top** (**Start depth** for some types), **Bottom**, **Feed**, **Retract** or **Clearance**. **Pick height** in the ribbon does the same, and so does the key **H** for the row you picked last, or **Bottom**.
 2. Move the pointer over the model. Only what has one height lights up: a level face, a level edge, and any corner. The height shows beside the pointer, and as a line round the stock and the model.
 3. Click to take it. The offset is set to 0. One click is one undo step.
 

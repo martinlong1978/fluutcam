@@ -295,9 +295,9 @@ fn show_on_the_model_draws_the_line_and_esc_ends_it() {
     };
     h.step();
     let id = on_step(&mut h, "height_shown");
-    h.get_by_label("More commands for Top").click();
+    h.get_by_label("More commands for Start depth").click();
     h.run_steps(3);
-    super::editing::click_menu(&mut h, "Show on the model: Top");
+    super::editing::click_menu(&mut h, "Show on the model: Start depth");
     h.run_steps(3);
     assert_eq!(
         app(&mut h).ui.display.height,

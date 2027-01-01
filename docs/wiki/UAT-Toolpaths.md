@@ -1951,7 +1951,7 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
 
 - **Preconditions:** A copy of `block`, open, with "Pocket" selected and the **Heights** tab shown.
 - **Steps:**
-  1. Click **Pick** under **Top** and click a level edge.
+  1. Click **Pick** under **Start depth** and click a level edge.
   2. Click **Pick** under **Retract** and click a corner at the top of the block.
 - **Expected:** The rows show "Edge at Z" and "Corner at Z", each with the number that showed beside the pointer.
 - [ ] Pass
