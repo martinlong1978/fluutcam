@@ -640,6 +640,54 @@ fn reimport_of_a_linked_model_returns_the_outcomes() {
     );
 }
 
+/// A height that is tied to the model is the map of the file, both ways (D20
+/// §8); a Face does for its table.
+#[test]
+fn a_height_tied_to_the_model() {
+    let (s, _, perm) = open("block", "tied-height");
+    let script = r#"
+let p = fluut.project;
+let t = p.toolpaths[0];
+let floor = p.model.bodies[0].faces.filter(|f| f.kind == "plane" && f.params.normal_is_vertical)[0];
+t.heights.bottom = #{ ref: floor, offset: "-0.5 mm" };
+let h = t.heights.bottom;
+print(h.ref.face == floor.id); print(h.offset);
+h.offset = -1;
+t.heights.bottom = h;
+print(t.heights.bottom.ref.face == floor.id); print(t.heights.bottom.offset);
+let v = floor.id; v.replace("f-", "v-");
+t.heights.top = #{ ref: #{ vertex: v } };
+print(t.heights.top.ref.vertex == v);
+for bad in [
+    #{ ref: #{ corner: "v-1.2" } },
+    #{ ref: #{ vertex: "f-1.2" } },
+    #{ ref: #{ body: "b-1" } },
+    #{ ref: () },
+] {
+    try { t.heights.feed = bad; print("no error") } catch (e) { print("error") }
+}
+t.heights.bottom = #{ ref: "model_bottom" };
+print(t.heights.bottom.ref);
+"#;
+    let con = Arc::new(Console::new());
+    let o = run(script, Some(s), opts(perm, Default::default()), con.clone());
+    let text = con.text();
+    assert!(o.result.is_ok(), "{:?}\n{text}", o.result);
+    let want = [
+        "true",
+        "-0.5",
+        "true",
+        "-1",
+        "true",
+        "error",
+        "error",
+        "error",
+        "error",
+        "model_bottom",
+    ];
+    assert_eq!(text.lines().collect::<Vec<_>>(), want);
+}
+
 /// A drawing on a Sheet by script: in, placed, a curve found by its layer and
 /// picked, and out again (spec 09 §9.4).
 #[test]

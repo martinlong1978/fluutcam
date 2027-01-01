@@ -177,6 +177,20 @@ fn meta_toml(m: &FieldMeta, d: &Dynamic) -> Result<Option<Value>, String> {
             }
             Ok(Some(Value::Array(out)))
         }
+        // `#{ ref: "stock_top", offset: -2 }`, or a pick in `ref`.
+        FieldKind::Height if d.is_map() => {
+            let mut t = toml::Table::new();
+            for (k, v) in &d.clone().cast::<Map>() {
+                let v = match v.clone().try_cast::<FaceH>() {
+                    Some(f) if k == "ref" => Some(selection_item(&Dynamic::from(f))?),
+                    // The id or the name of a pick may look like a length.
+                    _ => to_toml(v, k != "ref")?,
+                };
+                let v = v.ok_or_else(|| format!("`{k}` is `()`; leave the key out instead"))?;
+                t.insert(k.to_string(), v);
+            }
+            Ok(Some(Value::Table(t)))
+        }
         // A name, which may look like a length.
         FieldKind::Text => to_toml(d, false),
         _ => to_toml(d, true),
