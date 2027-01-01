@@ -379,6 +379,23 @@ fn unit(kind: FieldKind) -> String {
     }
 }
 
+/// [`default_text`], with the preset's roughing stepover where the type
+/// takes it (#246).
+fn preset_default(t: ToolpathTypeId, d: DefaultRule) -> String {
+    use fluut_model::resolve::takes_rough_stepover;
+    use fluut_model::tools::ToolShape;
+    if !matches!(d, DefaultRule::FromTool("stepover")) || !takes_rough_stepover(t, ToolShape::Flat)
+    {
+        return default_text(d);
+    }
+    let ball = if takes_rough_stepover(t, ToolShape::Ball) {
+        ""
+    } else {
+        "; a ball end mill takes `stepover`"
+    };
+    format!("from the tool's cutting data (`stepover_rough` if it has one, else `stepover`{ball})")
+}
+
 fn default_text(d: DefaultRule) -> String {
     match d {
         DefaultRule::None => "not set".into(),
@@ -568,7 +585,7 @@ fn type_page(t: ToolpathTypeId, cat: &BTreeMap<String, String>, tx: &Texts, d: &
             let default = if matches!(f.kind, FieldKind::Table(_)) {
                 String::new()
             } else {
-                default_text(f.default)
+                preset_default(t, f.default)
             };
             s.push_str(&format!(
                 "| {} | `{}` | {} | {} | {} |\n",

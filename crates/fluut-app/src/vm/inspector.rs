@@ -24,6 +24,7 @@ use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
 use fluut_model::project::{DisplayUnit, SetupKind, TOOL_LIST, Toolpath, part_of, tool_list_field};
+use fluut_model::resolve::preset_key;
 use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
@@ -347,9 +348,18 @@ impl Cx<'_> {
         Params::meta(self.tp.kind(), path)
     }
 
+    /// The preset value this toolpath takes for `key`, which may be another
+    /// one (#246).
+    fn preset_key(&self, key: &'static str) -> &'static str {
+        match self.tool {
+            Some(t) => preset_key(self.tp.kind(), t, self.material, key),
+            None => key,
+        }
+    }
+
     /// Value of a preset key for this tool and material.
-    fn preset(&self, key: &str) -> Option<f64> {
-        self.tool?.preset(self.material)?.get(key)
+    fn preset(&self, key: &'static str) -> Option<f64> {
+        self.tool?.preset(self.material)?.get(self.preset_key(key))
     }
 
     /// The effective value as text: local value, else constant default,
@@ -384,7 +394,10 @@ impl Cx<'_> {
                 }
             }
             DefaultRule::FromTool(k) => {
-                let src = tr_args("inspector-default-preset", &[("key", k)]);
+                let src = match self.preset_key(k) {
+                    "stepover_rough" => tr("inspector-default-preset-rough"),
+                    k => tr_args("inspector-default-preset", &[("key", k)]),
+                };
                 match self.preset(k) {
                     Some(v) => format!("{} ({src})", num_with_unit(v, m.kind, self.unit)),
                     None => src,

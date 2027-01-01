@@ -40,6 +40,10 @@ match = "param.heights.*"
 text = "Check the heights tab. They must descend in this order: clearance, retract, feed, top, then bottom. A bottom below the stock cuts into whatever holds it."
 
 [[advice]]
+match = "param.passes.stepover.fine_for_roughing"
+text = "The toolpath clears material with the stepover meant for finishing, which takes long. Type a larger **Stepover**, or give the tool's preset a **Roughing stepover** in the Tools window. Leave it if the small step is what you want."
+
+[[advice]]
 match = "param.passes.stepover.max"
 text = "Make the stepover smaller than the tool diameter."
 

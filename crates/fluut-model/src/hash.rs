@@ -39,7 +39,7 @@ pub fn tool_r_text(tool: Option<&Tool>, material: Option<&str>) -> String {
          tool.flute_length = {}\ntool.centre_cutting = {}\n\
          tool.half_angle_deg = {}\ntool.tip_diameter = {}\n\
          tool.point_angle_deg = {}\ntool.pitch = {}\n\
-         preset.stepover = {}\npreset.step_down = {}\npreset.optimal_load = {}\n\
+         preset.stepover = {}\n{}preset.step_down = {}\npreset.optimal_load = {}\n\
          tool.parts = {:?}\n",
         t.shape,
         t.diameter,
@@ -52,6 +52,9 @@ pub fn tool_r_text(tool: Option<&Tool>, material: Option<&str>) -> String {
         opt(t.point_angle_deg),
         opt(t.pitch),
         opt(p.and_then(|p| p.stepover)),
+        // Only when there is one, so that other results keep their hashes.
+        p.and_then(|p| p.stepover_rough)
+            .map_or_else(String::new, |v| format!("preset.stepover_rough = {v:?}\n")),
         opt(p.and_then(|p| p.step_down)),
         opt(p.and_then(|p| p.optimal_load)),
         // Holder, overall length and a wider shank: calculation avoids them

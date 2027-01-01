@@ -56,7 +56,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Machining tolerance | `passes.machining_tolerance` | mm | 0.01 | How far the calculated path may stray from the ideal path. A smaller number gives a smoother path and a longer program. Allowed: ≥ 1e-4. |
 | Max segment length | `passes.max_segment_length` | mm | not set | Longest straight move in the path. Left empty, there is no limit. Allowed: > 0. |
 | Output arcs | `passes.output_arcs` | yes or no | yes | Write arcs as arc moves (G2 and G3) where the path has them. Off writes only straight moves. Depends on: post arc support. |
-| Stepover | `passes.stepover` | mm | from the tool's cutting data (`stepover`) | How far the tool moves sideways between neighbouring passes. Allowed: (0, D]. Depends on: tool, material. |
+| Stepover | `passes.stepover` | mm | from the tool's cutting data (`stepover_rough` if it has one, else `stepover`; a ball end mill takes `stepover`) | How far the tool moves sideways between neighbouring passes. Allowed: (0, D]. Depends on: tool, material. |
 | Direction | `passes.direction` | `zigzag`, `climb`, `conventional` | `zigzag` | Which way the tool travels. `climb` has the material on the right of the tool as it moves (with a clockwise spindle), `conventional` the opposite. `zigzag` alternates direction on every pass, and `any`, `selection` and `reversed` follow the curves as selected. |
 | Pass angle | `passes.pass_angle_deg` | degrees | 0 | The angle of straight passes, in degrees from the X axis. Allowed: any; used mod 180. |
 | Step down | `passes.step_down` | mm | from the tool's cutting data (`step_down`) | How deep each level cuts. Allowed: > 0. Depends on: tool, material. |

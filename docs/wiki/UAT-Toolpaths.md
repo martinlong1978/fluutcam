@@ -1870,3 +1870,40 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   1. Calculate with **Open edges** on, and then off.
 - **Expected:** On: the tool goes past the outside of the block only at its corners, and the corners are cut clean. Off: the centre of the tool stays one radius inside the edges, and the corners stay uncut. Nothing goes down into the pocket.
 - [ ] Pass
+
+### UAT-TP-253 A 3D pocket with a ball end mill takes the roughing stepover
+
+- **Preconditions:** A project with a 3-D model, a Setup with the material MDF, and the starter tools as shipped.
+- **Steps:**
+  1. Add a **3D pocket** and choose "6 mm ball end mill". Look at **Stepover** on the Passes tab.
+  2. Add a **Scallop** with the same tool and look at its **Stepover**.
+  3. Set the project's unit to inches and select the pocket again.
+- **Expected:** Step 1: 1.8 mm, "Default: 1.8 mm (tool preset, roughing)", and no message about the stepover. Step 2: 0.6 mm, "Default: 0.6 mm (tool preset stepover)". Step 3: 0.0709 in.
+- [ ] Pass
+
+### UAT-TP-254 A 2D pocket and a face with a ball end mill keep the fine stepover
+
+- **Preconditions:** As UAT-TP-253, with a floor or a closed curve to pick.
+- **Steps:**
+  1. Add a **2D pocket** and a **Face** with "6 mm ball end mill" and look at their **Stepover**.
+- **Expected:** Both say 0.6 mm, from the tool preset. There is the message that the floor or face will be scalloped, and none about a fine stepover.
+- [ ] Pass
+
+### UAT-TP-255 A roughing toolpath says that its stepover is fine
+
+- **Preconditions:** As UAT-TP-253, with a library of your own whose ball end mill of 6 mm has `stepover = 0.6` for MDF and no `stepover_rough`.
+- **Steps:**
+  1. Add a **3D pocket** with that tool.
+  2. Type `0.6` in **Stepover**.
+  3. Clear the field, then give the tool a **Roughing stepover** of 1.8 in the Tools window and save.
+- **Expected:** Step 1: 0.6 mm, and the warning `param.passes.stepover.fine_for_roughing` names 0.6 mm, 10 % of the 6 mm tool, the preset for MDF and the roughing stepover. Step 2: the warning is gone. Step 3: the field shows 1.8 mm from the preset, and there is no warning.
+- [ ] Pass
+
+### UAT-TP-256 A typed stepover wins over the roughing stepover
+
+- **Preconditions:** UAT-TP-253 step 1.
+- **Steps:**
+  1. Type `1` in **Stepover** and calculate.
+  2. Clear the field and calculate again.
+- **Expected:** Step 1: the passes are 1 mm apart, and the field no longer says where the value comes from. Step 2: they are 1.8 mm apart and the calculation has fewer passes.
+- [ ] Pass

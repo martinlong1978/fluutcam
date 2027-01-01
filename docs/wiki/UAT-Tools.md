@@ -292,3 +292,13 @@ Tests of **Tools** on the Library tab (UAT-TLS-18 to 25). Work on a copy of `fli
   3. Type `[` on a line of its own at the end of `built-in/tools/starter.tools.toml`, save and wait a few seconds. Select the row `fluut/starter` and click **Reset to original**, then **Reset**.
 - **Expected:** Step 1: the library says **Changed**, and the file keeps its comments. Step 2: the old name is back and the mark is gone. Step 3: the row says **Error** with the line; after the reset the tools are back.
 - [ ] Pass
+
+### UAT-TLS-29 The roughing stepover in the Tools window
+
+- **Preconditions:** A project open with a library in its `tools` folder that has a ball end mill with cutting data, and the Tools window open.
+- **Steps:**
+  1. Select the ball end mill. Type `1.8` in **Roughing stepover** and click **Save**. Look at the library file.
+  2. Type `abc` in the field.
+  3. Clear the field and click **Save**. Look at the file.
+- **Expected:** Step 1: the field is marked in mm, and the file has `stepover_rough = 1.8` in the preset. Step 2: an error shows under the field and **Save** is refused. Step 3: the key is gone from the file, and **Stepover** is as it was.
+- [ ] Pass

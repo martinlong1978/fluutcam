@@ -59,6 +59,7 @@ shank_diameter = 6.0
   feed      = 2000
   plunge    = 600
   stepover  = 0.6
+  stepover_rough = 1.8   # pockets in 3-D and rotary roughing
   step_down = 3.0
 
 [[tool]]

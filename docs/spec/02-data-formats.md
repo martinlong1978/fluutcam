@@ -436,6 +436,7 @@ names       = { de = "6 mm Schaftfräser" }    # localized names
   feed       = 2500
   plunge     = 800
   stepover   = 2.4
+  stepover_rough = 3.0                        # the types that rough or clear (optional; else `stepover`)
   step_down  = 3.0
   optimal_load = 0.6                          # radial engagement of the optimised-load types (optional)
 ```
