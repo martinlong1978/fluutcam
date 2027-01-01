@@ -530,7 +530,7 @@ curves), `drive_faces` (vertical wall faces: their top edges); `clearance`, `ret
 |---|---|---|---|---|---|---|
 | `chamfer_width` | Length | > 0 | `1` † | yes | — | R |
 | `tip_offset` | Length | ≥ 0 | `0.5` † | yes | — | R |
-| `side` | as `contour_2d` without `on` | | `outside` closed, `right` open † | — | chain closure | R |
+| `side` | as `contour_2d` without `on` | | `auto` closed, `right` open † | — | chain closure, the part | R |
 | `direction` | Enum `climb` \| `conventional` | | `climb` | — | — | R |
 
 - **Geometry** (tool half-angle α, tip radius Rt; the chamfer angle is the tool angle). The tip
@@ -538,7 +538,10 @@ curves), `drive_faces` (vertical wall faces: their top edges); `clearance`, `ret
   edge to the side away from the material by o = Rt + `tip_offset` · tan α. The cone then meets
   the top face at `chamfer_width` from the edge.
 - `side` and `direction` mean the same as for `contour_2d` (D15 §3.1): the side names where the
-  tool is, away from the material.
+  tool is, away from the material. Only `auto` does not: it asks the part on which side of each
+  edge it is (D20 §6), so a hole that is picked alone is cut inside. An open chain can have `auto`
+  too. Where there is no part, as on a Sheet, it counts how the curves lie in each other, as
+  `contour_2d` does.
 
 #### Validation
 
@@ -547,10 +550,14 @@ curves), `drive_faces` (vertical wall faces: their top edges); `clearance`, `ret
 | `param.chamfer_2d.tool_shape` | E | tool is not a V tool (D09 §7) |
 | `param.chamfer_2d.width.tool` | E | o + `chamfer_width` > R: the chamfer is wider than the cone |
 | `param.chamfer_2d.depth.flute` | W | d > flute length |
-| `param.chamfer_2d.side.closure` | E | `inside`/`outside` with an open chain, or `left`/`right` with a closed chain |
+| `param.chamfer_2d.side.closure` | E | `inside`/`outside` with an open chain, `left`/`right` with a closed chain, or `auto` with an open chain where there is no part |
 | `param.geometry.drive_faces.kind` | E | a drive face is not a vertical wall |
 | `cam.chamfer_2d.edge.not_horizontal` | E | a drive chain is not at constant Z |
-| `cam.chamfer_2d.tip_gouge` | E | the tip at depth d would touch the model below the edge (reduce `tip_offset`) |
+| `cam.chamfer_2d.side.unclear` | E | `auto`, and just below the edge the part is on both sides, on neither, or not on the same side all along. Names the loop and a place |
+| `cam.chamfer_2d.side.inside` | W | no side is set, and the tool goes inside a loop where the older default `outside` went through. Gone when the side is set |
+| `cam.chamfer_2d.tip_gouge` | E | the tip at depth d would touch the model below the edge (reduce `tip_offset`). Names the loop and a place |
+| `cam.chamfer_2d.part_cut` | E, W | the side of the tool would cut into the part beside or above the edge by more than 0.05 mm (0.1 mm at a sharp corner), and not only into the chamfer of a picked edge. An error where `auto` chose the side, else a warning |
+| `cam.chamfer_2d.offset_empty` | W | a loop is too small for the tool on that side: it has no chamfer |
 | `cam.linking.lead.changed`, `cam.linking.lead.dropped` | W | leads that did not fit were made shorter or turned, or left out (D15 §2.6) |
 
 #### Example

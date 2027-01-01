@@ -2004,3 +2004,41 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Select the toolpath of the Sheet and look at its **Heights** tab.
 - **Expected:** Step 1: nothing starts, and **Pick height** is greyed out with "Heights are radii in a rotary Setup." Step 2: there is no **Pick** button and no **Pick height**.
 - [ ] Pass
+
+### UAT-TP-267 A chamfer of a boss and a hole without a side
+
+- **Preconditions:** A project with a part that has a boss on top and a hole beside it, and a 90° V tool.
+- **Steps:**
+  1. Add a **2D chamfer** and choose the V tool. Pick the top edge of the hole and nothing else. Calculate.
+  2. Pick the top edge of the boss and the outline of the part too. Calculate.
+  3. Simulate.
+- **Expected:** **Side** is not set by you in any step. Step 1: the tool goes round inside the hole. Step 2: it goes inside the hole, and outside the boss and the outline. Step 3: every picked edge has its chamfer and there is no gouge.
+- [ ] Pass
+
+### UAT-TP-268 The foot of a wall is refused
+
+- **Preconditions:** The project of UAT-TP-267.
+- **Steps:**
+  1. Pick the edge where the boss meets the top of the part, and the edge of the hole. Calculate.
+  2. Take the edge at the foot of the boss off the picks. Calculate.
+- **Expected:** Step 1: the error says that it is not clear on which side the tool goes, and names one loop of 2 and its place. No toolpath is made. Step 2: the hole has its chamfer.
+- [ ] Pass
+
+### UAT-TP-269 A wall close to the edge
+
+- **Preconditions:** A part with two bosses of the same height, 1.5 mm apart, and a 90° V tool with a tip of 0.2 mm or less.
+- **Steps:**
+  1. Add a **2D chamfer** of 1 mm with the top edge of one boss. Calculate.
+  2. Set **Side** to `outside`. Calculate.
+  3. Clear **Side** and pick the top edge of the other boss too. Calculate.
+- **Expected:** Step 1: the error says that the side of the tool would cut into the part, and names the place. Step 2: the same is a warning, and the toolpath is made. Step 3: both edges have their chamfer and there is no such message.
+- [ ] Pass
+
+### UAT-TP-270 A chamfer of curves in curves on a Sheet
+
+- **Preconditions:** A Sheet with a drawing of a closed curve that lies in another one.
+- **Steps:**
+  1. Add a **2D chamfer** with both curves and do not set a side. Calculate.
+  2. Set **Side** to `auto`. Calculate.
+- **Expected:** Step 1: the tool goes outside the outer curve and inside the inner one, and a warning names the inner one. Step 2: the toolpath is the same and the warning is gone.
+- [ ] Pass

@@ -224,6 +224,21 @@ path = edge curve offset by o (side away from material), at z = top − d
 Fails with a diagnostic if `d` exceeds the tool's flute length or `tip_offset` would put the tip
 into the part below.
 
+**The side away from the material (2027-01-01, #239, D20 §6).** With `side = auto`, the default of
+closed chains, `strategy/part_side.rs` cuts the part just below the edge and looks at both sides of
+every piece of the chain, 0.05 mm off it. The pieces end where the outline of that section crosses
+the line of the looks, so nothing between two looks is missed. Material must be on one side, the
+same one all along; else there is no path and the error names the place.
+
+**The cone beside and above the edge.** The tip check sees only the flat of the tip, and the check
+of all 2-D types (`gouge.rs`) lets a cut as wide as the chamfer pass. So the cone is held against the
+part every 0.1 mm of the path as well (`part_cuts`). Above the edge, discs as wide as the tool at
+each height must be clear. Below it, the height of the part is taken on a line from the edge to where
+the cone is as high as the edge. What falls away from the edge at least as steeply as before is the
+wall under the edge, which the chamfer itself cuts. What comes out of it again is a step or a
+neighbour. A cut into it of more than 0.05 mm in height is reported, or 0.1 mm at a sharp corner,
+unless the chamfer of another picked edge takes it anyway.
+
 ### 2.8 `bore`
 
 ```
