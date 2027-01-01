@@ -24,8 +24,8 @@ use crate::vm::artwork::drag::Grip;
 use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::select::{Click, clicked, menu_on, plug_of};
 use crate::vm::artwork::{name_of, selected_text};
-use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
 use crate::vm::height_pick::{self, HeightHit};
+use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
 use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight, light};
 use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
@@ -1237,7 +1237,9 @@ pub fn show(
     super::height_pick::line(&painter, &px, vs.height_points());
     // The corner that is pointed at, and the one that the row is tied to.
     let ringed = mode.and_then(|m| Some((m, m.current(&snap).pop()?, false)));
-    let pointed = mode.zip(hover.as_ref()).map(|(m, h)| (m, h.sel.clone(), true));
+    let pointed = mode
+        .zip(hover.as_ref())
+        .map(|(m, h)| (m, h.sel.clone(), true));
     for (m, sel, over) in ringed.into_iter().chain(pointed) {
         let at = super::height_pick::corner_of(m, &snap, &sel);
         if let Some(q) = at.and_then(|c| px(glam::Vec3::from(c.at))) {

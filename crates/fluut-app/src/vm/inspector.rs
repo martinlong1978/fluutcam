@@ -291,10 +291,7 @@ fn point_text(p: &[Num; 3]) -> String {
 fn tied_text(sel: &Sel, z: Option<f64>, unit: DisplayUnit) -> String {
     let what = crate::vm::height_pick::what(sel);
     match z {
-        Some(z) => tr_args(
-            "height-tied",
-            &[("what", &what), ("z", &z_text(z, unit))],
-        ),
+        Some(z) => tr_args("height-tied", &[("what", &what), ("z", &z_text(z, unit))]),
         None => tr_args("height-tied-unknown", &[("what", &what)]),
     }
 }
@@ -485,7 +482,11 @@ impl Cx<'_> {
                 let tied = pick.map(|p| tied_text(p, self.tied_z(path), self.unit));
                 let rotary = self.rotary;
                 let z = self.row_z(path).map(|z| {
-                    let id = if rotary { "height-at-radius" } else { "height-at" };
+                    let id = if rotary {
+                        "height-at-radius"
+                    } else {
+                        "height-at"
+                    };
                     tr_args(id, &[("z", &z_text(z, self.unit))])
                 });
                 Widget::Height {

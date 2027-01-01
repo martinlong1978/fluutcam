@@ -12,18 +12,18 @@ use crate::jobs::Edit;
 use crate::scene::{SetupScene, drawn_edges};
 use crate::session::Snapshot;
 use crate::text::{tr, tr_args};
-use crate::vm::entry::{EntryUnit, evaluate};
 use crate::viewport::camera::Camera;
+use crate::vm::entry::{EntryUnit, evaluate};
 use crate::vm::inspector::z_text;
 use crate::vm::section::{cut_away, outline};
 use fluut_cam::geometry::{BodyGeom, SetupBody, vertex_id};
 use fluut_cam::level::{self, NoHeight};
 use fluut_geom::Affine;
-use glam::{Vec2, Vec3};
 use fluut_model::edit::Edit as ModelEdit;
 use fluut_model::params::{HeightSpec, PValue, Sel, height_toml};
 use fluut_model::project::DisplayUnit;
 use fluut_model::{FieldKind, Params, ToolpathTypeId};
+use glam::{Vec2, Vec3};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -60,6 +60,16 @@ impl HeightRow {
 
     pub fn of_field(field: &str) -> Option<HeightRow> {
         HeightRow::ALL.into_iter().find(|r| r.field() == field)
+    }
+
+    /// The name of the row of a toolpath of `kind`, as the inspector has it:
+    /// for some types **Top** is the start depth.
+    pub fn name(self, kind: Option<ToolpathTypeId>) -> String {
+        use ToolpathTypeId::{Engrave, Pocket2d};
+        match (self, kind) {
+            (HeightRow::Top, Some(Pocket2d | Engrave)) => tr("param-pocket_2d-heights-top-label"),
+            _ => self.label(),
+        }
     }
 
     pub fn label(self) -> String {
@@ -360,6 +370,8 @@ pub fn local(params: &Params, row: HeightRow) -> Option<&HeightSpec> {
 /// The heights of the selected toolpath, as the commands need them.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct HeightsVm {
+    /// Its type, which can have a name of its own for a row.
+    pub kind: Option<ToolpathTypeId>,
     /// The rows that its type has.
     pub rows: Vec<HeightRow>,
     /// Heights can be picked in its Setup.
@@ -381,6 +393,7 @@ impl HeightsVm {
         let mut out = HeightsVm {
             pickable: source.is_some(),
             rows,
+            kind: Some(t.kind()),
             ..HeightsVm::default()
         };
         for &row in &out.rows {

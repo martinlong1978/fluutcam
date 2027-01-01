@@ -1936,3 +1936,71 @@ A 2-D toolpath you add in the window reports an error until you pick its faces o
   2. Add a toolpath from the template.
 - **Expected:** Step 1: the message after saving says that Bottom of Pocket is not tied in the template and has its default. Step 2: **Bottom** of the new toolpath shows its default, **Selection**.
 - [ ] Pass
+
+### UAT-TP-260 A height picked on a face
+
+- **Preconditions:** A copy of `block`, open, with "Pocket" selected and the **Heights** tab shown.
+- **Steps:**
+  1. Click **Pick** under **Bottom** and move the pointer over the floor of the pocket.
+  2. Click the floor.
+  3. Calculate, then click **Undo** once after the calculation.
+- **Expected:** Step 1: the floor lights up, and its height shows beside the pointer and as a line round the stock. Step 2: **Bottom** shows "Face at Z" and the same number, and the offset is 0. Step 3: the path ends at that height, and **Undo** gives the row its old value.
+- [ ] Pass
+
+### UAT-TP-261 A height picked on an edge and on a corner
+
+- **Preconditions:** A copy of `block`, open, with "Pocket" selected and the **Heights** tab shown.
+- **Steps:**
+  1. Click **Pick** under **Top** and click a level edge.
+  2. Click **Pick** under **Retract** and click a corner at the top of the block.
+- **Expected:** The rows show "Edge at Z" and "Corner at Z", each with the number that showed beside the pointer.
+- [ ] Pass
+
+### UAT-TP-262 A sloping face is refused
+
+- **Preconditions:** A model with a sloping face, with a 2D pocket on it.
+- **Steps:**
+  1. Click **Pick** under **Bottom** and click the sloping face.
+  2. Click one of its corners.
+- **Expected:** Step 1: the face does not light up. The banner says between which heights it runs, and the row does not change. Step 2: the row takes the height of the corner.
+- [ ] Pass
+
+### UAT-TP-263 Esc, Cancel and a typed number
+
+- **Preconditions:** A copy of `block`, open, with "Pocket" selected and the **Heights** tab shown.
+- **Steps:**
+  1. Click **Pick** under **Bottom** and press **Esc**.
+  2. Click **Pick** again and click **Cancel** in the banner.
+  3. Click **Pick** again, type `-5` in the banner and press Enter.
+- **Expected:** Steps 1 and 2: nothing changes. Step 3: **Bottom** shows **Model top** and the offset that gives Z -5.
+- [ ] Pass
+
+### UAT-TP-264 The commands of a height row
+
+- **Preconditions:** A copy of `block`, open, with "Pocket" selected and the **Heights** tab shown. **Bottom** is tied to the floor (UAT-TP-260).
+- **Steps:**
+  1. Open **⋯** under **Bottom** and click **Show on the model**.
+  2. Press **Esc**. Open **⋯** and click **Use the number only**.
+  3. Open **⋯** and click **Reset height**.
+  4. Press **H**, then press **Esc**.
+- **Expected:** Step 1: a line shows at the height and the floor is tinted. Step 2: the row shows **Model top** and the same Z. Step 3: the row has its default. Step 4: the banner asks for the height of **Bottom**, the row picked last.
+- [ ] Pass
+
+### UAT-TP-265 A lost height is picked again
+
+- **Preconditions:** The project of UAT-TP-258 step 2.
+- **Steps:**
+  1. Select "Pocket" and click **Pick again** on the message.
+  2. Press **Esc** and calculate.
+  3. Click **Pick again** and click the floor of the pocket.
+- **Expected:** Step 1: the height pick starts. Step 2: the height is still an error and nothing is calculated. Step 3: the error is gone and the pocket is calculated.
+- [ ] Pass
+
+### UAT-TP-266 No height pick in a rotary Setup or on a Sheet
+
+- **Preconditions:** A rotary Setup with a toolpath, and a Sheet with a toolpath.
+- **Steps:**
+  1. Select the rotary toolpath and press **H**.
+  2. Select the toolpath of the Sheet and look at its **Heights** tab.
+- **Expected:** Step 1: nothing starts, and **Pick height** is greyed out with "Heights are radii in a rotary Setup." Step 2: there is no **Pick** button and no **Pick height**.
+- [ ] Pass

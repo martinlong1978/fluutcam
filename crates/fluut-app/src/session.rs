@@ -19,7 +19,6 @@
 
 mod apart;
 
-use crate::vm::height_pick::{PickSource, Shared};
 use crate::jobs::{
     Edit, Event, HistoryStep, JobCx, LockChoice, LockOffer, Outcome, PostRequest, Program,
     Progress, Recovery, RecoveryOffer, Request,
@@ -28,6 +27,7 @@ use crate::plane::Plane;
 use crate::posts::LibraryPosts;
 use crate::scene::{SetupScene, SnapPoint, ToolpathLines, snap_points};
 use crate::text::tr;
+use crate::vm::height_pick::{PickSource, Shared};
 use crate::vm::machines::Destination;
 use crate::vm::templates;
 use apart::{End, News, NewsChannel, Stock, Tell, Work};
@@ -47,9 +47,9 @@ use fluut_core::{InlayFit, SimResult, SimSettings};
 use fluut_geom::{Aabb3, Affine, Point3};
 use fluut_model::PValue;
 use fluut_model::params::HeightSpec;
-use fluut_model::resolve::HeightEnv;
 use fluut_model::project::{DisplayUnit, Project, StockSpec};
 use fluut_model::project::{Half, Inlay, SetupKind, Toolpath, half_id, half_of, plan_id};
+use fluut_model::resolve::HeightEnv;
 use fluut_model::setup::{ResolvedSetup, resolve_all};
 use fluut_model::tools::{Tool, ToolStore};
 use fluut_model::validate::{MachineLimits, ValidateCx, validate};

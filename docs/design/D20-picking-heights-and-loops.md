@@ -1,6 +1,6 @@
 # D20: Picking heights and closed loops
 
-Status: design for #242 (pick a height on the model) and #239 (one picker for closed loops). Step 1 of section 10 (tied heights without the window) is built; section 12.3 says what it does differently from the first text. The rest is not built. Section 11 has the questions for the maintainer.
+Status: design for #242 (pick a height on the model) and #239 (one picker for closed loops). Steps 1 and 2 of section 10 (tied heights, and the height picker for toolpaths) are built; sections 12.3 and 12.4 say what they do differently from the first text. The rest is not built. Section 11 has the questions for the maintainer.
 
 Spec: 02 §2.1; 03 §3.5, §3.9, §3.10; 04 §4.13; 08 §8.3–8.5; 09 §9.4. These sections, D12b and D15 change with the step that builds the part (section 10).
 
@@ -478,7 +478,7 @@ let h = ui.pick_height("Bottom of the pocket");       // a map for a height
 
 Each step is built, tested and merged alone. S is up to one day for one agent, M two to three, L four to five **(estimate)**.
 
-Step 1 is built.
+Steps 1 and 2 are built.
 
 | # | Step | Files | Size | Needs | Risk |
 |---|---|---|---|---|---|
@@ -571,6 +571,17 @@ What is not as the first text of this design had it:
 - **A tied bottom of a drill** is the depth of the hole, also where the hole ends in a cone. Without that rule the cone tip would win over what the user tied the height to.
 - **The window** shows a tied height in words and can untie it. It has no **Pick** and no **Pick again** for a height until step 2. The message says to choose another reference.
 - **`setup.height_at` and `ui.pick_height`** are not built (step 11). In a script a height also takes a `Face` object in `ref`.
+
+### 12.4 Step 2 as built
+
+What is not as the first text of this design had it:
+
+- **Place of Pick.** **Pick**, the Z and **⋯** are on a line of their own under the row, not at its right end. The inspector is too narrow for one line.
+- **⋯ of a row.** Its entries name the row, for example "Use the number only: Top", as in the palette.
+- **Hidden corners.** A corner that the model hides is not offered.
+- **Right-click during a pick.** The viewport menu does not yet have the entries of the banner.
+- **The banner** covers the top of the viewport. What is under it is reached by turning or zooming the view.
+- **Pick again** for a lost height starts the height pick. The height stays an error until a new one is picked.
 
 ## 13. Challenges
 

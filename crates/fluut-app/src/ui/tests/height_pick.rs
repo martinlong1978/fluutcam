@@ -6,6 +6,7 @@ use super::editing::{enter, gpu_harness, newer, pocket_on_plate};
 use super::mesh_picks::with_mesh;
 use super::setup_edit::on_screen;
 use super::*;
+use crate::viewport::Camera;
 use crate::vm::height_pick::HeightRow;
 use crate::vm::pick::PickMode;
 use egui::accesskit::Role;
@@ -34,8 +35,21 @@ fn step_with_a_slope() -> Vec<Tri> {
 /// shown.
 fn on_step(h: &mut Harness<'static, State>, name: &str) -> String {
     let id = with_mesh(h, name, &step_with_a_slope(), ToolpathTypeId::Pocket2d);
+    // The work frame is the model's, so that the numbers here are the mesh's.
+    setup(h, "zero", "{ method = \"point\", at = [0, 0, 0] }");
     heights_tab(h);
+    // The view was fitted before the model moved.
+    let scene = snapshot(h).scenes["s1"].clone();
+    app(h).view.camera = Camera::fit(scene.bounds.as_ref());
+    h.run_steps(2);
     id
+}
+
+fn setup(h: &mut Harness<'static, State>, key: &str, value: &str) {
+    let r = snapshot(h).revision;
+    let edit = ModelEdit::set_setup_field("s1", key, Some(value));
+    app(h).jobs.edit(crate::jobs::Edit::Model(edit));
+    newer(h, r);
 }
 
 fn heights_tab(h: &mut Harness<'static, State>) {
@@ -131,9 +145,7 @@ fn only_what_has_one_height_is_taken_and_the_rest_says_why() {
     let scene = snap.scenes["s1"].clone();
     let source = snap.pick_sources["s1"].clone();
     let slope = (scene.faces.iter().enumerate())
-        .find(|(i, _)| {
-            scene.face_dirs[*i].is_some_and(|n| n[0] > 0.1 && n[2] > 0.1)
-        })
+        .find(|(i, _)| scene.face_dirs[*i].is_some_and(|n| n[0] > 0.1 && n[2] > 0.1))
         .map(|(_, f)| Sel::Face(f.clone()))
         .unwrap();
     let mode = app(&mut h).ui.pick.as_mut().unwrap();
@@ -159,7 +171,8 @@ fn only_what_has_one_height_is_taken_and_the_rest_says_why() {
     let top = corner_at(&mut h, [30.0, 0.0, 25.0]);
     super::editing::click_entity(&mut h, &top);
     assert_eq!(tied_z(&mut h, &id, BOTTOM), 25.0);
-    h.get_by_label("Corner at Z 25.000");
+    let shown = h.get_by_role_and_label(Role::ComboBox, "Bottom").value();
+    assert_eq!(shown.as_deref(), Some("Corner at Z 25.000"));
 }
 
 #[test]
@@ -167,11 +180,8 @@ fn a_turned_setup_has_its_own_heights() {
     let mut h = harness();
     h.step();
     let id = on_step(&mut h, "height_turned");
-    let r = snapshot(&mut h).revision;
     let turned = "{ tool_axis = \"+X\", x_axis = \"+Y\" }";
-    let edit = ModelEdit::set_setup_field("s1", "orientation", Some(turned));
-    app(&mut h).jobs.edit(crate::jobs::Edit::Model(edit));
-    newer(&mut h, r);
+    setup(&mut h, "orientation", turned);
     heights_tab(&mut h);
     start(&mut h, &id, HeightRow::Top);
     let snap = snapshot(&mut h);
@@ -187,8 +197,29 @@ fn a_turned_setup_has_its_own_heights() {
         .unwrap();
     super::editing::click_entity(&mut h, &face);
     assert_eq!(tied_z(&mut h, &id, "heights.top"), z);
-    let b = scene.bounds.unwrap();
-    assert!((z - f64::from(b.max[2])).abs() < 1e-3);
+    // The face at X 60 of the model, whose X is Z here, and in the number of
+    // the calculation.
+    assert_eq!(z, 60.0);
+    // An edge and a corner too: this is a mesh, turned.
+    let snap = snapshot(&mut h);
+    let source = snap.pick_sources["s1"].clone();
+    let lowest = |sels: Vec<Sel>| {
+        (sels.into_iter())
+            .filter_map(|sel| source.height(&sel).ok().map(|z| (sel, z)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+    };
+    let edges = snap.scenes["s1"].edge_ids.iter();
+    let corners = source.corners.iter();
+    for (sel, z) in [
+        lowest(edges.map(|e| Sel::Edge(e.clone())).collect()),
+        lowest(corners.map(|c| Sel::Vertex(c.id.clone())).collect()),
+    ] {
+        start(&mut h, &id, HeightRow::Bottom);
+        super::editing::click_entity(&mut h, &sel);
+        assert_eq!(tied_z(&mut h, &id, BOTTOM), z, "{sel:?}");
+        assert_eq!(z, 0.0, "{sel:?}");
+    }
 }
 
 #[test]
@@ -202,7 +233,11 @@ fn esc_cancel_done_and_a_typed_number_end_the_pick() {
     h.run_steps(3);
     assert!(app(&mut h).ui.pick.is_none());
     start(&mut h, &id, HeightRow::Bottom);
-    h.get_by_label("Cancel").click();
+    // The ribbon has a Cancel too, which is greyed out: nothing runs.
+    h.get_all_by_role_and_label(Role::Button, "Cancel")
+        .find(|n| !n.accesskit_node().is_disabled())
+        .unwrap()
+        .click();
     h.run_steps(3);
     assert!(app(&mut h).ui.pick.is_none());
     start(&mut h, &id, HeightRow::Bottom);
@@ -264,10 +299,16 @@ fn show_on_the_model_draws_the_line_and_esc_ends_it() {
     h.run_steps(3);
     super::editing::click_menu(&mut h, "Show on the model: Top");
     h.run_steps(3);
-    assert_eq!(app(&mut h).ui.display.height, Some((id.clone(), HeightRow::Top)));
+    assert_eq!(
+        app(&mut h).ui.display.height,
+        Some((id.clone(), HeightRow::Top))
+    );
     let z = snapshot(&mut h).heights[&id]["heights.top"] as f32;
     let line = app(&mut h).view.height_points().to_vec();
-    assert!(!line.is_empty() && line.iter().all(|p| p[2] == z), "{z}: {line:?}");
+    assert!(
+        !line.is_empty() && line.iter().all(|p| p[2] == z),
+        "{z}: {line:?}"
+    );
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
     assert!(app(&mut h).ui.display.height.is_none());
@@ -297,11 +338,12 @@ fn a_click_on_a_face_an_edge_and_a_corner() {
     };
     h.step();
     let id = on_step(&mut h, "height_clicks");
-    // The floor face, the middle of its front edge, and a corner of the top.
+    // The floor face, the middle of its front edge, and one of its corners:
+    // all clear of the banner, which is over the top of the view.
     let targets: [([f32; 3], f64, &str); 3] = [
         ([50.0, 10.0, 10.0], 10.0, "f-"),
         ([50.0, 0.0, 10.0], 10.0, "e-"),
-        ([0.0, 0.0, 25.0], 25.0, "v-"),
+        ([60.0, 0.0, 10.0], 10.0, "v-"),
     ];
     for (point, z, kind) in targets {
         start(&mut h, &id, HeightRow::Bottom);
@@ -309,7 +351,11 @@ fn a_click_on_a_face_an_edge_and_a_corner() {
         h.hover_at(at);
         h.run_steps(3);
         let mode = app(&mut h).ui.pick.clone().unwrap();
-        let hit = mode.height.unwrap().hover.unwrap_or_else(|| panic!("{kind}"));
+        let hit = mode
+            .height
+            .unwrap()
+            .hover
+            .unwrap_or_else(|| panic!("{kind}"));
         assert!(hit.sel.id().starts_with(kind), "{kind}: {hit:?}");
         assert_eq!(hit.z, z, "{kind}");
         let line = app(&mut h).view.height_points().to_vec();
@@ -337,11 +383,13 @@ fn a_chain_at_several_heights_offers_the_pick() {
     let source = snap.pick_sources["s1"].clone();
     let ring = (scene.edge_loops.iter())
         .find(|l| {
-            let level = |i: &u32| {
-                let sel = Sel::Edge(scene.edge_ids[*i as usize].clone());
-                source.height(&sel).ok()
-            };
-            l.len() == 4 && l.iter().any(|i| level(i).is_none())
+            let z: Vec<f64> = (l.iter())
+                .filter_map(|i| {
+                    let sel = Sel::Edge(scene.edge_ids[*i as usize].clone());
+                    source.height(&sel).ok()
+                })
+                .collect();
+            l.len() == 4 && z.contains(&10.0) && z.contains(&25.0)
         })
         .unwrap();
     let edges: Vec<Sel> = (ring.iter())

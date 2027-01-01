@@ -703,6 +703,17 @@ impl Command {
         }
     }
 
+    /// The height row that a command is about, and the key of its label.
+    fn of_row(self) -> Option<(&'static str, HeightRow)> {
+        match self {
+            Command::PickHeightOf(r) => Some(("ribbon-pick-height-of", r)),
+            Command::UseHeightNumber(r) => Some(("ribbon-height-number-of", r)),
+            Command::ShowHeight(r) => Some(("ribbon-height-show-of", r)),
+            Command::ResetHeight(r) => Some(("ribbon-height-reset-of", r)),
+            _ => None,
+        }
+    }
+
     pub fn label(self) -> String {
         if let Command::AddToolpath(t) = self {
             return tr(&format!("toolpath-type-{}", t.as_str()));
@@ -710,14 +721,7 @@ impl Command {
         if let Command::AddFixture(k) = self {
             return tr(&format!("ribbon-add-{}", k.as_str()));
         }
-        let of_row = match self {
-            Command::PickHeightOf(r) => Some(("ribbon-pick-height-of", r)),
-            Command::UseHeightNumber(r) => Some(("ribbon-height-number-of", r)),
-            Command::ShowHeight(r) => Some(("ribbon-height-show-of", r)),
-            Command::ResetHeight(r) => Some(("ribbon-height-reset-of", r)),
-            _ => None,
-        };
-        if let Some((id, row)) = of_row {
+        if let Some((id, row)) = self.of_row() {
             return tr_args(id, &[("height", &row.label())]);
         }
         tr(match self {
@@ -1767,6 +1771,10 @@ impl RibbonVm {
         if c == Command::ToggleBody && self.body_hidden {
             return tr("ribbon-show-body");
         }
+        if let Some((id, row)) = c.of_row() {
+            let kind = self.heights.as_ref().and_then(|h| h.kind);
+            return tr_args(id, &[("height", &row.name(kind))]);
+        }
         c.label()
     }
 
@@ -2042,7 +2050,7 @@ impl RibbonVm {
     /// Setup), or the Setups it can be based on, its parent ticked.
     fn menu(&self, c: Command) -> Option<Vec<MenuItemVm>> {
         let entry = |c: Command| MenuItemVm {
-            label: c.label(),
+            label: self.label(c),
             tooltip: self.tooltip(c),
             enabled: self.enabled(c),
             checked: false,
@@ -2439,8 +2447,7 @@ impl RibbonVm {
 
     /// A toolpath is selected whose heights can be picked on the model.
     fn can_pick_height(&self) -> bool {
-        self.open
-            && (self.heights.as_ref()).is_some_and(|h| h.pickable && !h.rows.is_empty())
+        self.open && (self.heights.as_ref()).is_some_and(|h| h.pickable && !h.rows.is_empty())
     }
 
     /// The entries of **Pick height**: a row to pick, and for each of the
@@ -2462,7 +2469,8 @@ impl RibbonVm {
             .collect();
         let mut out = vec![entry(Command::PickHeight)];
         out.extend(rows.iter().map(|r| entry(Command::PickHeightOf(*r))));
-        let of_rows: [(&str, fn(HeightRow) -> Command); 3] = [
+        type OfRow = fn(HeightRow) -> Command;
+        let of_rows: [(&str, OfRow); 3] = [
             ("ribbon-height-number", Command::UseHeightNumber),
             ("ribbon-height-show", Command::ShowHeight),
             ("ribbon-height-reset", Command::ResetHeight),

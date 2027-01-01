@@ -362,3 +362,105 @@ fn lower_faces_are_picked_where_the_toolpath_is() {
     newer(&mut h, r);
     assert_eq!(picked(&mut h), [TOP]);
 }
+
+#[test]
+fn the_height_commands_are_in_every_place() {
+    let mut h = block();
+    stage(&mut h, "TOOLPATHS");
+    app(&mut h).ui.select_toolpath("t3");
+    h.run_steps(3);
+    // The ribbon's Selected group, and H.
+    assert!(buttons(&h, "Pick height") >= 1);
+    h.key_press(egui::Key::H);
+    h.run_steps(3);
+    let mode = app(&mut h).ui.pick.clone().unwrap();
+    assert_eq!(mode.path, "heights.bottom");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(app(&mut h).ui.pick.is_none());
+    // The menu of the row.
+    let row = h.get_all_by_label("Cut out").next().unwrap();
+    row.click_secondary();
+    h.run_steps(3);
+    // The submenu of the row's menu.
+    assert_eq!(buttons(&h, "Pick height ›"), 1);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // The menu of a row of the inspector: this one and no other.
+    app(&mut h).ui.inspector_tab = 2;
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "More commands for Top")
+        .click();
+    h.run_steps(3);
+    for label in [
+        "Use the number only: Top",
+        "Show on the model: Top",
+        "Reset height: Top",
+    ] {
+        h.get_by_role_and_label(Role::Button, label);
+    }
+    // Nothing is tied yet, and Top has its default.
+    let number = h.get_by_role_and_label(Role::Button, "Use the number only: Top");
+    assert!(number.accesskit_node().is_disabled());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    // The palette has each row.
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::K);
+    h.run_steps(3);
+    h.event(egui::Event::Text("pick height".to_owned()));
+    h.run_steps(3);
+    for row in ["Bottom", "Top", "Feed"] {
+        let label = format!("Pick height: {row}");
+        assert!(
+            h.query_all_by_label_contains(&label).next().is_some(),
+            "{row}"
+        );
+    }
+}
+
+#[test]
+fn a_rotary_setup_greys_the_height_pick_and_says_why() {
+    let mut h = block();
+    stage(&mut h, "SETUP");
+    app(&mut h).ui.selection = Selection::Setup("s1".into());
+    h.run_steps(3);
+    // A rotary kind needs a project machine with a rotary axis (#95).
+    for (row, value) in [
+        ("Project machine", "Generic router with rotary axis"),
+        ("Kind", "Rotary"),
+    ] {
+        let r = snapshot(&mut h).revision;
+        super::editing::choose(&mut h, row, value);
+        newer(&mut h, r);
+    }
+    stage(&mut h, "TOOLPATHS");
+    app(&mut h).ui.select_toolpath("t3");
+    h.run_steps(3);
+    h.key_press(egui::Key::H);
+    h.run_steps(3);
+    assert!(app(&mut h).ui.pick.is_none());
+    let pick = h
+        .get_all_by_role_and_label(Role::Button, "Pick height")
+        .next();
+    assert!(pick.unwrap().accesskit_node().is_disabled());
+    let s = snapshot(&mut h);
+    assert!(!s.pick_sources.contains_key("s1"));
+}
+
+#[test]
+fn a_toolpath_of_a_sheet_has_no_height_pick() {
+    let mut h = harness();
+    h.step();
+    open(&mut h, super::lock::copy_of("sheet", "height_sheet"));
+    h.run_steps(2);
+    let s = snapshot(&mut h);
+    let id = s.project.setups[0].toolpaths[0].id.clone();
+    app(&mut h).ui.select_toolpath(&id);
+    app(&mut h).ui.inspector_tab = 2;
+    h.run_steps(3);
+    assert_eq!(buttons(&h, "Pick height"), 0);
+    assert_eq!(buttons(&h, "Pick"), 0);
+    h.key_press(egui::Key::H);
+    h.run_steps(3);
+    assert!(app(&mut h).ui.pick.is_none());
+}

@@ -12,11 +12,11 @@ use crate::dialogs::{DialogKind, Dialogs};
 use crate::jobs::{CalcTargets, Edit, Jobs};
 use crate::scene::PathFrame;
 use crate::text::tr;
-use crate::vm::height_pick::{self, HeightRow};
-use crate::vm::pick::PickMode;
 use crate::vm::Selection;
 use crate::vm::artwork::edit::{self, Act};
 use crate::vm::artwork::select::ArtworkSel;
+use crate::vm::height_pick::{self, HeightRow};
+use crate::vm::pick::PickMode;
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
@@ -879,23 +879,23 @@ pub(super) fn run(
         Command::UseHeightNumber(row) => {
             let number = vm.heights.as_ref().and_then(|h| h.number(row));
             if let (Selection::Toolpath(id), Some((z, top))) = (&vm.selection, number) {
-                state.entries.remove(&format!("{id}/{}/offset", row.field()));
+                state
+                    .entries
+                    .remove(&format!("{id}/{}/offset", row.field()));
                 jobs.edit(height_pick::number_only(id, row, z, top));
             }
         }
         Command::ShowHeight(row) => {
             if let Selection::Toolpath(id) = &vm.selection {
                 let on = Some((id.clone(), row));
-                state.display.height = if state.display.height == on {
-                    None
-                } else {
-                    on
-                };
+                state.display.height = if state.display.height == on { None } else { on };
             }
         }
         Command::ResetHeight(row) => {
             if let Selection::Toolpath(id) = &vm.selection {
-                state.entries.remove(&format!("{id}/{}/offset", row.field()));
+                state
+                    .entries
+                    .remove(&format!("{id}/{}/offset", row.field()));
                 jobs.edit(crate::vm::inspector::value_edit(id, row.field(), None));
             }
         }
@@ -933,7 +933,9 @@ fn start_height_pick(row: HeightRow, vm: &RibbonVm, jobs: &Jobs, state: &mut UiS
     state.view2d.draw = None;
     state.selection = Selection::Toolpath(id.clone());
     // The tab with the row.
-    let tab = fluut_model::Group::ALL.iter().position(|g| g.key() == "heights");
+    let tab = fluut_model::Group::ALL
+        .iter()
+        .position(|g| g.key() == "heights");
     state.inspector_tab = tab.unwrap_or(state.inspector_tab);
 }
 

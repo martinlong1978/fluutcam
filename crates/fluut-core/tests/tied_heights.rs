@@ -623,7 +623,15 @@ fn a_height_picked_by_the_user_is_proven() {
     s.pick_height(&t, BOTTOM, &sel).unwrap();
     assert!((lowest(&mut s, &t) + 8.0).abs() < 1e-6);
     s.undo().unwrap();
-    assert!(s.project.toolpath(&t).unwrap().1.params.get(BOTTOM).is_none());
+    assert!(
+        s.project
+            .toolpath(&t)
+            .unwrap()
+            .1
+            .params
+            .get(BOTTOM)
+            .is_none()
+    );
     s.redo().unwrap();
     close(s);
     let mut q = p.clone();

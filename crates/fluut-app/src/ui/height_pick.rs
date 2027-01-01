@@ -33,10 +33,13 @@ pub fn banner(ui: &mut egui::Ui, jobs: &mut Jobs, state: &mut UiState, rect: Rec
         return;
     };
     let tp = mode.toolpath.clone();
-    let name = snap.toolpath(&tp).map_or_else(String::new, |t| data(&t.name));
+    let name = snap
+        .toolpath(&tp)
+        .map_or_else(String::new, |t| data(&t.name));
+    let kind = snap.toolpath(&tp).map(|t| t.kind());
     let text = tr_args(
         "height-pick-banner",
-        &[("height", &row.label()), ("name", &name)],
+        &[("height", &row.name(kind)), ("name", &name)],
     );
     let unit = snap.project.units;
     let refused = mode.refused.clone();
@@ -104,13 +107,19 @@ fn done(jobs: &mut Jobs, state: &mut UiState, tp: &str, row: HeightRow) {
     let (Some(snap), Some(mode)) = (jobs.snapshot.clone(), state.pick.as_mut()) else {
         return;
     };
-    let typed = mode.height.as_ref().map_or("", |p| p.typed.trim()).to_owned();
+    let typed = mode
+        .height
+        .as_ref()
+        .map_or("", |p| p.typed.trim())
+        .to_owned();
     if !typed.is_empty() {
         let top = mode.source(&snap).map(|s| s.model_top);
         let z = height_pick::typed_z(&typed, snap.project.units);
         match (z, top) {
             (Ok(z), Some(top)) => {
-                state.entries.remove(&format!("{tp}/{}/offset", row.field()));
+                state
+                    .entries
+                    .remove(&format!("{tp}/{}/offset", row.field()));
                 jobs.edit(height_pick::number_only(tp, row, z, top));
             }
             (Err(why), _) => {
@@ -124,7 +133,11 @@ fn done(jobs: &mut Jobs, state: &mut UiState, tp: &str, row: HeightRow) {
 }
 
 /// The line at a height, on the screen.
-pub fn line(painter: &egui::Painter, px: &impl Fn(glam::Vec3) -> Option<Pos2>, points: &[[f32; 3]]) {
+pub fn line(
+    painter: &egui::Painter,
+    px: &impl Fn(glam::Vec3) -> Option<Pos2>,
+    points: &[[f32; 3]],
+) {
     let stroke = Stroke::new(2.0, c(brand::AMBER));
     for s in points.as_chunks::<2>().0 {
         if let (Some(a), Some(b)) = (px(s[0].into()), px(s[1].into())) {

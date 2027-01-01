@@ -6,6 +6,7 @@ use crate::scene::PathFrame;
 use crate::session::tests::opened;
 use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::select::ArtworkSel;
+use crate::vm::height_pick::HeightRow;
 use crate::vm::shortcuts::Keymap;
 use crate::vm::timeline::Strip;
 use std::collections::BTreeSet;
@@ -133,6 +134,88 @@ fn ids_are_pinned_and_unique() {
         (Command::UpdateLinked, "model.update_linked"),
         (Command::ConfirmPicks, "selection.confirm_picks"),
         (Command::PickLower, "toolpath.pick_lower"),
+        (Command::PickHeight, "toolpath.pick_height"),
+        (Command::PickHeightMenu, "toolpath.pick_height_menu"),
+        (
+            Command::PickHeightOf(HeightRow::Bottom),
+            "toolpath.pick_height:bottom",
+        ),
+        (
+            Command::PickHeightOf(HeightRow::Top),
+            "toolpath.pick_height:top",
+        ),
+        (
+            Command::PickHeightOf(HeightRow::Feed),
+            "toolpath.pick_height:feed",
+        ),
+        (
+            Command::PickHeightOf(HeightRow::Retract),
+            "toolpath.pick_height:retract",
+        ),
+        (
+            Command::PickHeightOf(HeightRow::Clearance),
+            "toolpath.pick_height:clearance",
+        ),
+        (
+            Command::UseHeightNumber(HeightRow::Bottom),
+            "toolpath.height_number:bottom",
+        ),
+        (
+            Command::UseHeightNumber(HeightRow::Top),
+            "toolpath.height_number:top",
+        ),
+        (
+            Command::UseHeightNumber(HeightRow::Feed),
+            "toolpath.height_number:feed",
+        ),
+        (
+            Command::UseHeightNumber(HeightRow::Retract),
+            "toolpath.height_number:retract",
+        ),
+        (
+            Command::UseHeightNumber(HeightRow::Clearance),
+            "toolpath.height_number:clearance",
+        ),
+        (
+            Command::ShowHeight(HeightRow::Bottom),
+            "toolpath.height_show:bottom",
+        ),
+        (
+            Command::ShowHeight(HeightRow::Top),
+            "toolpath.height_show:top",
+        ),
+        (
+            Command::ShowHeight(HeightRow::Feed),
+            "toolpath.height_show:feed",
+        ),
+        (
+            Command::ShowHeight(HeightRow::Retract),
+            "toolpath.height_show:retract",
+        ),
+        (
+            Command::ShowHeight(HeightRow::Clearance),
+            "toolpath.height_show:clearance",
+        ),
+        (
+            Command::ResetHeight(HeightRow::Bottom),
+            "toolpath.height_reset:bottom",
+        ),
+        (
+            Command::ResetHeight(HeightRow::Top),
+            "toolpath.height_reset:top",
+        ),
+        (
+            Command::ResetHeight(HeightRow::Feed),
+            "toolpath.height_reset:feed",
+        ),
+        (
+            Command::ResetHeight(HeightRow::Retract),
+            "toolpath.height_reset:retract",
+        ),
+        (
+            Command::ResetHeight(HeightRow::Clearance),
+            "toolpath.height_reset:clearance",
+        ),
         (Command::AddToolpathMenu, "toolpath.add_menu"),
         (Command::ToggleBody, "model.toggle_body"),
         (Command::IsolateBody, "model.isolate_body"),
@@ -483,6 +566,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
     assert_eq!(key(Command::SaveAs), ["Ctrl+Shift+S"]);
     assert_eq!(key(Command::ImportModel), ["Ctrl+I"]);
     assert_eq!(key(Command::Undo), ["Ctrl+Z"]);
+    assert_eq!(key(Command::PickHeight), ["H"]);
     assert_eq!(key(Command::Redo), ["Ctrl+Y", "Ctrl+Shift+Z"]);
     assert_eq!(
         Command::SaveAs.default_chords()[0].text_for(true),
@@ -493,7 +577,7 @@ fn shortcuts_are_pinned_and_say_cmd_on_macos() {
         .flat_map(Command::default_chords)
         .map(|k| k.text_for(false))
         .collect();
-    assert_eq!(all.len(), 18);
+    assert_eq!(all.len(), 19);
 
     let j = Jobs::start(|| {});
     let r = vm(&j, Stage::Model);

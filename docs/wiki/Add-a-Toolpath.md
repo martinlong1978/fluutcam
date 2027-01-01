@@ -164,7 +164,25 @@ Select the toolpath. The browser also lets you rename, duplicate, reorder, disab
 
 ## Heights tied to the model
 
-A height can be tied to a face, an edge or a corner. It then has the Z of that thing, plus the offset, and follows it when the model changes. The row shows it in words, for example "Face at Z -15.000". For now you tie a height in a [script](Scripting#toolpath) or in the project file, not in the window:
+A height can be tied to a face, an edge or a corner. It then has the Z of that thing, plus the offset, and follows it when the model changes. The row shows it in words, for example "Face at Z -15.000".
+
+**Pick a height on the model.** Under each height on the **Heights** tab are a **Pick** button, the Z that the row comes to, and a **⋯** button.
+
+1. Click **Pick** under **Top**, **Bottom**, **Feed**, **Retract** or **Clearance**. **Pick height** in the ribbon does the same, and so does the key **H** for the row you picked last, or **Bottom**.
+2. Move the pointer over the model. Only what has one height lights up: a level face, a level edge, and any corner. The height shows beside the pointer, and as a line round the stock and the model.
+3. Click to take it. The offset is set to 0. One click is one undo step.
+
+A click on a sloping face or edge takes nothing, and the banner says why. Click one of its corners instead. You can also type a Z in the banner: the row then holds that number and is not tied. **Esc** or **Cancel** ends the pick without a change.
+
+![A height tied to the floor of a pocket, with Show on the model](images/height-pick.png)
+
+The **⋯** of a row also has:
+
+- **Use the number only**: the row keeps the same Z, as an offset from **Model top**, and is no longer tied.
+- **Show on the model**: draws the line at the height, and tints what it is tied to.
+- **Reset height**: back to the default.
+
+In a [script](Scripting#toolpath) or the project file a tied height looks like this:
 
 ```toml
 [setup.toolpath.heights]
@@ -173,8 +191,8 @@ bottom = { ref = { face = "f-494.10" }, offset = 0.2 }
 
 - To untie it, choose another reference in the list. The offset stays.
 - The face or edge must be level in this Setup within 0.01 mm. Its highest point counts. A corner is always level.
-- If it is no longer in the model, slopes, or is not proven to be the same after a change of the model file, the toolpath is not calculated. The message names the height and where it was. FluutCAM never takes another height in its place.
-- In a rotary Setup heights are radii, and a Sheet has no model: heights cannot be tied there.
+- If it is no longer in the model, slopes, or is not proven to be the same after a change of the model file, the toolpath is not calculated. The message names the height and where it was, and **Pick again** starts a new pick. FluutCAM never takes another height in its place.
+- In a rotary Setup heights are radii, so **Pick** is greyed out. A Sheet has no model, so it has no **Pick**.
 
 ## Pick on the model
 

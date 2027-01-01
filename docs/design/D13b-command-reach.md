@@ -45,6 +45,8 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | Update linked model | Model | - (status bar notice and the Model panel only) | - | - | - | gap, filled (§5) ribbon, Model menu |
 | Confirm picks | Setup, toolpath | Model / Import | Setup, toolpath | while there are picks to confirm | - | none (#178) |
 | Pick lower faces | toolpath | Toolpaths / Selected | toolpath | while a message of the toolpath names lower faces that are not picked | - | none (#238) |
+| Pick height (each height row) | toolpath | Toolpaths / Selected | toolpath; inspector ⋯ of the row | rotary Setup, Setup, no model; not shown on a Sheet | H | none (#242) |
+| Use the number only, Show on the model, Reset height | toolpath | in the list of Pick height | toolpath; inspector ⋯ of the row | not tied, no height known, default already | - | none (#242) |
 | Undo, Redo | Project | Every stage / Edit | - | - | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z | none |
 | Units badge | Project | - (title bar) | - | - | - | not a selection command |
 
@@ -82,7 +84,7 @@ Columns: **Ribbon** is the stage that has the button; **Menu** is the Browser or
 | Calculate all | Project | Toolpaths / Calculate | - | - | - | acts on no selection |
 | Post | Project | Post | - | - | - | acts on no selection |
 | Cancel | Job | Every stage / Job; status bar | - | - | - | none |
-| Pick again (broken pick) | Toolpath | - | - | Banner | - | field editing, not a command |
+| Pick again (broken pick) | Toolpath | - | - | Banner | - | field editing; for a height it runs Pick height |
 | Pick, Clear, Remove, Add loop, Reset | Toolpath | - | - | Fields | - | field editing, not a command |
 
 ### 2.4 Face and edge picks

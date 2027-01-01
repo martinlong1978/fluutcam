@@ -10,14 +10,14 @@ use crate::dialogs::Dialogs;
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
 use crate::text::{tr, tr_args};
-use crate::vm::height_pick::HeightRow;
+use crate::vm::Selection;
 use crate::vm::artwork::pick_text;
+use crate::vm::height_pick::HeightRow;
 use crate::vm::inspector::{
     BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, number_edit,
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
-use crate::vm::Selection;
 use crate::vm::ribbon::{Command, MenuAction, MenuItemVm, RibbonVm, Target};
 use crate::vm::setup::{GroupVm, INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
@@ -265,9 +265,8 @@ fn height_line(
         let pick = Command::PickHeightOf(row);
         if vm.offered(pick) {
             let item = vm.item(pick);
-            let on = (state.pick.as_ref()).is_some_and(|p| {
-                p.toolpath == tp && p.height_row() == Some(row)
-            });
+            let on = (state.pick.as_ref())
+                .is_some_and(|p| p.toolpath == tp && p.height_row() == Some(row));
             let button = egui::Button::new(tr("pick-start")).selected(on);
             if ui
                 .add_enabled(item.enabled, button)
@@ -283,7 +282,13 @@ fn height_line(
         }
         if vm.offered(pick) {
             let id = egui::Id::new(("height_more", tp, row.field()));
-            let name = tr_args("inspector-height-more", &[("height", &row.label())]);
+            let name = tr_args(
+                "inspector-height-more",
+                &[(
+                    "height",
+                    &row.name(vm.heights.as_ref().and_then(|h| h.kind)),
+                )],
+            );
             let r = dots(ui, id, name);
             egui::Popup::menu(&r).show(|ui| {
                 let commands = [

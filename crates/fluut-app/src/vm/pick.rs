@@ -96,10 +96,7 @@ impl PickFilter {
     pub fn wants_edges(self) -> bool {
         matches!(
             self,
-            PickFilter::Curves
-                | PickFilter::Bodies
-                | PickFilter::Directions
-                | PickFilter::Heights
+            PickFilter::Curves | PickFilter::Bodies | PickFilter::Directions | PickFilter::Heights
         )
     }
 
