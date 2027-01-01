@@ -96,6 +96,7 @@ fn main() {
         model_top: bb.max.z(),
         model_bottom: bb.min.z(),
         selection: None,
+        picked: Default::default(),
     };
     // Drop time alone, on a raster over the body.
     let c = fluut_cam::cutter::Cutter::ball(6.0).unwrap();
@@ -123,7 +124,7 @@ fn main() {
             tool: &tool,
             material: Some("MDF"),
             setup_kind: SetupKind::ThreeAxis,
-            env,
+            env: env.clone(),
             stock: None,
             to_work: Affine::identity(),
             machine: None,

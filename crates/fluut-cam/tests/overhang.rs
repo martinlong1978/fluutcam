@@ -438,6 +438,7 @@ fn rotary_roughing_keeps_clear_of_a_radial_lip() {
             model_top: 16.0,
             model_bottom: 5.0,
             selection: None,
+            picked: Default::default(),
         },
         stock: None,
         to_work: Affine::identity(),

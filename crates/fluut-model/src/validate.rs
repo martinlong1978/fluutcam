@@ -363,17 +363,8 @@ impl V<'_, '_> {
                 format!("give a depth in `{field}`: a drawing has none"),
             );
         }
-        let h = &self.r.heights;
-        let all = [
-            ("clearance", &h.clearance),
-            ("retract", &h.retract),
-            ("feed", &h.feed),
-            ("top", &h.top),
-            ("bottom", &h.bottom),
-        ];
-        let wrong: Vec<(String, String)> = all
-            .into_iter()
-            .map(|(k, h)| (format!("heights.{k}"), h.reference.clone()))
+        let wrong: Vec<(&str, String)> = (self.r.heights.rows().into_iter())
+            .filter_map(|(field, h)| Some((field, h.named()?.to_owned())))
             // A default that the user has to replace is said above.
             .filter(|(field, r)| {
                 sheet::HEIGHT_REFS_NOT_ON_A_SHEET.contains(&r.as_str()) && self.p.is_set(field)
@@ -387,11 +378,21 @@ impl V<'_, '_> {
             };
             self.e(
                 "param.heights.reference.sheet",
-                &field,
+                field,
                 format!(
                     "`{r}` cannot be used on a Sheet: {why}. Use `stock_top` or `stock_bottom`, \
                      the top and the underside of the sheet"
                 ),
+            );
+        }
+        for (field, _) in self.r.heights.tied() {
+            self.e(
+                "param.heights.reference.sheet",
+                field,
+                "a height on a Sheet cannot be tied to a face, an edge or a corner: a Sheet has \
+                 no model. Use `stock_top` or `stock_bottom`, the top and the underside of the \
+                 sheet"
+                    .into(),
             );
         }
     }
@@ -527,6 +528,17 @@ impl V<'_, '_> {
                 "heights",
                 "a height refers to the selection, but the drive selection is empty".into(),
             );
+        }
+        if self.cx.setup_kind == SetupKind::Rotary {
+            for (field, _) in self.r.heights.tied() {
+                self.e(
+                    "param.heights.pick.rotary",
+                    field,
+                    "a height in a rotary Setup is a radius from the rotary axis, and cannot be \
+                     tied to a face, an edge or a corner. Choose another reference"
+                        .into(),
+                );
+            }
         }
         let Some(z) = self.cx.heights.copied() else {
             return;

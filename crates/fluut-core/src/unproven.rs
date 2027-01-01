@@ -6,7 +6,7 @@
 
 use crate::artwork::{shape, split};
 use crate::names;
-use crate::prints::{Finder, body_of, is_same, print_of};
+use crate::prints::{Finder, body_of, is_same, is_same_height, print_of};
 use crate::session::Session;
 use crate::store::body_list;
 use fluut_model::Diagnostic;
@@ -34,6 +34,10 @@ pub struct UnprovenPicks {
     pub exist: bool,
     /// The model file, as the project names it.
     pub file: String,
+    /// For a height: the Z of what it was tied to, and the Z of what has the
+    /// number now. [`Session::say_heights`] gives them.
+    pub was: Option<f64>,
+    pub now: Option<f64>,
 }
 
 impl UnprovenPicks {
@@ -53,7 +57,7 @@ impl UnprovenPicks {
         } else {
             "pick again"
         };
-        let d = Diagnostic::error(
+        let mut d = Diagnostic::error(
             "model.pick.unproven",
             format!(
                 "{}: the {picks} {list} of {} can mean something else now, because {} has \
@@ -64,10 +68,38 @@ impl UnprovenPicks {
             ),
         )
         .at(&self.field);
+        if let [id] = &self.ids[..]
+            && self.field.starts_with("heights.")
+        {
+            d.message = self.height_message(id);
+        }
         match on {
             Some(t) => d.on(t),
             None => d,
         }
+    }
+
+    fn height_message(&self, id: &str) -> String {
+        let (row, what) = (crate::heights::row(&self.field), names::what(id));
+        let heights = match (self.was, self.now) {
+            (Some(a), Some(b)) => {
+                format!("It was tied at Z {a:.3}, and what is `{id}` now is at Z {b:.3}. ")
+            }
+            (Some(a), None) => format!("It was tied at Z {a:.3}. "),
+            (None, Some(b)) => format!("What is `{id}` now is at Z {b:.3}. "),
+            (None, None) => String::new(),
+        };
+        let how = if self.exist {
+            "choose the height again, or look at it and use Confirm picks"
+        } else {
+            "choose the height again"
+        };
+        format!(
+            "{}: {row} is tied to the {what} `{id}`, which can be something else now, because {} \
+             has changed. {heights}Nothing is calculated with it: {how}",
+            self.owner_text(),
+            self.file
+        )
     }
 }
 
@@ -154,7 +186,7 @@ impl Session {
         let stored = self.project.toolpath(&k.owner);
         let stored = stored.and_then(|(_, t)| t.params.pick_name(&k.id));
         if let Some(n) = stored
-            && names::pick_holds(self.store.bodies(), &k.id, n).is_some()
+            && self.name_holds(k, n).is_some()
         {
             return true;
         }
@@ -181,6 +213,7 @@ impl Session {
         match self.project.prints.get(k) {
             // The artwork shows another drawing since.
             Some(p) if split(&k.id).is_some() && p.source.as_deref() != Some(source) => false,
+            Some(p) if k.is_height() => is_same_height(self.source_bodies(source), &k.id, p),
             Some(p) if p.name.is_some() && !k.id.starts_with("b-") => {
                 is_same(self.store.bodies(), &k.id, p)
             }
@@ -191,12 +224,25 @@ impl Session {
         }
     }
 
+    /// Whether pick `k` still points at what has the name `name`; `None` when
+    /// names say nothing of it. The name of a height must be beyond doubt.
+    pub(crate) fn name_holds(&self, k: &PickKey, name: &str) -> Option<bool> {
+        if k.is_height() {
+            names::height_holds(self.store.bodies().collect::<Vec<_>>(), &k.id, name)
+        } else {
+            names::pick_holds(self.store.bodies(), &k.id, name)
+        }
+    }
+
+    fn source_bodies(&self, source: &str) -> &[fluut_cam::geometry::SetupBody] {
+        self.store.source(source).map_or(&[], |s| &s.bodies)
+    }
+
     /// Whether pick `k` is unproven or its name is gone.
     pub(crate) fn is_doubtful(&self, k: &PickKey) -> bool {
         let stored = self.project.toolpath(&k.owner);
         let name = stored.and_then(|(_, t)| t.params.pick_name(&k.id));
-        !self.pick_holds(k)
-            || name.is_some_and(|n| names::pick_holds(self.store.bodies(), &k.id, n) == Some(false))
+        !self.pick_holds(k) || name.is_some_and(|n| self.name_holds(k, n) == Some(false))
     }
 
     /// `keys` that nobody can prove, by owner and field.
@@ -228,6 +274,8 @@ impl Session {
                     .map(crate::artwork::title)
                     .or(file)
                     .unwrap_or_else(|| "the model file".into()),
+                was: None,
+                now: None,
             });
         }
         out
@@ -421,7 +469,12 @@ impl Session {
             };
             let f = (finders.entry(source.to_owned())).or_insert_with(|| Finder::new(&src.bodies));
             let (on, id) = split(&k.id).map_or((None, k.id.as_str()), |(a, id)| (Some(a), id));
-            if let Some(to) = f.find(id, p).filter(|to| to != id) {
+            let found = if k.is_height() {
+                f.find_height(id, p)
+            } else {
+                f.find(id, p)
+            };
+            if let Some(to) = found.filter(|to| to != id) {
                 let to = put_back(on, to);
                 moves.push(PickMove { pick: k, to });
             }

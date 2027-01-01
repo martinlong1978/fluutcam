@@ -279,6 +279,7 @@ fn turn_part(g: &SetupGeometry, t: &Toolpath) -> Result<Generated, Vec<Diagnosti
             model_top: 15.0,
             model_bottom: 10.0,
             selection: None,
+            picked: Default::default(),
         },
         stock: None,
         to_work: Affine::identity(),

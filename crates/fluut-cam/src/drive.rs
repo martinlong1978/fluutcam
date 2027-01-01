@@ -81,6 +81,7 @@ pub fn picks<'a>(
                 )
                 .at(field));
             }
+            Sel::Vertex(id) => return Err(corner(id, field)),
             Sel::Artwork(id) => {
                 return Err(Diagnostic::error(
                     "param.geometry.drive_faces.kind",
@@ -238,6 +239,7 @@ pub fn curve_pieces(
                     }
                 }
             },
+            Sel::Vertex(id) => return Err(corner(id, field)),
             Sel::Artwork(id) => {
                 for c in artwork_curves(g, id, field)? {
                     out.push(project_curve(&c.curve, c.range, tol));
@@ -658,6 +660,7 @@ pub fn curve_points(
                     }
                 }
             },
+            Sel::Vertex(id) => return Err(corner(id, field)),
             Sel::Artwork(id) => {
                 for c in artwork_curves(g, id, field)? {
                     out.push(edge_points(EdgeRef::Wire(c), chord));
@@ -666,6 +669,15 @@ pub fn curve_points(
         }
     }
     Ok(out)
+}
+
+/// A selection holds no corners: only a height is tied to one.
+fn corner(id: &str, field: &str) -> Diagnostic {
+    Diagnostic::error(
+        "param.geometry.drive_faces.kind",
+        format!("`{id}` is a corner, and only a height can be tied to one"),
+    )
+    .at(field)
 }
 
 #[cfg(test)]

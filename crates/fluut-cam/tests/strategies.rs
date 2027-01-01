@@ -66,6 +66,7 @@ fn env(top: f64) -> HeightEnv {
         model_top: top,
         model_bottom: 0.0,
         selection: None,
+        picked: Default::default(),
     }
 }
 

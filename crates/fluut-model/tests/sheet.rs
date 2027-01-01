@@ -464,6 +464,30 @@ fn heights_of_a_model_are_refused_on_a_sheet() {
             assert_eq!(bad(SetupKind::ThreeAxis), [], "{r} in {f}");
         }
     }
+    // Nor can a height there be tied to a model.
+    for f in ["clearance", "retract", "feed", "top", "bottom"].map(|f| format!("heights.{f}")) {
+        let mut t = t.clone();
+        for (f, h) in [
+            (
+                "heights.bottom",
+                fluut_model::params::HeightSpec::new("stock_top", -1.0),
+            ),
+            (
+                &*f,
+                fluut_model::params::HeightSpec::tied(
+                    fluut_model::params::Sel::Edge("e-0.1".into()),
+                    0.0,
+                ),
+            ),
+        ] {
+            t.params.set(f, Some(PValue::Height(h))).unwrap();
+        }
+        let d = check(&t, SetupKind::Sheet, &tools);
+        let d = d.iter().find(|d| d.code == "param.heights.reference.sheet");
+        let d = d.unwrap_or_else(|| panic!("{f}"));
+        assert!(d.is_error() && d.field.as_deref() == Some(&*f), "{d:?}");
+        assert!(d.message.contains("cannot be tied"), "{}", d.message);
+    }
     // A face has the model top as its default bottom: one error, for the depth.
     t = Toolpath::new("t1", "", ToolpathTypeId::Face, "t#flat");
     let all = check(&t, SetupKind::Sheet, &tools);

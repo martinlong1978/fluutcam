@@ -228,6 +228,7 @@ impl Stock {
             model_top: self.model_top,
             model_bottom: self.model_bottom,
             selection: None,
+            picked: Default::default(),
         }
     }
 }

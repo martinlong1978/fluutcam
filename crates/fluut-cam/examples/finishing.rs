@@ -102,6 +102,7 @@ fn main() {
         model_top: bb.max.z(),
         model_bottom: bb.min.z(),
         selection: None,
+        picked: Default::default(),
     };
     let pick = std::env::var("FLUUT_TYPES").unwrap_or_default();
     // `FLUUT_STEP_DOWN` sets the waterline step-down (default 2 mm).
@@ -133,7 +134,7 @@ fn main() {
             tool,
             material: Some("MDF"),
             setup_kind: SetupKind::ThreeAxis,
-            env,
+            env: env.clone(),
             to_work: Affine::identity(),
             stock: None,
             machine: None,

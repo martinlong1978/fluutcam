@@ -52,6 +52,8 @@ pub enum Sel {
     Body(String),
     Face(String),
     Edge(String),
+    /// A corner of a body, `v-<stem>.<n>`. Only a height holds one (D20 §4).
+    Vertex(String),
     /// Artwork on the Sheet: `a1` for all of it, `a1/e-g1.1.17` for one of
     /// its curves (D19 §3.6). Outside this crate it is made with
     /// [`Sel::artwork`].
@@ -61,7 +63,18 @@ pub enum Sel {
 impl Sel {
     pub fn id(&self) -> &str {
         match self {
-            Sel::Body(s) | Sel::Face(s) | Sel::Edge(s) | Sel::Artwork(s) => s,
+            Sel::Body(s) | Sel::Face(s) | Sel::Edge(s) | Sel::Vertex(s) | Sel::Artwork(s) => s,
+        }
+    }
+
+    /// The same kind of pick, of entity `id`.
+    pub fn with_id(&self, id: String) -> Sel {
+        match self {
+            Sel::Body(_) => Sel::Body(id),
+            Sel::Face(_) => Sel::Face(id),
+            Sel::Edge(_) => Sel::Edge(id),
+            Sel::Vertex(_) => Sel::Vertex(id),
+            Sel::Artwork(_) => Sel::Artwork(id),
         }
     }
 
@@ -97,23 +110,60 @@ impl Sel {
             Sel::Body(_) => "body",
             Sel::Face(_) => "face",
             Sel::Edge(_) => "edge",
+            Sel::Vertex(_) => "vertex",
             Sel::Artwork(_) => "artwork",
         }
     }
 }
 
+/// What a height is measured from (D15 §2.4, D20 §4.1).
+#[derive(Clone, PartialEq, Debug)]
+pub enum HeightRef {
+    /// A reference by name, as `stock_top`.
+    Named(String),
+    /// A face, an edge or a corner of the model that the height is tied to.
+    /// It has a height only in the frame of its Setup, so whoever reads a
+    /// height must ask [`HeightEnv`](crate::resolve::HeightEnv) for it, and
+    /// must stop when it is not there.
+    Pick(Sel),
+}
+
 /// `{ ref, offset }` (D15 §2.4).
 #[derive(Clone, PartialEq, Debug)]
 pub struct HeightSpec {
-    pub reference: String,
+    pub reference: HeightRef,
     pub offset: Option<Num>,
 }
 
 impl HeightSpec {
     pub fn new(reference: &str, offset: f64) -> HeightSpec {
         HeightSpec {
-            reference: reference.to_owned(),
+            reference: HeightRef::Named(reference.to_owned()),
             offset: (offset != 0.0).then_some(Num::float(offset)),
+        }
+    }
+
+    /// A height tied to `pick`.
+    pub fn tied(pick: Sel, offset: f64) -> HeightSpec {
+        HeightSpec {
+            reference: HeightRef::Pick(pick),
+            offset: (offset != 0.0).then_some(Num::float(offset)),
+        }
+    }
+
+    /// The name of the reference; `None` for a tied height.
+    pub fn named(&self) -> Option<&str> {
+        match &self.reference {
+            HeightRef::Named(s) => Some(s),
+            HeightRef::Pick(_) => None,
+        }
+    }
+
+    /// What the height is tied to.
+    pub fn pick(&self) -> Option<&Sel> {
+        match &self.reference {
+            HeightRef::Named(_) => None,
+            HeightRef::Pick(p) => Some(p),
         }
     }
 
@@ -150,6 +200,55 @@ impl PValue {
             _ => None,
         }
     }
+
+    /// Every pick in the value, wherever it is: in a selection, in a height,
+    /// or in the fields of a table. The match has no `_` arm, so a new kind
+    /// of value must say here whether it holds picks.
+    pub fn picks(&self) -> Vec<&Sel> {
+        match self {
+            PValue::Selection(items) => items.iter().collect(),
+            PValue::Height(h) => h.pick().into_iter().collect(),
+            PValue::Table(m) => m.iter().flat_map(|(_, v)| v.picks()).collect(),
+            PValue::Tables(l) => l
+                .iter()
+                .flat_map(|m| m.iter().flat_map(|(_, v)| v.picks()))
+                .collect(),
+            PValue::Num(_)
+            | PValue::Bool(_)
+            | PValue::Enum(_)
+            | PValue::Point(_)
+            | PValue::Points(_) => Vec::new(),
+        }
+    }
+
+    /// Gives every pick that [`PValue::picks`] lists the id `f` returns.
+    /// Two picks of one selection that become one entity are one pick.
+    pub(crate) fn move_picks(&mut self, f: &mut dyn FnMut(&Sel) -> String) {
+        match self {
+            PValue::Selection(items) => {
+                let mut new: Vec<Sel> = Vec::new();
+                for s in items.iter() {
+                    let s = s.with_id(f(s));
+                    if !new.contains(&s) {
+                        new.push(s);
+                    }
+                }
+                *items = new;
+            }
+            PValue::Height(h) => {
+                if let HeightRef::Pick(p) = &mut h.reference {
+                    *p = p.with_id(f(p));
+                }
+            }
+            PValue::Table(m) => m.move_picks(f),
+            PValue::Tables(l) => l.iter_mut().for_each(|m| m.move_picks(f)),
+            PValue::Num(_)
+            | PValue::Bool(_)
+            | PValue::Enum(_)
+            | PValue::Point(_)
+            | PValue::Points(_) => {}
+        }
+    }
 }
 
 /// Values of one group (or inline table), in field order. Absent keys are
@@ -177,6 +276,10 @@ impl ParamMap {
 
     pub fn iter(&self) -> impl Iterator<Item = (&'static str, &PValue)> {
         self.entries.iter().map(|(k, v)| (*k, v))
+    }
+
+    fn move_picks(&mut self, f: &mut dyn FnMut(&Sel) -> String) {
+        self.entries.iter_mut().for_each(|(_, v)| v.move_picks(f));
     }
 
     /// The same values with `key` set or cleared. `fields` are those of the
@@ -311,8 +414,8 @@ pub(crate) fn convert(
             V::String(s) => PValue::Enum(s.clone()),
             _ => return Err(format!("expected a string, {}", found())),
         },
-        FieldKind::Height => PValue::Height(height(v, m.height_refs(), "a height reference")?),
-        FieldKind::XPos => PValue::Height(height(v, m.height_refs(), "an X reference")?),
+        FieldKind::Height => PValue::Height(height(v, m.height_refs(), true)?),
+        FieldKind::XPos => PValue::Height(height(v, m.height_refs(), false)?),
         FieldKind::Selection => PValue::Selection(selection(v)?),
         FieldKind::Point => PValue::Point(point(v)?),
         FieldKind::Points => match v {
@@ -354,7 +457,9 @@ pub(crate) fn convert(
     })
 }
 
-fn height(v: &toml::Value, refs: &[&str], what: &str) -> Result<HeightSpec, String> {
+/// `{ ref, offset }`. `tied`: the reference may be a pick of the model. An
+/// X position takes names only.
+fn height(v: &toml::Value, refs: &[&str], tied: bool) -> Result<HeightSpec, String> {
     let toml::Value::Table(t) = v else {
         return Err(format!(
             "expected {{ ref, offset }}, found {}",
@@ -365,14 +470,47 @@ fn height(v: &toml::Value, refs: &[&str], what: &str) -> Result<HeightSpec, Stri
         return Err(format!("unknown key `{k}` in a height"));
     }
     let reference = match t.get("ref") {
-        Some(toml::Value::String(s)) if refs.contains(&s.as_str()) => s.clone(),
+        Some(toml::Value::String(s)) if refs.contains(&s.as_str()) => HeightRef::Named(s.clone()),
         Some(toml::Value::String(s)) => {
+            let what = if tied {
+                "a height reference"
+            } else {
+                "an X reference"
+            };
             return Err(format!("`{s}` is not {what} ({})", refs.join(", ")));
+        }
+        Some(toml::Value::Table(p)) if tied => HeightRef::Pick(height_pick(p)?),
+        Some(toml::Value::Table(_)) => {
+            return Err(format!(
+                "an X position is not tied to the model: `ref` is one of {}",
+                refs.join(", ")
+            ));
         }
         _ => return Err("a height needs `ref`".into()),
     };
     let offset = t.get("offset").map(Num::from_toml).transpose()?;
     Ok(HeightSpec { reference, offset })
+}
+
+/// The pick that a height is tied to: a face, an edge or a corner.
+fn height_pick(t: &toml::Table) -> Result<Sel, String> {
+    const SHAPE: &str = "a tied height has `ref = { face | edge | vertex = id [, name = \"…\"] }`";
+    if t.keys()
+        .any(|k| !["face", "edge", "vertex", "name"].contains(&k.as_str()))
+    {
+        return Err(SHAPE.into());
+    }
+    let pick = model_pick(t, SHAPE)?;
+    let start = match &pick {
+        Sel::Face(_) => "f-",
+        Sel::Edge(_) => "e-",
+        Sel::Vertex(_) => "v-",
+        Sel::Body(_) | Sel::Artwork(_) => return Err(SHAPE.into()),
+    };
+    if !pick.id().starts_with(start) {
+        return Err(format!("`{}` is no {}", pick.id(), pick.key()));
+    }
+    Ok(pick)
 }
 
 fn selection(v: &toml::Value) -> Result<Vec<Sel>, String> {
@@ -388,33 +526,45 @@ fn selection(v: &toml::Value) -> Result<Vec<Sel>, String> {
             if t.contains_key("artwork") || t.contains_key("curve") {
                 return artwork_pick(t).map_err(|e| e.unwrap_or_else(|| SHAPE.into()));
             }
-            // A face or edge may carry its name (spec 02 §2.1).
-            let name = match t.get("name") {
-                None => None,
-                Some(toml::Value::String(s)) => Some(s),
-                Some(_) => return Err("a pick's `name` is a string".into()),
-            };
-            let mut keys = t.iter().filter(|(k, _)| *k != "name");
-            let (Some((k, id)), None) = (keys.next(), keys.next()) else {
-                return Err(SHAPE.into());
-            };
-            if name.is_some() && k == "body" {
-                return Err("a body pick has no `name`".into());
-            }
-            let id = id.as_str().ok_or("ids are strings")?.to_owned();
-            if id.contains('/') {
-                return Err(format!(
-                    "`{id}` is no {k}: a curve on a Sheet is {{ artwork = id, curve = id }}"
-                ));
-            }
-            match k.as_str() {
-                "body" => Ok(Sel::Body(id)),
-                "face" => Ok(Sel::Face(id)),
-                "edge" => Ok(Sel::Edge(id)),
-                _ => Err(format!("`{k}` is not body, face or edge")),
+            match model_pick(t, SHAPE)? {
+                Sel::Vertex(id) => Err(format!(
+                    "`{id}` is a corner, and only a height can be tied to one"
+                )),
+                s => Ok(s),
             }
         })
         .collect()
+}
+
+/// One pick of the model, `{ face = id [, name = "…"] }`; `shape` is the
+/// message for a table of another form.
+fn model_pick(t: &toml::Table, shape: &str) -> Result<Sel, String> {
+    // A pick may carry its name (spec 02 §2.1).
+    let name = match t.get("name") {
+        None => None,
+        Some(toml::Value::String(s)) => Some(s),
+        Some(_) => return Err("a pick's `name` is a string".into()),
+    };
+    let mut keys = t.iter().filter(|(k, _)| *k != "name");
+    let (Some((k, id)), None) = (keys.next(), keys.next()) else {
+        return Err(shape.into());
+    };
+    if name.is_some() && k == "body" {
+        return Err("a body pick has no `name`".into());
+    }
+    let id = id.as_str().ok_or("ids are strings")?.to_owned();
+    if id.contains('/') {
+        return Err(format!(
+            "`{id}` is no {k}: a curve on a Sheet is {{ artwork = id, curve = id }}"
+        ));
+    }
+    match k.as_str() {
+        "body" => Ok(Sel::Body(id)),
+        "face" => Ok(Sel::Face(id)),
+        "edge" => Ok(Sel::Edge(id)),
+        "vertex" => Ok(Sel::Vertex(id)),
+        _ => Err(format!("`{k}` is not body, face or edge")),
+    }
 }
 
 /// `{ artwork = "a1" }` or `{ artwork = "a1", curve = "e-g1.1.17" }`; the
@@ -453,19 +603,21 @@ fn point(v: &toml::Value) -> Result<[Num; 3], String> {
     }
 }
 
-/// `(id, name)` of each face or edge pick with a name in a selection's
-/// file form.
-pub(crate) fn selection_names(v: &toml::Value) -> Vec<(String, String)> {
-    let Some(items) = v.as_array() else {
-        return Vec::new();
+/// `(id, name)` of each pick with a name in the file form of a field: the
+/// items of a selection, or the `ref` of a tied height.
+pub(crate) fn pick_names(v: &toml::Value) -> Vec<(String, String)> {
+    let items = match v {
+        toml::Value::Array(items) => items.as_slice(),
+        toml::Value::Table(t) => t.get("ref").map_or(&[][..], std::slice::from_ref),
+        _ => &[],
     };
     items
         .iter()
         .filter_map(|it| {
             let t = it.as_table()?;
             let name = t.get("name")?.as_str()?;
-            let id = t.get("face").or_else(|| t.get("edge"))?.as_str()?;
-            Some((id.to_owned(), name.to_owned()))
+            let id = ["face", "edge", "vertex"].iter().find_map(|k| t.get(*k))?;
+            Some((id.as_str()?.to_owned(), name.to_owned()))
         })
         .collect()
 }
@@ -477,6 +629,19 @@ pub fn selection_toml(items: &[(Sel, Option<String>)]) -> String {
     format!("[{}]", parts.join(", "))
 }
 
+/// A height in file form, with the name of what it is tied to:
+/// `{ ref = { face = "f-0.3", name = "F2:top" }, offset = -0.5 }`.
+pub fn height_toml(h: &HeightSpec, name: Option<&str>) -> String {
+    let r = match &h.reference {
+        HeightRef::Named(s) => quote(s),
+        HeightRef::Pick(p) => p.to_toml(name),
+    };
+    match h.offset {
+        None => format!("{{ ref = {r} }}"),
+        Some(o) => format!("{{ ref = {r}, offset = {} }}", o.to_toml()),
+    }
+}
+
 /// [`write_value`], with the names of picks in `names` (id → name).
 pub(crate) fn write_value_named(v: &PValue, names: &BTreeMap<String, String>) -> String {
     match v {
@@ -486,6 +651,10 @@ pub(crate) fn write_value_named(v: &PValue, names: &BTreeMap<String, String>) ->
                 .map(|s| (s.clone(), names.get(s.id()).cloned()))
                 .collect();
             selection_toml(&named)
+        }
+        PValue::Height(h) => {
+            let name = h.pick().and_then(|p| names.get(p.id()));
+            height_toml(h, name.map(String::as_str))
         }
         _ => write_value(v),
     }
@@ -526,14 +695,7 @@ pub(crate) fn write_value(v: &PValue) -> String {
         PValue::Num(n) => n.to_toml(),
         PValue::Bool(b) => b.to_string(),
         PValue::Enum(s) => quote(s),
-        PValue::Height(h) => match h.offset {
-            None => format!("{{ ref = {} }}", quote(&h.reference)),
-            Some(o) => format!(
-                "{{ ref = {}, offset = {} }}",
-                quote(&h.reference),
-                o.to_toml()
-            ),
-        },
+        PValue::Height(h) => height_toml(h, None),
         PValue::Selection(items) => {
             let parts: Vec<String> = items.iter().map(|s| s.to_toml(None)).collect();
             format!("[{}]", parts.join(", "))

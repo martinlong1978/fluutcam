@@ -338,7 +338,8 @@ fn template_errors() {
 
 // ---- saving (#54) ----
 
-use fluut_model::template::{Source, save_text};
+use fluut_model::defs::Resolved;
+use fluut_model::template::{Source, Template, instantiate, save_text, tied_heights};
 
 /// A project with a Setup of two toolpaths made from the test templates.
 fn built() -> (Project, Library, ToolStore) {
@@ -453,6 +454,58 @@ fn picked_faces_and_edges_are_not_saved_but_the_other_settings_are() {
         );
         assert!(text.contains("stock_to_leave"), "{text}");
     }
+}
+
+#[test]
+fn tied_heights_are_not_saved_and_the_user_can_be_told_which() {
+    let (p, _, _) = built();
+    let from = p.setup("s2").unwrap().toolpaths[0].id.clone();
+    let name = p.setup("s2").unwrap().toolpaths[0].name.clone();
+    assert_eq!(tied_heights(&p, Source::Setup("s2")), []);
+    let mut d = Document::new(p);
+    for (k, v) in [
+        (
+            "heights.top",
+            "{ ref = { face = \"f-0.1\", name = \"Lid\" }, offset = 3 }",
+        ),
+        ("heights.retract", "{ ref = { vertex = \"v-0.1\" } }"),
+        ("heights.clearance", "{ ref = \"stock_top\", offset = 77 }"),
+    ] {
+        let edit = fluut_model::edit::Edit::set_toolpath_field(&from, k, Some(v));
+        d.apply(edit).unwrap();
+    }
+    let p = d.project().clone();
+    for source in [Source::Toolpath(&from), Source::Setup("s2")] {
+        let text = save_text(&p, source, "user/x", "X").unwrap();
+        for gone in ["f-0.1", "v-0.1", "Lid", "retract"] {
+            assert!(!text.contains(gone), "{gone}: {text}");
+        }
+        assert!(text.contains("77"), "{text}");
+        assert_eq!(
+            tied_heights(&p, source),
+            [
+                (name.clone(), "heights.retract".to_owned()),
+                (name.clone(), "heights.top".to_owned())
+            ]
+        );
+    }
+}
+
+/// A template written by hand: nothing of a model fits the next project.
+#[test]
+fn a_template_with_a_tied_height_is_refused() {
+    let (_, tools) = setup();
+    let src = "[toolpath]\ntype = \"pocket_2d\"\n[toolpath.heights]\n\
+               bottom = { ref = { face = \"f-0.1\" } }\n";
+    let t = Template {
+        layer: "user/x@1.0".into(),
+        resolved: Resolved {
+            table: src.parse().unwrap(),
+            ..Resolved::default()
+        },
+    };
+    let e = instantiate(&t, "t1", None, "", &tools).unwrap_err();
+    assert!(e.msg.contains("`heights.bottom` is tied to a model"), "{e}");
 }
 
 #[test]

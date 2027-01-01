@@ -279,11 +279,33 @@ fn x_range_references() {
         stock: (-1.0, 101.0),
         model: (0.0, 100.0),
     };
-    assert_eq!((env.resolve(&a), env.resolve(&b)), (1.0, 50.0));
+    assert_eq!((env.resolve(&a), env.resolve(&b)), (Ok(1.0), Ok(50.0)));
     let d = resolve(&tp("rotary_spiral", "").params, &tool("ball-6"), None);
     let (a, b) = d.geometry.x_range.unwrap();
-    assert_eq!((env.resolve(&a), env.resolve(&b)), (0.0, 100.0));
+    assert_eq!((env.resolve(&a), env.resolve(&b)), (Ok(0.0), Ok(100.0)));
     // An unknown X reference is a load error.
     let src = "format = \"fluut.project/1\"\nmachine = \"fluut/generic-3axis-router@1\"\n[[setup]]\nid = \"s\"\n[[setup.toolpath]]\nid = \"t\"\ntype = \"rotary_spiral\"\ntool = \"lib#x\"\n[setup.toolpath.geometry]\nx_start = { ref = \"stock_top\" }\n";
     assert!(read(src).is_err());
+}
+
+#[test]
+fn a_rotary_setup_refuses_a_tied_height() {
+    use fluut_model::params::{HeightSpec, PValue, Sel};
+    for field in ["clearance", "retract", "feed", "top", "bottom"] {
+        let path = format!("heights.{field}");
+        let mut t = tp("rotary_spiral", "");
+        let tied = HeightSpec::tied(Sel::Face("f-0.1".into()), 0.0);
+        t.params.set(&path, Some(PValue::Height(tied))).unwrap();
+        let found = |kind| {
+            let tool = tool("ball-6");
+            let mut cx = ValidateCx::new(Some(&tool));
+            cx.setup_kind = kind;
+            let all = validate(&t, &cx);
+            let mut all = all.into_iter();
+            all.find(|d| d.code == "param.heights.pick.rotary")
+                .map(|d| (d.is_error(), d.field))
+        };
+        assert_eq!(found(SetupKind::Rotary), Some((true, Some(path))));
+        assert_eq!(found(SetupKind::ThreeAxis), None);
+    }
 }

@@ -112,6 +112,7 @@ fn env(g: &SetupGeometry) -> HeightEnv {
         model_top: b.max.z(),
         model_bottom: b.min.z(),
         selection: None,
+        picked: Default::default(),
     }
 }
 

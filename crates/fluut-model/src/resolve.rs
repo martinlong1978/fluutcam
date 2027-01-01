@@ -5,8 +5,10 @@
 //! toolpath that uses the default.
 
 use crate::diag::Diagnostic;
-use crate::params::{HeightSpec, PValue, Params, Sel, ToolpathTypeId};
+use crate::params::{HeightRef, HeightSpec, PValue, Params, Sel, ToolpathTypeId};
 use crate::tools::Tool;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Coolant {
@@ -83,15 +85,22 @@ pub struct XEnv {
 
 impl XEnv {
     /// The X of `h`.
-    pub fn resolve(&self, h: &HeightSpec) -> f64 {
-        let base = match h.reference.as_str() {
-            "stock_left" => self.stock.0,
-            "stock_right" => self.stock.1,
-            "model_left" => self.model.0,
-            "model_right" => self.model.1,
-            _ => 0.0,
+    ///
+    /// # Errors
+    ///
+    /// The reference is none of the names an X position has. A project file
+    /// with such a one is refused, so this is never seen; it must not turn
+    /// into an X of 0 all the same.
+    pub fn resolve(&self, h: &HeightSpec) -> Result<f64, Diagnostic> {
+        let base = match h.named() {
+            Some("stock_left") => self.stock.0,
+            Some("stock_right") => self.stock.1,
+            Some("model_left") => self.model.0,
+            Some("model_right") => self.model.1,
+            Some("work_zero") => 0.0,
+            _ => return Err(unknown_reference(h)),
         };
-        base + h.offset()
+        Ok(base + h.offset())
     }
 }
 
@@ -115,8 +124,20 @@ pub struct ResolvedHeights {
     pub bottom: f64,
 }
 
+/// The error for a reference that means nothing where it stands.
+fn unknown_reference(h: &HeightSpec) -> Diagnostic {
+    let r = match &h.reference {
+        HeightRef::Named(s) => s.as_str(),
+        HeightRef::Pick(p) => p.id(),
+    };
+    Diagnostic::error(
+        "param.heights.reference.unknown",
+        format!("`{r}` is not a reference that can be used here"),
+    )
+}
+
 /// What height references resolve to, in W (D15 §2.4).
-#[derive(Copy, Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct HeightEnv {
     pub setup_clearance: f64,
     pub stock_top: f64,
@@ -125,59 +146,91 @@ pub struct HeightEnv {
     pub model_bottom: f64,
     /// Lowest and highest Z of the drive selection; `None` when empty.
     pub selection: Option<(f64, f64)>,
+    /// The height of each face, edge and corner that a height is tied to
+    /// (D20 §4.3). `fluut-core` finds them in the frame of the Setup. One
+    /// that is not here has no height, and that is an error.
+    pub picked: Arc<BTreeMap<Sel, f64>>,
 }
 
 impl HeightsGroup {
+    /// Every height with its field.
+    pub fn rows(&self) -> [(&'static str, &HeightSpec); 5] {
+        [
+            ("heights.clearance", &self.clearance),
+            ("heights.retract", &self.retract),
+            ("heights.feed", &self.feed),
+            ("heights.top", &self.top),
+            ("heights.bottom", &self.bottom),
+        ]
+    }
+
     /// Resolves every height. Fails with `param.heights.reference.empty`
-    /// when `selection` is used and the drive selection is empty.
+    /// when `selection` is used and the drive selection is empty, and with
+    /// `model.pick.missing` when nobody knows the height of what a height is
+    /// tied to. There is no value to fall back on: a wrong height can damage
+    /// the part or the machine.
     pub fn resolve(&self, env: &HeightEnv) -> Result<ResolvedHeights, Diagnostic> {
-        let z = |h: &HeightSpec, low: bool, top: f64| -> Result<f64, Diagnostic> {
-            let base = match h.reference.as_str() {
-                "setup_clearance" => env.setup_clearance,
-                "stock_top" => env.stock_top,
-                "stock_bottom" => env.stock_bottom,
-                "model_top" => env.model_top,
-                "model_bottom" => env.model_bottom,
-                "work_zero" => 0.0,
-                "top" => top,
-                _ => match env.selection {
-                    Some((lo, hi)) => {
-                        if low {
-                            lo
-                        } else {
-                            hi
-                        }
-                    }
-                    None => {
+        let z = |field: &str, h: &HeightSpec, low: bool, top: f64| -> Result<f64, Diagnostic> {
+            let base = match &h.reference {
+                HeightRef::Pick(p) => match env.picked.get(p) {
+                    Some(z) if z.is_finite() => *z,
+                    _ => {
                         return Err(Diagnostic::error(
-                            "param.heights.reference.empty",
-                            "a height refers to the selection, but the drive selection is empty",
-                        ));
+                            "model.pick.missing",
+                            format!(
+                                "this height is tied to `{}` of the model, and the height of it \
+                                 is not known: pick it again, or choose another reference",
+                                p.id()
+                            ),
+                        )
+                        .at(field));
                     }
+                },
+                HeightRef::Named(name) => match name.as_str() {
+                    "setup_clearance" => env.setup_clearance,
+                    "stock_top" => env.stock_top,
+                    "stock_bottom" => env.stock_bottom,
+                    "model_top" => env.model_top,
+                    "model_bottom" => env.model_bottom,
+                    "work_zero" => 0.0,
+                    "top" => top,
+                    "selection" => match env.selection {
+                        Some((lo, _)) if low => lo,
+                        Some((_, hi)) => hi,
+                        None => {
+                            return Err(Diagnostic::error(
+                                "param.heights.reference.empty",
+                                "a height refers to the selection, but the drive selection is empty",
+                            ));
+                        }
+                    },
+                    _ => return Err(unknown_reference(h).at(field)),
                 },
             };
             Ok(base + h.offset())
         };
-        let top = z(&self.top, false, 0.0)?;
+        let top = z("heights.top", &self.top, false, 0.0)?;
         Ok(ResolvedHeights {
             top,
-            bottom: z(&self.bottom, true, top)?,
-            feed: z(&self.feed, false, top)?,
-            retract: z(&self.retract, false, top)?,
-            clearance: z(&self.clearance, false, top)?,
+            bottom: z("heights.bottom", &self.bottom, true, top)?,
+            feed: z("heights.feed", &self.feed, false, top)?,
+            retract: z("heights.retract", &self.retract, false, top)?,
+            clearance: z("heights.clearance", &self.clearance, false, top)?,
         })
     }
 
     pub fn uses_selection(&self) -> bool {
-        [
-            &self.clearance,
-            &self.retract,
-            &self.feed,
-            &self.top,
-            &self.bottom,
-        ]
-        .iter()
-        .any(|h| h.reference == "selection")
+        self.rows()
+            .iter()
+            .any(|(_, h)| h.named() == Some("selection"))
+    }
+
+    /// The heights that are tied to something of the model, with their
+    /// fields.
+    pub fn tied(&self) -> Vec<(&'static str, &Sel)> {
+        (self.rows().into_iter())
+            .filter_map(|(field, h)| Some((field, h.pick()?)))
+            .collect()
     }
 }
 

@@ -107,3 +107,25 @@ fn item_keys_and_tool_data() {
     }
     assert_ne!(toolpath_r_text(&base, Some(&t), None), r0);
 }
+
+/// What a height is tied to is part of the result: another face, and the
+/// same numbers would be another cut.
+#[test]
+fn the_pick_of_a_tied_height_is_in_the_result_hash() {
+    let (t, m) = (tool(), Some("MDF"));
+    let text = |sel: Sel, offset| {
+        let mut tp = Toolpath::new("t", "Name", ToolpathTypeId::Pocket2d, "lib#f");
+        let h = PValue::Height(HeightSpec::tied(sel, offset));
+        tp.params.set("heights.bottom", Some(h)).unwrap();
+        toolpath_r_text(&tp, Some(&t), m)
+    };
+    let a = text(Sel::Face("f-0.1".into()), 1.0);
+    for b in [
+        text(Sel::Face("f-0.2".into()), 1.0),
+        text(Sel::Face("f-0.1".into()), 2.0),
+        text(Sel::Edge("e-0.1".into()), 1.0),
+        text(Sel::Vertex("v-0.1".into()), 1.0),
+    ] {
+        assert_ne!(a, b);
+    }
+}

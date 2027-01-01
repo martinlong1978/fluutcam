@@ -283,10 +283,12 @@ pub fn carving_too_deep(s: &ResolvedSetup, t: &Toolpath, tool: &Tool) -> Vec<Dia
         return Vec::new();
     };
     let h = &r.heights.top;
-    let top = match h.reference.as_str() {
+    let top = match h.named() {
         // A drawing lies on the sheet.
-        "stock_top" | "selection" => under + thick,
-        "stock_bottom" => under,
+        Some("stock_top" | "selection") => under + thick,
+        Some("stock_bottom") => under,
+        // The others, and a height tied to a model, are refused on a Sheet
+        // (`param.heights.reference.sheet`).
         _ => return Vec::new(),
     } + h.offset.map_or(0.0, |o| o.v);
     let below = |d: f64| (top - d < floor - SLACK).then_some(under - top + d);

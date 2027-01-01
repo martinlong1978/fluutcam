@@ -432,6 +432,7 @@ fn main() {
             model_top: bb.max.z(),
             model_bottom: bb.min.z(),
             selection: None,
+            picked: Default::default(),
         };
         for (ty, passes) in &types {
             if !picked(&types_pick, ty) {

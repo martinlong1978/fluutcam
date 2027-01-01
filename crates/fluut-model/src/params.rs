@@ -16,7 +16,7 @@ mod tests;
 
 pub use meta::{Class, ConstVal, DefaultRule, FieldKind, FieldMeta, Group, ToolpathTypeId};
 pub use tables::{FEED_REFS, HEIGHT_REFS, X_REFS};
-pub use value::{HeightSpec, Num, PValue, ParamMap, Sel, selection_toml};
+pub use value::{HeightRef, HeightSpec, Num, PValue, ParamMap, Sel, height_toml, selection_toml};
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -27,8 +27,8 @@ use value::Unknown;
 pub struct Params {
     kind: ToolpathTypeId,
     groups: [ParamMap; 5],
-    /// Face and edge names of the picks, by entity id (spec 02 §2.1).
-    /// Only ids some selection holds are kept.
+    /// Face, edge and corner names of the picks, by entity id (spec 02 §2.1).
+    /// Only ids some pick holds are kept.
     names: BTreeMap<String, String>,
 }
 
@@ -194,42 +194,34 @@ impl Params {
         self.set_value(path, v)?;
         // Names given with the picks replace the ones stored; picks given
         // without a name keep theirs.
-        if meta.kind == FieldKind::Selection
+        if matches!(meta.kind, FieldKind::Selection | FieldKind::Height)
             && let Some(v) = value
         {
-            self.names.extend(value::selection_names(v));
+            self.names.extend(value::pick_names(v));
         }
         self.prune_names();
         Ok(())
     }
 
     /// Gives picks other ids: `f(field, id)` is the new one, `None` for no
-    /// change. A name goes with its pick, and two picks that become one
-    /// entity are one pick.
+    /// change. It reaches every pick that [`Params::selections`] lists, those
+    /// of tied heights too. A name goes with its pick, and two picks of one
+    /// field that become one entity are one pick.
     pub fn move_selections(&mut self, f: &dyn Fn(&str, &str) -> Option<String>) {
         let mut names = BTreeMap::new();
         for (path, _) in Params::leaf_fields(self.kind) {
-            let Some(PValue::Selection(items)) = self.get(&path) else {
+            let Some(mut v) = self.get(&path).filter(|v| !v.picks().is_empty()).cloned() else {
                 continue;
             };
-            let mut new: Vec<Sel> = Vec::new();
-            for s in items {
+            v.move_picks(&mut |s| {
                 let id = f(&path, s.id()).unwrap_or_else(|| s.id().to_owned());
                 if let Some(n) = self.names.get(s.id()) {
                     names.insert(id.clone(), n.clone());
                 }
-                let s = match s {
-                    Sel::Body(_) => Sel::Body(id),
-                    Sel::Face(_) => Sel::Face(id),
-                    Sel::Edge(_) => Sel::Edge(id),
-                    Sel::Artwork(_) => Sel::Artwork(id),
-                };
-                if !new.contains(&s) {
-                    new.push(s);
-                }
-            }
+                id
+            });
             // The same field with the same kind of value: it fits.
-            let _ = self.set_value(&path, Some(PValue::Selection(new)));
+            let _ = self.set_value(&path, Some(v));
         }
         self.names = names;
     }
@@ -251,7 +243,7 @@ impl Params {
             .map(|v| value::write_value_named(v, &self.names))
     }
 
-    /// Drops names of ids no selection holds.
+    /// Drops names of ids no pick holds.
     fn prune_names(&mut self) {
         if self.names.is_empty() {
             return;
@@ -264,12 +256,13 @@ impl Params {
         self.names.retain(|id, _| held.contains(id));
     }
 
-    /// Every selected entity, in field order.
+    /// Every pick with its field, in field order: the selected entities, and
+    /// what heights are tied to.
     pub fn selections(&self) -> Vec<(String, Sel)> {
         let mut out = Vec::new();
         for (path, _) in Params::leaf_fields(self.kind) {
-            if let Some(PValue::Selection(items)) = self.get(&path) {
-                out.extend(items.iter().map(|s| (path.clone(), s.clone())));
+            if let Some(v) = self.get(&path) {
+                out.extend(v.picks().into_iter().map(|s| (path.clone(), s.clone())));
             }
         }
         out
@@ -303,13 +296,15 @@ impl Params {
             )?;
         }
         for (path, _) in Params::leaf_fields(kind) {
-            if Params::meta(kind, &path).is_some_and(|m| m.kind == FieldKind::Selection) {
+            let holds_picks =
+                |m: &FieldMeta| matches!(m.kind, FieldKind::Selection | FieldKind::Height);
+            if Params::meta(kind, &path).is_some_and(holds_picks) {
                 let mut v = Some(&toml::Value::Table(tp.clone()));
                 for k in path.split('.') {
                     v = v.and_then(|x| x.get(k));
                 }
                 if let Some(v) = v {
-                    p.names.extend(value::selection_names(v));
+                    p.names.extend(value::pick_names(v));
                 }
             }
         }
@@ -365,10 +360,16 @@ fn fits(meta: &FieldMeta, v: &PValue) -> bool {
         (FieldKind::Bool, PValue::Bool(_)) => true,
         (FieldKind::Text, PValue::Enum(_)) => true,
         (FieldKind::Enum(allowed), PValue::Enum(s)) => allowed.contains(&s.as_str()),
-        (FieldKind::Height | FieldKind::XPos, PValue::Height(h)) => {
-            meta.height_refs().contains(&h.reference.as_str())
+        (kind @ (FieldKind::Height | FieldKind::XPos), PValue::Height(h)) => match &h.reference {
+            HeightRef::Named(s) => meta.height_refs().contains(&s.as_str()),
+            HeightRef::Pick(p) => {
+                kind == FieldKind::Height
+                    && matches!(p, Sel::Face(_) | Sel::Edge(_) | Sel::Vertex(_))
+            }
+        },
+        (FieldKind::Selection, PValue::Selection(s)) => {
+            !s.iter().any(|s| matches!(s, Sel::Vertex(_)))
         }
-        (FieldKind::Selection, PValue::Selection(_)) => true,
         (FieldKind::Point, PValue::Point(_)) => true,
         (FieldKind::Points, PValue::Points(_)) => true,
         // Sub-fields were checked when the table was read.

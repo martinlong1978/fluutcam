@@ -615,7 +615,7 @@ fn new_setup_and_toolpaths() {
         .map(|t| t.id.clone())
         .collect();
     assert!(
-        matches!(bottom_of(&s, &ids[0]), Some(PValue::Height(h)) if h.reference == "stock_bottom")
+        matches!(bottom_of(&s, &ids[0]), Some(PValue::Height(h)) if h.named() == Some("stock_bottom"))
     );
     assert_eq!(bottom_of(&s, &ids[1]), None);
 

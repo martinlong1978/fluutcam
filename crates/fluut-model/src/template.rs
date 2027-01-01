@@ -247,8 +247,34 @@ fn standalone(project: &Project, s: &Setup) -> Result<Setup, Diagnostic> {
     Ok(own)
 }
 
+/// The heights that [`save_text`] leaves out because they are tied to the
+/// model, as (toolpath name, field): in the template they have their
+/// defaults, which the user should know (D20 §8).
+pub fn tied_heights(project: &Project, from: Source<'_>) -> Vec<(String, String)> {
+    let toolpaths: Vec<&Toolpath> = match from {
+        Source::Toolpath(id) => project.toolpath(id).map(|(_, t)| t).into_iter().collect(),
+        Source::Setup(id) => project
+            .setup(id)
+            .into_iter()
+            .flat_map(|s| &s.toolpaths)
+            .collect(),
+    };
+    let mut out = Vec::new();
+    for t in toolpaths {
+        for (path, m) in Params::leaf_fields(t.kind()) {
+            let tied = t.params.get(&path).is_some_and(|v| !v.picks().is_empty());
+            if m.kind == FieldKind::Height && tied {
+                out.push((t.name.clone(), path));
+            }
+        }
+    }
+    out
+}
+
 /// Takes the picks of faces, edges and bodies out of a toolpath's table: a
-/// template holds settings, not geometry (spec 03 §3.10.6).
+/// template holds settings, not geometry (spec 03 §3.10.6). A height that
+/// is tied to the model goes with them, whole: an offset from nothing says
+/// nothing.
 fn drop_selections(tp: &mut Table) {
     let Some(kind) = tp
         .get("type")
@@ -261,12 +287,13 @@ fn drop_selections(tp: &mut Table) {
         let Some(Value::Table(group)) = tp.get_mut(g.key()) else {
             continue;
         };
-        group.retain(|k, _| {
+        group.retain(|k, v| {
             let path = format!("{}.{k}", g.key());
-            !matches!(
-                Params::meta(kind, &path).map(|m| m.kind),
-                Some(FieldKind::Selection)
-            )
+            match Params::meta(kind, &path).map(|m| m.kind) {
+                Some(FieldKind::Selection) => false,
+                Some(FieldKind::Height) => !v.get("ref").is_some_and(Value::is_table),
+                _ => true,
+            }
         });
         if group.is_empty() {
             tp.remove(g.key());
@@ -609,6 +636,12 @@ pub fn instantiate(
         for (k, v) in group.iter_mut() {
             let path = format!("{}.{k}", g.key());
             if let Some(m) = Params::meta(kind, &path) {
+                if m.kind == FieldKind::Height && v.get("ref").is_some_and(Value::is_table) {
+                    return Err(fail(format!(
+                        "`{path}` is tied to a model, and a template has none: give a reference \
+                         by name"
+                    )));
+                }
                 evaluate(m, &path, v, &names, tools).map_err(fail)?;
             }
         }

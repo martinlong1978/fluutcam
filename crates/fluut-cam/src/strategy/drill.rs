@@ -150,11 +150,14 @@ impl ToolpathType for Drill {
             let hole: Stack = holes[i];
             let env = HeightEnv {
                 selection: Some((hole.bottom, hole.top)),
-                ..input.env
+                ..input.env.clone()
             };
             let h = p.heights.resolve(&env).map_err(|e| fail(vec![e]))?;
+            // A bottom that is tied to the model is where the user says, and
+            // never another height (design D20 §7).
+            let free = p.heights.bottom.pick().is_none();
             let bottom = match hole.cone_tip {
-                Some(tip) if dr.to_cone_tip && !hole.circle => tip,
+                Some(tip) if dr.to_cone_tip && !hole.circle && free => tip,
                 _ => h.bottom,
             };
             let depth_z = bottom - extra;

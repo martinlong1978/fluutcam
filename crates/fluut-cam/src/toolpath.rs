@@ -351,6 +351,7 @@ fn generate(input: &StrategyInput) -> Result<Generated, CamError> {
     let head = input.monitor.map(crate::collision::Head);
     let inner = StrategyInput {
         monitor: head.as_ref().map(|h| h as &dyn Monitor),
+        env: input.env.clone(),
         ..*input
     };
     let g = ty.generate(&inner)?;
@@ -427,7 +428,7 @@ pub fn prepare(input: &StrategyInput, selection: Option<(f64, f64)>) -> Result<P
     let params = resolve(&tp.params, input.tool, input.material);
     let env = HeightEnv {
         selection,
-        ..input.env
+        ..input.env.clone()
     };
     let heights = params.heights.resolve(&env).ok();
     let cx = ValidateCx {
