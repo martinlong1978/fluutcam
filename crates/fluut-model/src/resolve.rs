@@ -313,7 +313,8 @@ pub struct LinkingGroup {
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Side {
     /// `contour_2d`: outside the outlines and inside the holes, by how the
-    /// closed curves lie in each other (D19 §4.4).
+    /// closed curves lie in each other (D19 §4.4). `chamfer_2d`: where the
+    /// part is not (D20 §6).
     Auto,
     Inside,
     Outside,
@@ -483,7 +484,7 @@ pub struct Trace {
 pub struct Chamfer2d {
     pub chamfer_width: f64,
     pub tip_offset: f64,
-    /// `None`: `outside` for closed chains, `right` for open ones.
+    /// `None`: `auto` for closed chains, `right` for open ones.
     pub side: Option<Side>,
     pub direction: CutDirection,
 }

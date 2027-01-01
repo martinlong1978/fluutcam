@@ -800,6 +800,26 @@ match = "cam.contour_2d.part_cut"
 text = "Two curves are closer together than the tool is wide, or the tool does not fit between them with the stock to leave. Move them apart in the drawing, use a smaller tool, or pick them in separate toolpaths and set each side by hand, then check the simulation."
 
 [[advice]]
+match = "cam.chamfer_2d.side.unclear"
+text = "The side `auto` goes where the part is not. Here the part is on both sides of the edge, on neither, or not on the same side all along. The foot of a wall, an edge that runs into a fillet and an edge of the underside cannot be chamfered from above: take that loop off the picks. If you know that the cut is right, set the side by hand in a toolpath of its own, and check the simulation."
+
+[[advice]]
+match = "cam.chamfer_2d.side.inside"
+text = "Curves that lie in other curves are now cut on their inside, where the older default was outside. Look at the toolpath. If inside is right, set the side to `auto` and the message goes. If not, set `outside`, or put these curves in a toolpath of their own."
+
+[[advice]]
+match = "cam.chamfer_2d.part_cut"
+text = "A wall, a step or another part of the model is so close to the edge that the side of the V tool would cut into it. Use a narrower chamfer, a smaller tip offset or a thinner tool, or take that loop off the picks. If you set the side by hand this is only a warning: look at the simulation before you cut."
+
+[[advice]]
+match = "cam.chamfer_2d.tip_gouge"
+text = "There is not enough room below the edge for the tip of the tool. Make the tip offset smaller, use a narrower chamfer, or a tool with a smaller tip. If you set the side by hand, check that it is the side where the part is not: `auto` finds it."
+
+[[advice]]
+match = "cam.chamfer_2d.offset_empty"
+text = "The loop is smaller than the tool needs, so it gets no chamfer. Use a tool with a smaller tip, or a smaller tip offset."
+
+[[advice]]
 match = "cam.contour_2d.last_pass_loose"
 text = "The first pass through the sheet frees the part, and a finishing, spring or last pass after it would cut a loose part. Set tabs or a skin, or take those passes out."
 

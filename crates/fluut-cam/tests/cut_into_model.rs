@@ -11,7 +11,7 @@ use fluut_cam::{StrategyInput, calculate};
 use fluut_geom::Affine;
 use fluut_model::project::{SetupKind, Toolpath};
 use fluut_model::tools::Tool;
-use support::cam::{Stock, codes, load, named, run, tool, tp};
+use support::cam::{Stock, codes, load, named, run, run_err, tool, tp};
 use support::step::{Profile, Writer};
 
 const CUT: &str = "cam.model.cut_into";
@@ -100,9 +100,22 @@ fn a_path_for_the_control_is_held_with_the_tool_beside_it() {
 fn a_chamfer_is_no_cut_into_the_model_but_its_flank_is() {
     let own = "[passes]\nchamfer_width = 1\n";
     for (next, cut) in [(31.0, true), (45.0, false)] {
-        let t = tp("chamfer_2d", "v90", &format!("{}{own}", picks(4..8)));
+        // With a side that is set it is told.
+        let side = "side = \"outside\"\n";
+        let t = tp("chamfer_2d", "v90", &format!("{}{own}{side}", picks(4..8)));
         let r = run(&two_bosses(next), &t, stock());
-        assert_eq!(codes(&r).contains(&CUT.into()), cut, "{:?}", r.diagnostics);
+        let part_cut = "cam.chamfer_2d.part_cut";
+        for code in [CUT, part_cut] {
+            assert_eq!(codes(&r).contains(&code.into()), cut, "{:?}", r.diagnostics);
+        }
+        // Without one the toolpath stops.
+        let t = tp("chamfer_2d", "v90", &format!("{}{own}", picks(4..8)));
+        if cut {
+            assert_eq!(run_err(&two_bosses(next), &t, stock()), [part_cut]);
+        } else {
+            let auto = run(&two_bosses(next), &t, stock());
+            assert!(auto.result.segments().eq(r.result.segments()));
+        }
     }
 }
 

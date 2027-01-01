@@ -678,8 +678,8 @@ pub(crate) const CHAMFER_2D: &[FieldMeta] = &[
     f(
         "side",
         Passes,
-        Enum(&["inside", "outside", "left", "right"]),
-        Computed("outside (closed chains) or right (open chains)"),
+        Enum(&["auto", "inside", "outside", "left", "right"]),
+        Computed("auto (closed chains) or right (open chains)"),
         R,
         false,
     ),

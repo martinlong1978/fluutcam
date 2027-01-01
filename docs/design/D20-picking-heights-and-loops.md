@@ -1,6 +1,6 @@
 # D20: Picking heights and closed loops
 
-Status: design for #242 (pick a height on the model) and #239 (one picker for closed loops). Steps 1 and 2 of section 10 (tied heights, and the height picker for toolpaths) are built; sections 12.3 and 12.4 say what they do differently from the first text. The rest is not built. Section 11 has the questions for the maintainer.
+Status: design for #242 (pick a height on the model) and #239 (one picker for closed loops). Steps 1 and 2 of section 10 (tied heights, and the height picker for toolpaths) are built, and step 5 for the chamfer (its side `auto`); sections 12.3 to 12.5 say what they do differently from the first text. The rest is not built. Section 11 has the questions for the maintainer.
 
 Spec: 02 §2.1; 03 §3.5, §3.9, §3.10; 04 §4.13; 08 §8.3–8.5; 09 §9.4. These sections, D12b and D15 change with the step that builds the part (section 10).
 
@@ -486,7 +486,7 @@ Steps 1 and 2 are built.
 | 2 | Height picker in the window for toolpaths, and the button in the message of #240 | `fluut-app`: `vm/pick.rs`, `vm/inspector.rs`, `ui/inspector.rs`, `ui/viewport.rs`, `scene.rs`, `vm/ribbon.rs`; i18n, wiki | M | 1 | Low |
 | 3 | Faces that moved: the new pass | `fluut-core/src/reimport.rs`, `linked.rs`, `tests/reimport.rs`, `tests/changed_files.rs` | M | 1 | **High: a wrong match is a wrong height.** Random test first |
 | 4 | Heights of the Setup, and the section view. Closes #242 | `fluut-model`: `project.rs`, `project/*`, `setup.rs`; `fluut-core/src/frame.rs`; `fluut-app`: `vm/setup.rs`, `vm/setup/fixtures.rs`, `vm/section.rs`, `ui/model_tools.rs` | M | 2 | Medium: moves the zero |
-| 5 | Side `auto` by the part in `chamfer_2d`, place in the gouge message, and `contour_2d` after question 5 | `fluut-cam`: new `strategy/part_side.rs`, `strategy/chamfer_2d.rs`, `strategy/contour_2d.rs`; `params/tables.rs`, `resolve.rs` | M | – | Medium |
+| 5 | Side `auto` by the part in `chamfer_2d`, place in the gouge message (built, 12.5), and `contour_2d` after question 5 | `fluut-cam`: new `strategy/part_side.rs`, `strategy/chamfer_2d.rs`, `strategy/contour_2d.rs`; `params/tables.rs`, `resolve.rs` | M | – | Medium |
 | 6 | `loops` with faces, chains and artwork in place of the old fields. Same toolpaths as before | `params/tables.rs`, `resolve.rs`, `validate.rs`; `fluut-cam`: `drive.rs`, `floors.rs`, `copies.rs`, `strategy/{boundary,pocket_2d,optimised_load_2d,contour_2d,chamfer_2d,trace,vcarve,inlay}.rs`; `fluut-core/src/inlay.rs`, `session/model_notes.rs`; test projects, wiki; in the window only the fields that exist, mapped to rows | L | 1, 5 | High: touches every 2D type. Guard: same result as before |
 | 7 | List of loops, and the picker for faces and chains | `fluut-app`: new `vm/loops.rs`, `ui/loops.rs`; `vm/pick.rs`, `ui/viewport.rs`, `vm/ribbon.rs` | M | 2, 6 | Low |
 | 8 | Slice loops without the window | `fluut-cam`: new `slice_loops.rs`, `section.rs`, `drive.rs`; `fluut-core`: `unproven.rs`, `session.rs` | M | 6 | Medium: names of loops |
@@ -582,6 +582,20 @@ What is not as the first text of this design had it:
 - **Right-click during a pick.** The viewport menu does not yet have the entries of the banner.
 - **The banner** covers the top of the viewport. What is under it is reached by turning or zooming the view.
 - **Pick again** for a lost height starts the height pick. The height stays an error until a new one is picked.
+
+### 12.5 Step 5 as built, for the chamfer
+
+`contour_2d` is as it was: question 5 is open. What is not as the first text of this design had it:
+
+- **Where the part is looked at.** 0.05 mm beside the edge, or the machining tolerance if that is more, and not the width of the chamfer. With a wide chamfer the look would go past a thin web or into the next wall. The depth is 0.01 mm below the edge, as in section 6. Where the section cannot be made exactly there, it is tried up to three times as deep.
+- **All along the edge, not at points.** Each piece of the chain is moved aside and cut at the outline of the section, so a short piece of wall beside a long edge is found.
+- **What is further off than that** has its own check: `cam.chamfer_2d.part_cut`. A wall, a step or a neighbour within the reach of the cone is an error where `auto` chose the side, and a warning where the side is set. The gouge checks stay as they were and run too. The check of all 2D types lets cuts pass that are not wider than the chamfer.
+- **Open chains can have `auto`** when it is set. Their default stays `right`.
+- **Another side than before is said.** A project without a side had `outside`. Where that went through, and the tool now goes inside, there is the warning `cam.chamfer_2d.side.inside` until the side is set. That is the case for curves in curves on a Sheet. In a part, `outside` on an opening was the error `tip_gouge`.
+- **A loop too small for the tool** is said (`cam.chamfer_2d.offset_empty`). Before, it was left out without a word.
+- **Messages name the loop by its number** in the order of the picks, and a place. Rows with names come with step 7.
+- **Edges that run into a fillet, and rounded outlines** have the part on both sides just below them. They give the error, also with a large fillet.
+- **Not checked:** on a Sheet there is no part, so nothing says that the cone goes into the shape beside. A piece of a loop in a slot narrower than twice the offset of the axis has no chamfer, and only the whole loop is reported.
 
 ## 13. Challenges
 

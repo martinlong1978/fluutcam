@@ -21,6 +21,7 @@ mod optimised_load_2d;
 mod optimised_load_3d;
 mod over_faces;
 mod parallel;
+mod part_side;
 mod pocket_2d;
 mod pocket_3d;
 mod profiles;

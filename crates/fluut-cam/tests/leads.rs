@@ -610,7 +610,8 @@ fn trace_and_face_beside_a_wall() {
 fn chamfer_2d_beside_a_wall() {
     // The round of a boss whose top edge is chamfered, 8 mm from a higher
     // block. The V tool is a cylinder of its tip here, which errs on the
-    // side of passing.
+    // side of passing. The widest part of it goes 0.6 mm into the block, so the
+    // side is set: with `auto` that is an error.
     let part = Blocks(vec![
         ([0.0, 0.0, 0.0], [20.0, 30.0, 16.0]),
         ([26.0, -10.0, 0.0], [50.0, 40.0, 30.0]),
@@ -624,7 +625,7 @@ fn chamfer_2d_beside_a_wall() {
                 "chamfer_2d",
                 "v90",
                 &format!(
-                    "[geometry]\ndrive_faces = [{}]\n[passes]\nchamfer_width = 1\ndirection = \"{dir}\"\n{}",
+                    "[geometry]\ndrive_faces = [{}]\n[passes]\nside = \"outside\"\nchamfer_width = 1\ndirection = \"{dir}\"\n{}",
                     sides(0),
                     linking(lead, "")
                 ),
