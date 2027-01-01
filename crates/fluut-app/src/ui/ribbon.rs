@@ -15,6 +15,8 @@ use crate::text::tr;
 use crate::vm::Selection;
 use crate::vm::artwork::edit::{self, Act};
 use crate::vm::artwork::select::ArtworkSel;
+use crate::vm::height_pick::{self, HeightRow};
+use crate::vm::pick::PickMode;
 use crate::vm::ribbon::{
     Command, CommandVm, GroupId, GroupVm, MenuAction, MenuItemVm, RibbonCx, RibbonVm, Stage, Target,
 };
@@ -866,6 +868,37 @@ pub(super) fn run(
                 jobs.edit(crate::vm::pick::lower_edit(id, &vm.lower));
             }
         }
+        Command::PickHeight => {
+            let has = |r: &HeightRow| vm.enabled(Command::PickHeightOf(*r));
+            let row = [state.last_height, HeightRow::Bottom];
+            if let Some(row) = row.into_iter().find(has) {
+                start_height_pick(row, vm, jobs, state);
+            }
+        }
+        Command::PickHeightOf(row) => start_height_pick(row, vm, jobs, state),
+        Command::UseHeightNumber(row) => {
+            let number = vm.heights.as_ref().and_then(|h| h.number(row));
+            if let (Selection::Toolpath(id), Some((z, top))) = (&vm.selection, number) {
+                state
+                    .entries
+                    .remove(&format!("{id}/{}/offset", row.field()));
+                jobs.edit(height_pick::number_only(id, row, z, top));
+            }
+        }
+        Command::ShowHeight(row) => {
+            if let Selection::Toolpath(id) = &vm.selection {
+                let on = Some((id.clone(), row));
+                state.display.height = if state.display.height == on { None } else { on };
+            }
+        }
+        Command::ResetHeight(row) => {
+            if let Selection::Toolpath(id) = &vm.selection {
+                state
+                    .entries
+                    .remove(&format!("{id}/{}/offset", row.field()));
+                jobs.edit(crate::vm::inspector::value_edit(id, row.field(), None));
+            }
+        }
         Command::EditMachine => {
             if let (Some(s), Some(_)) = (&jobs.snapshot, &vm.setup) {
                 // The project's machine, which every Setup uses (#95).
@@ -882,6 +915,28 @@ pub(super) fn run(
         Command::NewSetupMenu | Command::AddToolpathMenu | Command::AddFixtureMenu => {}
         _ => {}
     }
+}
+
+/// Starts picking the height of `row` of the selected toolpath on the model.
+/// It ends a pick that runs, and Measure.
+fn start_height_pick(row: HeightRow, vm: &RibbonVm, jobs: &Jobs, state: &mut UiState) {
+    let Selection::Toolpath(id) = &vm.selection else {
+        return;
+    };
+    let Some((_, t)) = (jobs.snapshot.as_ref()).and_then(|s| s.project.toolpath(id)) else {
+        return;
+    };
+    state.last_height = row;
+    state.pick = Some(PickMode::for_height(t.kind(), id, row));
+    state.display.measure = None;
+    state.display.height = None;
+    state.view2d.draw = None;
+    state.selection = Selection::Toolpath(id.clone());
+    // The tab with the row.
+    let tab = fluut_model::Group::ALL
+        .iter()
+        .position(|g| g.key() == "heights");
+    state.inspector_tab = tab.unwrap_or(state.inspector_tab);
 }
 
 /// Does `act` to the selected artwork.

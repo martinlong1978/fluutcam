@@ -19,6 +19,7 @@ mod fit;
 mod flat;
 mod guide;
 mod handles;
+mod height_pick;
 mod help;
 mod history;
 mod icons;
@@ -139,6 +140,8 @@ pub struct UiState {
     pub renaming: Option<browser::Renaming>,
     /// The selection field being picked on the model.
     pub pick: Option<PickMode>,
+    /// The height row that was picked last: what **Pick height** takes.
+    pub last_height: crate::vm::height_pick::HeightRow,
     /// A new project waiting for its unit and machine (#95).
     pub new_project: Option<project::NewProject>,
     /// A close, Open or New waiting for the answer to the unsaved-changes
@@ -260,6 +263,7 @@ impl Default for UiState {
             go_to: None,
             renaming: None,
             pick: None,
+            last_height: Default::default(),
             new_project: None,
             pending: None,
             closing: false,
@@ -746,6 +750,7 @@ impl FluutApp {
             || self.ui.palette.is_some()
             || self.ui.renaming.is_some()
             || self.ui.pick.is_some()
+            || display.height.is_some()
             || display.measure.is_some()
             || display.section.as_ref().is_some_and(|s| s.picking))
     }
@@ -766,6 +771,11 @@ impl FluutApp {
     /// One tool on the model at a time: a field's pick ends Measure and a
     /// section's face pick. Esc ends a section's face pick, else Measure.
     fn keep_display(&mut self, ctx: &egui::Context) {
+        // A height that is shown goes with its toolpath.
+        let shown = self.ui.display.height.as_ref().map(|(t, _)| t.clone());
+        if shown.is_some_and(|t| self.ui.selection != Selection::Toolpath(t)) {
+            self.ui.display.height = None;
+        }
         let d = &mut self.ui.display;
         if self.ui.pick.is_some() {
             d.measure = None;
@@ -775,7 +785,8 @@ impl FluutApp {
             return;
         }
         let picking = d.section.as_ref().is_some_and(|s| s.picking);
-        if (!picking && d.measure.is_none()) || ctx.egui_wants_keyboard_input() {
+        let nothing = !picking && d.measure.is_none() && d.height.is_none();
+        if nothing || ctx.egui_wants_keyboard_input() {
             return;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
@@ -784,7 +795,8 @@ impl FluutApp {
                     s.picking = false;
                     s.refused = None;
                 }
-                None => d.measure = None,
+                None if d.measure.is_some() => d.measure = None,
+                None => d.height = None,
             }
         }
     }

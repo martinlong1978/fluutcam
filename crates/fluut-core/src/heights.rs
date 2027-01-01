@@ -8,7 +8,7 @@
 //! here is a height that was measured, or an error that stops the toolpath.
 
 use crate::linked::BrokenPick;
-use crate::names::what;
+use crate::names::{height_name, what};
 use crate::prints::places;
 use crate::session::Session;
 use crate::unproven::UnprovenPicks;
@@ -16,7 +16,9 @@ use fluut_cam::geometry::BodyGeom;
 use fluut_cam::level::{self, NoHeight};
 use fluut_geom::Affine;
 use fluut_model::Diagnostic;
-use fluut_model::params::{Params, Sel};
+use fluut_model::document::Outcome;
+use fluut_model::edit::{Edit, EditError};
+use fluut_model::params::{HeightSpec, Params, Sel, height_toml};
 use fluut_model::picks::PickKey;
 use fluut_model::project::{SetupKind, StockSpec, Toolpath};
 use fluut_model::setup::ResolvedSetup;
@@ -50,6 +52,32 @@ pub(crate) fn row(field: &str) -> &str {
 }
 
 impl Session {
+    /// Ties the height `field` of toolpath `t` to `sel`, which the user has
+    /// just pointed at, with no offset: one undo step. The pick gets its
+    /// name and its fingerprint from the loaded model, also when a lost or
+    /// unproven pick of that row had the same number.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::apply`].
+    pub fn pick_height(&mut self, t: &str, field: &str, sel: &Sel) -> Result<Outcome, EditError> {
+        let name = height_name(self.store.bodies(), sel.id());
+        let value = height_toml(&HeightSpec::tied(sel.clone(), 0.0), name.as_deref());
+        let set = Edit::set_toolpath_field(t, field, Some(&value));
+        let key = PickKey {
+            owner: t.to_owned(),
+            field: field.to_owned(),
+            id: sel.id().to_owned(),
+        };
+        let label = set.label();
+        let mut edits = vec![set];
+        edits.extend(
+            self.print_now(sel.id())
+                .map(|p| Edit::SetPrints(vec![(key, p)])),
+        );
+        self.apply_as_is(Edit::Group { label, edits })
+    }
+
     /// The heights that the rows of toolpath `t` are tied to, in the work
     /// frame of its Setup `s`, in which `to_work` puts the model. Nothing in
     /// a rotary Setup, whose heights are radii, and on a Sheet, which has no

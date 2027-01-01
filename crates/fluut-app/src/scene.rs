@@ -926,7 +926,7 @@ pub fn snap_points(g: &SetupGeometry) -> Vec<[f64; 3]> {
 
 /// For each edge of a mesh body, whether it is drawn: the borders of its
 /// faces, as a user picks them, and the creases that end inside one.
-fn drawn_edges(b: &BrepBody) -> Vec<bool> {
+pub(crate) fn drawn_edges(b: &BrepBody) -> Vec<bool> {
     let mut out = border_edges(b);
     let mut first: Vec<Option<Vec3>> = vec![None; b.edges.len()];
     for face in &b.faces {

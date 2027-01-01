@@ -199,11 +199,20 @@ fn a_tied_height_in_the_window() {
     h.get_by_label("This toolpath is broken");
     h.get_by_label(&format!(
         "Bottom is tied to the face F2:floor, which is not in the model any more. It was at Z \
-         {z:.3} mm. Calculate and Post refuse this toolpath until you choose another reference \
-         for Bottom."
+         {z:.3} mm. Calculate and Post refuse this toolpath until you pick it again or choose \
+         another reference for Bottom."
     ));
-    assert!(h.query_by_label("Pick again").is_none());
     assert_eq!(shown(&h).as_deref(), Some("Face, height not known"));
+    // Pick again starts the height pick, and the height stays an error until
+    // a new one is picked.
+    h.get_by_label("Pick again").click();
+    h.run_steps(3);
+    let mode = app(&mut h).ui.pick.clone().unwrap();
+    assert_eq!(mode.path, "heights.bottom");
+    assert!(mode.height.is_some());
+    assert_eq!(snap(&mut h).broken["t1"].len(), 1);
+    app(&mut h).ui.pick = None;
+    h.run_steps(3);
     super::editing::choose(&mut h, "Bottom", "Model bottom");
     until(&mut h, |s| s.broken.is_empty());
     h.run_steps(3);

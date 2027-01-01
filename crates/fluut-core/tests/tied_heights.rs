@@ -611,6 +611,40 @@ fn an_edit_of_a_lost_height_leaves_it_lost() {
     }
 }
 
+/// A pick that the user makes is proven: also when it is the number of a
+/// pick that was lost or unproven. It is one undo step.
+#[test]
+fn a_height_picked_by_the_user_is_proven() {
+    let p = plate();
+    let (mut s, d) = project("pickit", "part.step", &p.bytes(File::Step, &IN_ORDER));
+    let t = facing(&mut s, "Face");
+    setup(&mut s, "zero", "{ method = \"stock_top_corner\" }");
+    let sel = thing_of(&s, &p, "f-", Part::Floor(0));
+    s.pick_height(&t, BOTTOM, &sel).unwrap();
+    assert!((lowest(&mut s, &t) + 8.0).abs() < 1e-6);
+    s.undo().unwrap();
+    assert!(
+        s.project
+            .toolpath(&t)
+            .unwrap()
+            .1
+            .params
+            .get(BOTTOM)
+            .is_none()
+    );
+    s.redo().unwrap();
+    close(s);
+    let mut q = p.clone();
+    q.floors[0] = Some(9.0);
+    std::fs::write(d.join("part.step"), q.bytes(File::Step, &IN_ORDER)).unwrap();
+    let mut s = open(&d);
+    stopped(&mut s, &t, UNPROVEN);
+    s.pick_height(&t, BOTTOM, &sel).unwrap();
+    assert!((lowest(&mut s, &t) + 11.0).abs() < 1e-6);
+    s.undo().unwrap();
+    stopped(&mut s, &t, UNPROVEN);
+}
+
 /// An update finds the floor again by its name: one step that says so, and
 /// the height follows.
 #[test]

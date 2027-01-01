@@ -51,6 +51,9 @@ pub enum Widget {
     Bool,
     /// A reference and an offset. `refs` are `(value, label)`.
     Height {
+        /// The height that the row comes to, in words: `Z -15.000`. None
+        /// where it is not known, as for `Selection`.
+        z: Option<String>,
         refs: Vec<(String, String)>,
         /// Empty for a height that is tied to the model.
         reference: String,
@@ -286,27 +289,23 @@ fn point_text(p: &[Num; 3]) -> String {
 /// What a height is tied to, in words: `Face at Z -15.000`, with the Z if it
 /// is known.
 fn tied_text(sel: &Sel, z: Option<f64>, unit: DisplayUnit) -> String {
-    let what = tr(match sel {
-        Sel::Edge(_) => "height-tied-edge",
-        Sel::Vertex(_) => "height-tied-vertex",
-        _ => "height-tied-face",
-    });
+    let what = crate::vm::height_pick::what(sel);
     match z {
-        Some(z) => {
-            // To the thousandth of a millimetre; never "-0.000".
-            let z = z / display(FieldKind::Length, unit).1;
-            let (places, least) = match unit {
-                DisplayUnit::Mm => (3, 5e-4),
-                DisplayUnit::Inch => (4, 5e-5),
-            };
-            let z = if z.abs() < least { 0.0 } else { z };
-            tr_args(
-                "height-tied",
-                &[("what", &what), ("z", &format!("{z:.places$}"))],
-            )
-        }
+        Some(z) => tr_args("height-tied", &[("what", &what), ("z", &z_text(z, unit))]),
         None => tr_args("height-tied-unknown", &[("what", &what)]),
     }
+}
+
+/// A Z of `z` mm in the project's unit: to the thousandth of a millimetre,
+/// and never "-0.000".
+pub fn z_text(z: f64, unit: DisplayUnit) -> String {
+    let z = z / display(FieldKind::Length, unit).1;
+    let (places, least) = match unit {
+        DisplayUnit::Mm => (3, 5e-4),
+        DisplayUnit::Inch => (4, 5e-5),
+    };
+    let z = if z.abs() < least { 0.0 } else { z };
+    format!("{z:.places$}")
 }
 
 /// A height and its offset; `z` is that of what it is tied to.
@@ -369,12 +368,21 @@ struct Cx<'a> {
     on_sheet: bool,
     /// The heights that are tied to the model ([`Snapshot::tied`]).
     tied: Option<&'a BTreeMap<String, f64>>,
+    /// What each height comes to ([`Snapshot::heights`]).
+    heights: Option<&'a BTreeMap<String, f64>>,
+    /// Heights are radii.
+    rotary: bool,
 }
 
 impl Cx<'_> {
     /// The Z of what the height `path` is tied to.
     fn tied_z(&self, path: &str) -> Option<f64> {
         self.tied?.get(path).copied()
+    }
+
+    /// What the height `path` comes to.
+    fn row_z(&self, path: &str) -> Option<f64> {
+        self.heights?.get(path).copied()
     }
 
     /// Whether field `path` of a toolpath on a Sheet has to be given: a depth
@@ -472,7 +480,17 @@ impl Cx<'_> {
                 let reference = named.unwrap_or_default().to_owned();
                 let pick = h.as_ref().and_then(HeightSpec::pick);
                 let tied = pick.map(|p| tied_text(p, self.tied_z(path), self.unit));
+                let rotary = self.rotary;
+                let z = self.row_z(path).map(|z| {
+                    let id = if rotary {
+                        "height-at-radius"
+                    } else {
+                        "height-at"
+                    };
+                    tr_args(id, &[("z", &z_text(z, self.unit))])
+                });
                 Widget::Height {
+                    z,
                     refs: m
                         .height_refs()
                         .iter()
@@ -593,6 +611,7 @@ impl InspectorVm {
                     // The Setup's material may be inherited (#113).
                     let resolved = fluut_model::setup::resolve_setup(&s.project, &setup.id).ok();
                     let on_sheet = (resolved.as_ref()).is_some_and(|r| r.kind == SetupKind::Sheet);
+                    let rotary = (resolved.as_ref()).is_some_and(|r| r.kind == SetupKind::Rotary);
                     let material = resolved.and_then(|r| r.material);
                     let cx = Cx {
                         tp,
@@ -601,6 +620,8 @@ impl InspectorVm {
                         unit,
                         on_sheet,
                         tied: s.tied.get(&tp.id),
+                        heights: s.heights.get(&tp.id),
+                        rotary,
                     };
                     InspectorVm::Toolpath(toolpath_vm(&cx, s, &setup.name))
                 }

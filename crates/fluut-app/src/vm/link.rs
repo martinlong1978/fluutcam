@@ -248,7 +248,7 @@ pub struct BrokenRow {
     pub field: String,
     pub id: String,
     pub text: String,
-    /// What a height was tied to: another reference is chosen in its row.
+    /// What a height was tied to.
     pub height: bool,
 }
 

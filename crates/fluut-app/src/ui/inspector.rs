@@ -10,13 +10,15 @@ use crate::dialogs::Dialogs;
 use crate::jobs::Edit;
 use crate::jobs::Jobs;
 use crate::text::{tr, tr_args};
+use crate::vm::Selection;
 use crate::vm::artwork::pick_text;
+use crate::vm::height_pick::HeightRow;
 use crate::vm::inspector::{
     BodyVm, DiagVm, FieldVm, InspectorVm, ToolChoiceVm, ToolpathVm, Widget, number_edit,
     points_edit, tool_edit, value_edit,
 };
 use crate::vm::pick::{PickMode, SetupPick, clear_edit, remove_edit};
-use crate::vm::ribbon::{Command, Target};
+use crate::vm::ribbon::{Command, MenuAction, MenuItemVm, RibbonVm, Target};
 use crate::vm::setup::{GroupVm, INHERIT, RowVm, RowWidget, SetupVm, reset_edit};
 use eframe::egui;
 use fluut_model::{Group, PValue, Sel};
@@ -223,15 +225,11 @@ pub(super) fn title(
 const MORE: egui::Vec2 = egui::vec2(24.0, 20.0);
 const DOT: f32 = 1.75;
 
-/// **⋯**: the context menu that the object has in the Browser (#27, #227),
-/// from the same list and run by the same code.
-fn more_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
-    let (jobs, state, dialogs) = run_with;
+/// A **⋯** button named `name`: three dots, which the font does not have as
+/// a letter.
+fn dots(ui: &mut egui::Ui, id: egui::Id, name: String) -> egui::Response {
     let (_, rect) = ui.allocate_space(MORE);
-    // A fixed id, so the menu stays open whatever is drawn before it.
-    let id = egui::Id::new("inspector_more");
     let r = ui.interact(rect, id, egui::Sense::click());
-    let name = tr("inspector-more");
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name));
     let visuals = ui.style().interact(&r);
     if r.hovered() || r.has_focus() {
@@ -247,13 +245,96 @@ fn more_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dia
         let at = rect.center() + egui::vec2(i * 3.0 * DOT, 0.0);
         ui.painter().circle_filled(at, DOT, visuals.fg_stroke.color);
     }
+    r.on_hover_text(name)
+}
+
+/// The line under a height: **Pick**, what the row comes to and its **⋯**.
+fn height_line(
+    ui: &mut egui::Ui,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
+    tp: &str,
+    row: HeightRow,
+    z: Option<&str>,
+) {
+    let (jobs, state, dialogs) = run_with;
+    let selection = Selection::Toolpath(tp.to_owned());
+    let vm = super::ribbon::vm_for(jobs, state, &selection);
+    let mut chosen = None;
+    ui.horizontal(|ui| {
+        // A Sheet has no model to pick on.
+        let pick = Command::PickHeightOf(row);
+        if vm.offered(pick) {
+            let item = vm.item(pick);
+            let on = (state.pick.as_ref())
+                .is_some_and(|p| p.toolpath == tp && p.height_row() == Some(row));
+            let button = egui::Button::new(tr("pick-start")).selected(on);
+            if ui
+                .add_enabled(item.enabled, button)
+                .on_hover_text(&item.tooltip)
+                .on_disabled_hover_text(&item.tooltip)
+                .clicked()
+            {
+                chosen = Some(MenuAction::Run(pick));
+            }
+        }
+        if let Some(z) = z {
+            ui.label(z);
+        }
+        if vm.offered(pick) {
+            let id = egui::Id::new(("height_more", tp, row.field()));
+            let name = tr_args(
+                "inspector-height-more",
+                &[(
+                    "height",
+                    &row.name(vm.heights.as_ref().and_then(|h| h.kind)),
+                )],
+            );
+            let r = dots(ui, id, name);
+            egui::Popup::menu(&r).show(|ui| {
+                let commands = [
+                    pick,
+                    Command::UseHeightNumber(row),
+                    Command::ShowHeight(row),
+                    Command::ResetHeight(row),
+                ];
+                let items: Vec<MenuItemVm> = commands.map(|c| menu_entry(&vm, c)).into();
+                if let Some(a) = super::ribbon::menu_items(ui, &items) {
+                    chosen = Some(a);
+                }
+            });
+        }
+    });
+    if let Some(a) = chosen {
+        super::ribbon::run_action(&a, &vm, jobs, state, dialogs);
+    }
+}
+
+/// `c` as an entry of a menu.
+fn menu_entry(vm: &RibbonVm, c: Command) -> MenuItemVm {
+    let item = vm.item(c);
+    MenuItemVm {
+        label: item.label,
+        tooltip: item.tooltip,
+        enabled: item.enabled,
+        checked: item.checked,
+        badge: None,
+        action: MenuAction::Run(c),
+    }
+}
+
+/// **⋯**: the context menu that the object has in the Browser (#27, #227),
+/// from the same list and run by the same code.
+fn more_commands(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs)) {
+    let (jobs, state, dialogs) = run_with;
+    // A fixed id, so the menu stays open whatever is drawn before it.
+    let id = egui::Id::new("inspector_more");
+    let r = dots(ui, id, tr("inspector-more"));
     // Opened with a key, the menu takes the keyboard.
     let take = id.with("take_focus");
     if r.clicked() {
         let key = !r.clicked_by(egui::PointerButton::Primary);
         ui.data_mut(|d| d.insert_temp(take, key));
     }
-    let r = r.on_hover_text(name);
     egui::Popup::menu(&r).show(|ui| {
         let selection = state.selection.clone();
         let vm = super::ribbon::vm_for(jobs, state, &selection);
@@ -275,6 +356,19 @@ fn answers(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs))
     let mut all = Vec::new();
     all.extend((!vm.unproven.is_empty()).then_some(Command::ConfirmPicks));
     all.extend((!vm.lower.is_empty()).then_some(Command::PickLower));
+    // A chain of edges at several heights says nothing about the depth
+    // (#240): the height it asks for can be picked.
+    if let (Selection::Toolpath(id), Some(s)) = (&selection, &jobs.snapshot) {
+        for d in s.diagnostics(id) {
+            let row = d.field.as_deref().and_then(HeightRow::of_field);
+            if d.code == "cam.geometry.chain_heights"
+                && let Some(c) = row.map(Command::PickHeightOf)
+                && !all.contains(&c)
+            {
+                all.push(c);
+            }
+        }
+    }
     if !all.is_empty() {
         super::ribbon::command_row(ui, &vm, &all, (jobs, state, dialogs));
     }
@@ -284,7 +378,7 @@ fn answers(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs))
 /// tools has its own.
 fn add_tool(ui: &mut egui::Ui, run_with: (&mut Jobs, &mut UiState, &mut Dialogs), id: &str) {
     let (jobs, state, dialogs) = run_with;
-    let selection = crate::vm::Selection::Toolpath(id.to_owned());
+    let selection = Selection::Toolpath(id.to_owned());
     let vm = super::ribbon::vm_for(jobs, state, &selection);
     super::ribbon::command_row(ui, &vm, &[Command::AddTool], (jobs, state, dialogs));
 }
@@ -701,7 +795,7 @@ fn toolpath(
     if !state.display.draws_row(&t.id) {
         ui.label(egui::RichText::new(tr("toolpath-hidden")).color(c(p.weak_text)));
     }
-    super::linked::broken_banner(ui, jobs, state, &t.id);
+    super::linked::broken_banner(ui, (jobs, state, dialogs), &t.id);
     for d in &t.general {
         if d.places.is_empty() {
             diag(ui, d);
@@ -754,7 +848,7 @@ fn toolpath(
             .min_col_width(110.0)
             .show(ui, |ui| {
                 for f in tab.fields.iter().filter(|f| f.visible) {
-                    field(ui, jobs, state, &t.id, f, p);
+                    field(ui, (jobs, state, dialogs), &t.id, f, p);
                 }
             });
     });
@@ -810,12 +904,12 @@ pub(super) fn tool_picker(
 
 fn field(
     ui: &mut egui::Ui,
-    jobs: &mut Jobs,
-    state: &mut UiState,
+    run_with: (&mut Jobs, &mut UiState, &mut Dialogs),
     tp: &str,
     f: &FieldVm,
     p: &Palette,
 ) {
+    let (jobs, state, dialogs) = run_with;
     let label = ui
         .horizontal(|ui| {
             let label = ui.label(&f.label);
@@ -858,6 +952,7 @@ fn field(
                 }
             }
             Widget::Height {
+                z: _,
                 refs,
                 reference,
                 tied,
@@ -894,6 +989,9 @@ fn field(
                 ui.label(&f.value).on_hover_text(tr("inspector-read-only"));
             }
         });
+        if let (Widget::Height { z, .. }, Some(row)) = (&f.widget, HeightRow::of_field(&f.path)) {
+            height_line(ui, (jobs, state, dialogs), tp, row, z.as_deref());
+        }
         let picked = matches!(f.widget, Widget::Selection { .. });
         if f.set && !picked && f.widget != Widget::ReadOnly {
             let reset =

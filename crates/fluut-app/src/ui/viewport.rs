@@ -24,8 +24,9 @@ use crate::vm::artwork::drag::Grip;
 use crate::vm::artwork::draw::Tool;
 use crate::vm::artwork::select::{Click, clicked, menu_on, plug_of};
 use crate::vm::artwork::{name_of, selected_text};
+use crate::vm::height_pick::{self, HeightHit};
 use crate::vm::measure::{MeasurePick, MeasureState, MeasureVm, nearest_point};
-use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight};
+use crate::vm::pick::{PickMode, SetupPick, edge_sel, highlight, light};
 use crate::vm::playback::StockColour;
 use crate::vm::ribbon::{RibbonCx, RibbonVm, Stage, Target};
 use crate::vm::setup::sheet;
@@ -69,6 +70,9 @@ pub struct ViewportState {
     tinted: Option<TintKey>,
     /// Where the pointer was for the last hover pick.
     hover_at: Option<Pos2>,
+    /// The line at a height that is picked or shown, and what it was made
+    /// from: the scene, the height and the hidden faces.
+    height_line: Option<HeightLine>,
     /// The handle being dragged.
     pub(super) handle_drag: Option<super::handles::HandleDrag>,
     /// Where each handle was drawn last frame, in screen points.
@@ -108,6 +112,7 @@ type TintKey = (
     Option<PickMode>,
     Option<MeasureState>,
     Option<u32>,
+    Option<(String, height_pick::HeightRow)>,
 );
 
 impl std::fmt::Debug for ViewportState {
@@ -139,6 +144,7 @@ impl ViewportState {
             drawn: None,
             tinted: None,
             hover_at: None,
+            height_line: None,
             place_marks: Vec::new(),
             handle_drag: None,
             handle_marks: Vec::new(),
@@ -149,6 +155,45 @@ impl ViewportState {
             sim: SimShown::default(),
         }
     }
+}
+
+type HeightLine = ((usize, u64, Vec<bool>), Vec<[f32; 3]>);
+
+impl ViewportState {
+    /// The line at a height that is drawn now, pairs of points, for tests.
+    pub fn height_points(&self) -> &[[f32; 3]] {
+        self.height_line.as_ref().map_or(&[], |l| &l.1)
+    }
+}
+
+/// What a height pick finds at `pos`: a corner that is near, else the face or
+/// edge under the pointer. It need not have a height.
+#[expect(clippy::too_many_arguments)]
+fn height_under(
+    r: &mut Renderer,
+    rs: &egui_wgpu::RenderState,
+    frame: &FrameState,
+    (snap, scene): (&Snapshot, Option<&SetupScene>),
+    mode: &PickMode,
+    hidden: &std::collections::BTreeSet<String>,
+    rect: Rect,
+    (pos, ppp): (Pos2, f32),
+) -> Option<Sel> {
+    let size = glam::Vec2::new(rect.width(), rect.height());
+    let local = pos - rect.min;
+    let at = glam::Vec2::new(local.x, local.y);
+    let corner = mode.source(snap).zip(scene).and_then(|(m, sc)| {
+        height_pick::corner_at(m, sc, hidden, frame.section, &frame.camera, size, at)
+    });
+    if let Some(c) = corner {
+        return Some(Sel::Vertex(c.id.clone()));
+    }
+    let px = local * ppp;
+    let (x, y) = (px.x as u32, px.y as u32);
+    entity(
+        scene,
+        r.pick_masked(&rs.device, &rs.queue, frame, x, y, pick_mask(mode)),
+    )
 }
 
 /// What a pick means in a pick mode.
@@ -739,6 +784,7 @@ pub fn show(
             if on_sheet {
                 super::flat::switch(ui, jobs, state, rect);
             }
+            super::height_pick::banner(ui, jobs, state, rect);
             super::model_tools::panels(ui, jobs, state, rect);
         }
         return;
@@ -865,7 +911,28 @@ pub fn show(
     if triad.hover.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    if let Some(mode) = state.pick.as_mut() {
+    if let Some(mode) = state.pick.as_mut().filter(|m| m.height.is_some()) {
+        // Also when the model or the camera moved under a pointer that rests.
+        let under = pointer.and_then(|pos| {
+            let at = (pos, ppp);
+            let scene = scene.map(|s| &**s);
+            let hidden = &state.display.hidden;
+            let on = (&*snap, scene);
+            if pointer == vs.hover_at && vs.drawn == Some(frame) {
+                return mode.height.as_ref()?.hover.as_ref().map(|h| h.sel.clone());
+            }
+            height_under(r, rs, &frame, on, mode, hidden, rect, at)
+        });
+        vs.hover_at = pointer;
+        let hit = under.and_then(|sel| {
+            let z = mode.source(&snap)?.height(&sel).ok()?;
+            Some(HeightHit { sel, z })
+        });
+        mode.hover = hit.as_ref().map(|h| h.sel.clone());
+        if let Some(pick) = mode.height.as_mut() {
+            pick.hover = hit;
+        }
+    } else if let Some(mode) = state.pick.as_mut() {
         if pointer != vs.hover_at {
             vs.hover_at = pointer;
             // An axis of the triad under the pointer hides the model.
@@ -910,11 +977,20 @@ pub fn show(
         state.pick.clone(),
         tool_measure.clone(),
         tool_face,
+        state.display.height.clone(),
     );
     if vs.tinted.as_ref() != Some(&key) {
         let mut h = scene.map_or_else(Default::default, |s| {
             highlight(&snap, s, &state.selection, state.pick.as_ref())
         });
+        // **Show on the model** lights what the row is tied to.
+        if state.pick.is_none()
+            && let (Some((t, row)), Some(sc)) = (&state.display.height, scene)
+            && let Some((_, t)) = snap.project.toolpath(t)
+            && let Some(sel) = height_pick::local(&t.params, *row).and_then(|h| h.pick())
+        {
+            light(sc, sel, &mut h);
+        }
         // Measure's picks and what is under the pointer (#61).
         if let Some(m) = &tool_measure {
             h.faces.clear();
@@ -972,6 +1048,13 @@ pub fn show(
             && let Some(mode) = state.pick.as_mut()
         {
             if let Some(e) = mode.hit_axis(&snap, dir) {
+                jobs.edit(e);
+            }
+        } else if let Some(mode) = state.pick.as_mut().filter(|m| m.height.is_some()) {
+            let on = (&*snap, scene.map(|s| &**s));
+            let hidden = &state.display.hidden;
+            let under = height_under(r, rs, &frame, on, mode, hidden, rect, (pos, ppp));
+            if let Some(e) = under.and_then(|sel| mode.hit(&snap, &sel)) {
                 jobs.edit(e);
             }
         } else if let Some(mode) = state.pick.as_mut() {
@@ -1129,6 +1212,49 @@ pub fn show(
         painter.circle_stroke(q, 9.0, Stroke::new(2.5, c(brand::RED)));
     }
     super::places::draw(&painter, vs, state, &snap, rect);
+    // A height that is picked or shown: the line at it, the number beside
+    // the pointer and the ring round a corner (D20 §3.2).
+    let mode = state.pick.as_ref().filter(|m| m.height.is_some());
+    let hover = mode.and_then(|m| m.height.as_ref()?.hover.clone());
+    let shown = state.display.height.as_ref().and_then(|(t, row)| {
+        let z = snap.heights.get(t)?.get(row.field())?;
+        Some((t, *row, *z))
+    });
+    let z = match mode {
+        Some(_) => hover.as_ref().map(|h| h.z),
+        None => shown.map(|(_, _, z)| z),
+    };
+    match (z, scene) {
+        (Some(z), Some(sc)) => {
+            let key = (scene_key, z.to_bits(), hidden_faces.clone());
+            if vs.height_line.as_ref().is_none_or(|(k, _)| *k != key) {
+                let points = height_pick::line_at(sc, &hidden_faces, z);
+                vs.height_line = Some((key, points));
+            }
+        }
+        _ => vs.height_line = None,
+    }
+    super::height_pick::line(&painter, &px, vs.height_points());
+    // The corner that is pointed at, and the one that the row is tied to.
+    let ringed = mode.and_then(|m| Some((m, m.current(&snap).pop()?, false)));
+    let pointed = mode
+        .zip(hover.as_ref())
+        .map(|(m, h)| (m, h.sel.clone(), true));
+    for (m, sel, over) in ringed.into_iter().chain(pointed) {
+        let at = super::height_pick::corner_of(m, &snap, &sel);
+        if let Some(q) = at.and_then(|c| px(glam::Vec3::from(c.at))) {
+            super::height_pick::ring(&painter, q, over);
+        }
+    }
+    let unit = snap.project.units;
+    if let (Some(pos), Some(h)) = (pointer, &hover) {
+        super::height_pick::number(&painter, pos, h.z, unit);
+    } else if mode.is_none()
+        && let (Some((_, _, z)), Some(q)) = (shown, vs.height_points().first())
+        && let Some(q) = px(glam::Vec3::from(*q))
+    {
+        super::height_pick::number(&painter, q, z, unit);
+    }
     // Measure's points and its dimension line (#61).
     if let (Some(m), Some(sc)) = (&tool_measure, scene) {
         measure_overlay(&painter, &px, m, sc, snap.project.units);
@@ -1151,8 +1277,11 @@ pub fn show(
         }
         None => full,
     };
-    // In pick mode: what is being picked, and how to leave.
-    if let Some(mode) = &state.pick {
+    // In pick mode: what is being picked, and how to leave. A height pick
+    // has a banner with controls.
+    super::height_pick::banner(ui, jobs, state, rect);
+    if state.pick.as_ref().is_some_and(|m| m.height.is_some()) {
+    } else if let Some(mode) = &state.pick {
         let (field, banner_id) = match &mode.setup {
             Some((_, role)) => (
                 tr(role.label_id()),

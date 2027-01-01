@@ -202,6 +202,13 @@ pub enum Edit {
         owner: String,
         seen: Vec<fluut_core::UnprovenPicks>,
     },
+    /// A height that the user pointed at on the model (#242): tied to `sel`,
+    /// which is thereby proven, with no offset.
+    PickHeight {
+        toolpath: String,
+        field: String,
+        sel: fluut_model::Sel,
+    },
 }
 
 impl Edit {

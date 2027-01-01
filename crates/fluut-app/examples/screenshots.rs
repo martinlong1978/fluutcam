@@ -43,6 +43,7 @@ use fluut_app::ui::Tab;
 use fluut_app::vm::Selection;
 use fluut_app::vm::artwork::drag::Grip;
 use fluut_app::vm::artwork::select::ArtworkSel;
+use fluut_app::vm::height_pick::HeightRow;
 use fluut_app::vm::measure::MeasurePick;
 use fluut_app::vm::pick::{PickMode, SetupPick};
 use fluut_app::vm::section::{SectionPlane, model_bounds};
@@ -260,10 +261,47 @@ const SHOTS: &[Shot] = &[
         },
     },
     Shot {
+        name: "height-pick",
+        shows: "A height tied to the floor of a pocket, with Show on the model: the line at the height, the tinted face and the Pick buttons of the Heights tab",
+        crop: None,
+        run: |r| {
+            r.app().ui.inspector_tab = 2;
+            r.h.run_steps(3);
+            r.h.get_all_by_label("Pick")
+                .last()
+                .expect("a Pick button")
+                .click();
+            r.h.run_steps(3);
+            // The floor of the pocket: the level face below the top.
+            let snap = r.app().jobs.snapshot.clone().expect("a project is open");
+            let source = &snap.pick_sources["s1"];
+            let mut level: Vec<_> = (snap.scenes["s1"].faces.iter())
+                .filter_map(|f| {
+                    let sel = fluut_model::Sel::Face(f.clone());
+                    source.height(&sel).ok().map(|z| (z, sel))
+                })
+                .collect();
+            level.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let top = level[0].0;
+            let (_, floor) = level.into_iter().find(|x| x.0 < top).expect("a floor");
+            let mode = r.app().ui.pick.as_mut().expect("pick mode");
+            let edit = mode.hit(&snap, &floor).expect("the floor is level");
+            r.edit(edit);
+            let tp = snap.project.setups[0].toolpaths.last().expect("the pocket");
+            r.app().ui.pick = None;
+            r.app().ui.display.height = Some((tp.id.clone(), HeightRow::Bottom));
+            r.h.run_steps(3);
+        },
+    },
+    Shot {
         name: "pick-mode",
         shows: "Pick mode on the model: the banner, the picked faces tinted, and the selection list in the inspector",
         crop: None,
         run: |r| {
+            // The height of the shot before is not part of this picture.
+            r.app().ui.display.height = None;
+            r.click("Undo");
+            r.settle();
             r.app().ui.inspector_tab = 1;
             r.h.run_steps(3);
             r.h.get_all_by_label("Pick")
