@@ -589,6 +589,7 @@ link-report-none = No toolpath picks a named face or edge of this model.
 link-report-unmatched = { $id } ({ $field } of { $owner }) is not in the new file; the selection is kept.
 link-report-what-face = face
 link-report-what-edge = edge
+link-report-what-corner = corner
 link-report-outcome-exact = Found
 link-report-outcome-merged = Merged
 link-report-outcome-split = Split
@@ -605,6 +606,8 @@ link-report-show = Show
 link-report-close = Close
 broken-title = This toolpath is broken
 broken-text = The { $what } { $name } of { $field } is not in the model any more. Calculate and Post refuse this toolpath until you pick it again.
+broken-height = { $field } is tied to the { $what } { $name }, which is not in the model any more. Calculate and Post refuse this toolpath until you choose another reference for { $field }.
+broken-height-was = { $field } is tied to the { $what } { $name }, which is not in the model any more. It was at Z { $z } mm. Calculate and Post refuse this toolpath until you choose another reference for { $field }.
 broken-pick-again = Pick again
 
 # Inspector
@@ -654,6 +657,12 @@ height-ref-stock_left = Stock left
 height-ref-stock_right = Stock right
 height-ref-model_left = Model left
 height-ref-model_right = Model right
+# A height that is tied to the model: what to, and its height in the Setup.
+height-tied = { $what } at Z { $z }
+height-tied-unknown = { $what }, height not known
+height-tied-face = Face
+height-tied-edge = Edge
+height-tied-vertex = Corner
 inspector-yes = Yes
 inspector-no = No
 inspector-none = None
@@ -1351,6 +1360,8 @@ templates-no-user = There is no user folder on this computer.
 templates-save = Save template
 templates-cancel = Cancel
 templates-saved = Saved { $name } as { $id } in { $file }.
+templates-untied = A template has no model, so these heights are not tied in it and have their default: { $heights }.
+templates-untied-row = { $height } of { $toolpath }
 templates-save-failed = The template was not saved: { $reason }
 
 ## Drawing shapes (#139)

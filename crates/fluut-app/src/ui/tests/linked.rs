@@ -153,6 +153,63 @@ fn a_changed_file_raises_a_notice_and_update_shows_every_outcome() {
     assert!(crate::vm::pick::selected(&snap, "t1", "geometry.drive_faces").is_empty());
 }
 
+/// A height tied to a face (D20 §4): in words in the list of its row, kept by
+/// a new offset, broken with its old height when the face is gone, and untied
+/// by a choice from the list. There is no Pick again for it yet.
+#[test]
+fn a_tied_height_in_the_window() {
+    let d = workspace("tied");
+    let mut h = harness();
+    h.step();
+    open(&mut h, d.join("cam/p.fluut"));
+    let snap = |h: &mut Harness<'static, State>| app(h).jobs.snapshot.clone().unwrap();
+    let s = snap(&mut h);
+    let (_, t) = s.project.toolpath("t1").unwrap();
+    let id = t.params.selections()[0].1.id().to_owned();
+    let edit = |path: &str, v: Option<&str>| {
+        crate::jobs::Edit::Model(fluut_model::edit::Edit::set_toolpath_field("t1", path, v))
+    };
+    let tied = format!("{{ ref = {{ face = \"{id}\", name = \"F2:floor\" }} }}");
+    app(&mut h).jobs.edit(edit("heights.bottom", Some(&tied)));
+    until(&mut h, |s| !s.tied.is_empty());
+    let z = snap(&mut h).tied["t1"]["heights.bottom"];
+    let words = format!("Face at Z {z:.3}");
+    app(&mut h).ui.select_toolpath("t1");
+    app(&mut h).ui.inspector_tab = 2;
+    h.run_steps(3);
+    let shown = |h: &Harness<'static, State>| {
+        h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Bottom")
+            .value()
+    };
+    assert_eq!(shown(&h), Some(words.clone()));
+    let s = snap(&mut h);
+    let e = crate::change::height(&s, "t1", "heights.bottom", None, Some("0.5"));
+    app(&mut h).jobs.edit(e.unwrap());
+    settle(&mut h);
+    assert_eq!(shown(&h), Some(words));
+    // The floor goes, and its pick in the geometry is taken out, so that
+    // only the height is left.
+    std::fs::write(d.join("design/block.craftx"), floor_gone().bytes()).unwrap();
+    h.get_by_label("Re-import").click();
+    settle(&mut h);
+    h.get_by_label("Close").click();
+    app(&mut h).jobs.edit(edit("geometry.drive_faces", None));
+    until(&mut h, |s| s.broken.get("t1").is_some_and(|b| b.len() == 1));
+    h.run_steps(3);
+    h.get_by_label("This toolpath is broken");
+    h.get_by_label(&format!(
+        "Bottom is tied to the face F2:floor, which is not in the model any more. It was at Z \
+         {z:.3} mm. Calculate and Post refuse this toolpath until you choose another reference \
+         for Bottom."
+    ));
+    assert!(h.query_by_label("Pick again").is_none());
+    assert_eq!(shown(&h).as_deref(), Some("Face, height not known"));
+    super::editing::choose(&mut h, "Bottom", "Model bottom");
+    until(&mut h, |s| s.broken.is_empty());
+    h.run_steps(3);
+    assert_eq!(shown(&h).as_deref(), Some("Model bottom"));
+}
+
 #[test]
 fn reimport_from_the_ribbon_shows_the_same_report_as_update() {
     let d = workspace("ribbon");

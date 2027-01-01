@@ -7,18 +7,18 @@
 use crate::jobs::LinkRead;
 use crate::session::{LinkView, Snapshot};
 use crate::text::{data, tr, tr_args};
-use fluut_core::names::Outcome;
+use fluut_core::names::{Outcome, Part};
 use fluut_core::reimport::{PickReport, ReimportReport};
 use std::path::Path;
 use std::time::SystemTime;
 
-/// `face` or `edge` of a pick id, in words.
+/// `face`, `edge` or `corner` of a pick id, in words.
 fn what(id: &str) -> String {
-    if id.starts_with("e-") {
-        tr("link-report-what-edge")
-    } else {
-        tr("link-report-what-face")
-    }
+    tr(match Part::of(id) {
+        Some(Part::Edge) => "link-report-what-edge",
+        Some(Part::Corner) => "link-report-what-corner",
+        _ => "link-report-what-face",
+    })
 }
 
 /// The file name of a path as the project writes it.
@@ -248,6 +248,8 @@ pub struct BrokenRow {
     pub field: String,
     pub id: String,
     pub text: String,
+    /// What a height was tied to: another reference is chosen in its row.
+    pub height: bool,
 }
 
 /// The broken picks of toolpath `id`, for the inspector.
@@ -261,17 +263,23 @@ pub fn broken_rows(s: &Snapshot, id: &str) -> Vec<BrokenRow> {
             let field = kind
                 .and_then(|k| fluut_model::Params::meta(k, &b.field))
                 .map_or_else(|| data(&b.field), crate::text::field_label);
+            let height = b.field.starts_with("heights.");
+            let z = b.height.map(|z| format!("{z:.3}"));
+            let args = [
+                ("what", &*what(&b.id)),
+                ("name", &data(&b.name)),
+                ("field", &field),
+                ("z", z.as_deref().unwrap_or_default()),
+            ];
             BrokenRow {
                 field: b.field.clone(),
                 id: b.id.clone(),
-                text: tr_args(
-                    "broken-text",
-                    &[
-                        ("what", &what(&b.id)),
-                        ("name", &data(&b.name)),
-                        ("field", &field),
-                    ],
-                ),
+                text: match (height, &z) {
+                    (false, _) => tr_args("broken-text", &args[..3]),
+                    (true, None) => tr_args("broken-height", &args[..3]),
+                    (true, Some(_)) => tr_args("broken-height-was", &args),
+                },
+                height,
             }
         })
         .collect()

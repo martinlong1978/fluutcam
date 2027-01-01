@@ -1323,7 +1323,9 @@ pub fn setup_pick_change(
             let pick = match sel {
                 Sel::Face(id) => AxisPick::Face(id.clone()),
                 Sel::Edge(id) => AxisPick::Edge(id.clone()),
-                Sel::Body(_) | Sel::Artwork(_) => return Err(NO_FIELD.to_owned()),
+                Sel::Body(_) | Sel::Artwork(_) | Sel::Vertex(_) => {
+                    return Err(NO_FIELD.to_owned());
+                }
             };
             (direction_row(role)?.to_owned(), pick_value(&pick))
         }

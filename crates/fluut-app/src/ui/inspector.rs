@@ -860,6 +860,7 @@ fn field(
             Widget::Height {
                 refs,
                 reference,
+                tied,
                 offset,
                 unit,
             } => height(
@@ -869,7 +870,7 @@ fn field(
                 tp,
                 f,
                 label.id,
-                (refs, reference, offset, *unit),
+                (refs, reference, tied.as_deref(), offset, *unit),
             ),
             Widget::Selection { items } => selection(ui, jobs, state, tp, f, items),
             Widget::Text => {
@@ -1024,6 +1025,7 @@ fn selection(
 type HeightView<'a> = (
     &'a [(String, String)],
     &'a str,
+    Option<&'a str>,
     &'a str,
     Option<&'static str>,
 );
@@ -1036,20 +1038,23 @@ fn height(
     tp: &str,
     f: &FieldVm,
     label: egui::Id,
-    (refs, reference, offset, unit): HeightView<'_>,
+    (refs, reference, tied, offset, unit): HeightView<'_>,
 ) {
     let Some(snap) = jobs.snapshot.clone() else {
         return;
     };
-    let shown = refs
-        .iter()
-        .find(|(v, _)| v == reference)
-        .map_or(reference, |(_, l)| l.as_str());
+    let named = refs.iter().find(|(v, _)| v == reference);
+    let shown = tied.unwrap_or_else(|| named.map_or(reference, |(_, l)| l.as_str()));
     let mut chosen = None;
     egui::ComboBox::from_id_salt(("height", tp, &f.path))
         .selected_text(shown)
         .width(130.0)
         .show_ui(ui, |ui| {
+            // What it is tied to now is in the list, so that the list shows
+            // it chosen.
+            if let Some(t) = tied {
+                let _ = ui.selectable_label(true, t);
+            }
             for (v, l) in refs {
                 if ui.selectable_label(v == reference, l).clicked() && v != reference {
                     chosen = Some(v.clone());

@@ -1311,7 +1311,7 @@ fn a_heights_reference_and_offset_changed_during_a_job_both_hold() {
     let Some(PValue::Height(h)) = t.params.get(path) else {
         panic!("a height");
     };
-    assert_eq!((h.reference.as_str(), h.offset()), ("model_top", 7.0));
+    assert_eq!((h.named(), h.offset()), (Some("model_top"), 7.0));
 }
 
 fn fixtures(s: &Snapshot) -> Vec<&'static str> {

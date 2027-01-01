@@ -22,13 +22,14 @@ use crate::vm::tool_list::is_of_one_tool;
 use crate::vm::tree::{parts, tool_name};
 use fluut_i18n::{display_scale, unit_symbol};
 use fluut_model::edit::Edit as ModelEdit;
-use fluut_model::params::{ConstVal, DefaultRule, HeightSpec};
+use fluut_model::params::{ConstVal, DefaultRule, HeightRef, HeightSpec, height_toml};
 use fluut_model::project::{DisplayUnit, SetupKind, TOOL_LIST, Toolpath, part_of, tool_list_field};
 use fluut_model::tools::{Tool, ToolShape, ToolStore};
 use fluut_model::{
     Diagnostic, FieldKind, FieldMeta, Group, Num, PValue, Params, Sel, Severity, ToolpathTypeId,
 };
 pub use inlay::{DEPTHS, InlayGroup, InlayRow, InlayVm};
+use std::collections::BTreeMap;
 use std::path::Path;
 pub use tools::{ToolEntryVm, ToolListVm};
 
@@ -50,7 +51,10 @@ pub enum Widget {
     /// A reference and an offset. `refs` are `(value, label)`.
     Height {
         refs: Vec<(String, String)>,
+        /// Empty for a height that is tied to the model.
         reference: String,
+        /// What it is tied to, in words. Choosing one of `refs` unties it.
+        tied: Option<String>,
         offset: String,
         unit: Option<&'static str>,
     },
@@ -278,25 +282,53 @@ fn point_text(p: &[Num; 3]) -> String {
     )
 }
 
+/// What a height is tied to, in words: `Face at Z -15.000`, with the Z if it
+/// is known.
+fn tied_text(sel: &Sel, z: Option<f64>, unit: DisplayUnit) -> String {
+    let what = tr(match sel {
+        Sel::Edge(_) => "height-tied-edge",
+        Sel::Vertex(_) => "height-tied-vertex",
+        _ => "height-tied-face",
+    });
+    match z {
+        Some(z) => {
+            // To the thousandth of a millimetre; never "-0.000".
+            let z = z / display(FieldKind::Length, unit).1;
+            let (places, least) = match unit {
+                DisplayUnit::Mm => (3, 5e-4),
+                DisplayUnit::Inch => (4, 5e-5),
+            };
+            let z = if z.abs() < least { 0.0 } else { z };
+            tr_args(
+                "height-tied",
+                &[("what", &what), ("z", &format!("{z:.places$}"))],
+            )
+        }
+        None => tr_args("height-tied-unknown", &[("what", &what)]),
+    }
+}
+
+/// A height and its offset; `z` is that of what it is tied to.
+fn height_text(h: &HeightSpec, z: Option<f64>, unit: DisplayUnit) -> String {
+    let (reference, off) = match &h.reference {
+        HeightRef::Named(r) => (data(r), h.offset()),
+        HeightRef::Pick(p) => (tied_text(p, z, unit), h.offset()),
+    };
+    if off == 0.0 {
+        return reference;
+    }
+    let sign = if off < 0.0 { "−" } else { "+" };
+    let off = num_with_unit(off.abs(), FieldKind::Length, unit);
+    format!("{reference} {sign} {off}")
+}
+
 /// Text of a stored value, in the display unit for numbers.
 fn value_text(v: &PValue, kind: FieldKind, unit: DisplayUnit) -> String {
     match v {
         PValue::Num(n) => num_text(n.v, kind, unit),
         PValue::Bool(b) => tr(if *b { "inspector-yes" } else { "inspector-no" }),
         PValue::Enum(s) => data(s),
-        PValue::Height(h) => {
-            let off = h.offset();
-            if off == 0.0 {
-                data(&h.reference)
-            } else {
-                let sign = if off < 0.0 { "−" } else { "+" };
-                format!(
-                    "{} {sign} {}",
-                    h.reference,
-                    num_with_unit(off.abs(), FieldKind::Length, unit)
-                )
-            }
-        }
+        PValue::Height(h) => height_text(h, None, unit),
         PValue::Selection(s) => tr_args("inspector-items", &[("count", &s.len().to_string())]),
         PValue::Point(p) => point_text(p),
         PValue::Points(ps) => ps.iter().map(point_text).collect::<Vec<_>>().join(" "),
@@ -334,9 +366,16 @@ struct Cx<'a> {
     unit: DisplayUnit,
     /// It is on a Sheet.
     on_sheet: bool,
+    /// The heights that are tied to the model ([`Snapshot::tied`]).
+    tied: Option<&'a BTreeMap<String, f64>>,
 }
 
 impl Cx<'_> {
+    /// The Z of what the height `path` is tied to.
+    fn tied_z(&self, path: &str) -> Option<f64> {
+        self.tied?.get(path).copied()
+    }
+
     /// Whether field `path` of a toolpath on a Sheet has to be given: a depth
     /// has no default there (D19 decision 12).
     fn must_be_given(&self, path: &str) -> bool {
@@ -415,8 +454,11 @@ impl Cx<'_> {
                         _ => None,
                     },
                 };
-                let (reference, off) =
-                    h.map_or((String::new(), 0.0), |h| (h.reference.clone(), h.offset()));
+                let off = h.as_ref().map_or(0.0, HeightSpec::offset);
+                let named = h.as_ref().and_then(HeightSpec::named);
+                let reference = named.unwrap_or_default().to_owned();
+                let pick = h.as_ref().and_then(HeightSpec::pick);
+                let tied = pick.map(|p| tied_text(p, self.tied_z(path), self.unit));
                 Widget::Height {
                     refs: m
                         .height_refs()
@@ -428,6 +470,7 @@ impl Cx<'_> {
                         .map(|r| ((*r).to_owned(), tr(&format!("height-ref-{r}"))))
                         .collect(),
                     reference,
+                    tied,
                     offset: num_text(off, FieldKind::Length, self.unit),
                     unit: display(FieldKind::Length, self.unit).0,
                 }
@@ -486,6 +529,7 @@ impl Cx<'_> {
             Some(v) => match &v {
                 PValue::Point(p) => points_text(std::slice::from_ref(p), self.unit),
                 PValue::Points(ps) => points_text(ps, self.unit),
+                PValue::Height(h) => height_text(h, self.tied_z(&path), self.unit),
                 v => value_text(v, m.kind, self.unit),
             },
             None => match m.default {
@@ -543,6 +587,7 @@ impl InspectorVm {
                         material: material.as_deref(),
                         unit,
                         on_sheet,
+                        tied: s.tied.get(&tp.id),
                     };
                     InspectorVm::Toolpath(toolpath_vm(&cx, s, &setup.name))
                 }
@@ -783,7 +828,7 @@ pub fn height_edit(
         _ => None,
     };
     let r = reference
-        .map(str::to_owned)
+        .map(|r| HeightRef::Named(r.to_owned()))
         .or_else(|| now.as_ref().map(|h| h.reference.clone()))
         .ok_or("no reference")?;
     let off = match offset.map(str::trim) {
@@ -799,11 +844,20 @@ pub fn height_edit(
             })?
         }
     };
-    Ok(value_edit(
-        toolpath,
-        path,
-        Some(PValue::Height(HeightSpec::new(&r, off))),
-    ))
+    let h = match r {
+        HeightRef::Named(r) => HeightSpec::new(&r, off),
+        // The same pick, with its name.
+        HeightRef::Pick(p) => {
+            let name = tp.params.pick_name(p.id());
+            let text = height_toml(&HeightSpec::tied(p.clone(), off), name);
+            return Ok(Edit::Model(ModelEdit::set_toolpath_field(
+                toolpath,
+                path,
+                Some(&text),
+            )));
+        }
+    };
+    Ok(value_edit(toolpath, path, Some(PValue::Height(h))))
 }
 
 /// The edit for an entry in a `Point` or `Points` field: `x y z`, points

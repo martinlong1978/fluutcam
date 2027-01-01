@@ -14,7 +14,7 @@
 //!   selection ([`fluut_model::template::save_text`]).
 
 use super::machines::{Destination, Made, destinations_from, slug, write_atomic};
-use crate::text::{data, tr};
+use crate::text::{data, tr, tr_args};
 use fluut_model::ToolpathTypeId;
 use fluut_model::library::LayerKind;
 use fluut_model::project::Project;
@@ -143,6 +143,26 @@ pub fn save(
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     write_atomic(&file, &text).map_err(|e| e.to_string())?;
     Ok(Made { id, file })
+}
+
+/// That the heights which are tied to the model are not in a template of
+/// `from`, by name; `None` when there are none.
+pub fn untied_text(project: &Project, from: &From) -> Option<String> {
+    let all = fluut_model::template::tied_heights(project, from.source());
+    let list: Vec<String> = all
+        .iter()
+        .map(|(toolpath, field)| {
+            let m = ToolpathTypeId::ALL
+                .iter()
+                .find_map(|t| fluut_model::Params::meta(*t, field));
+            let row = m.map_or_else(|| data(field), crate::text::field_label);
+            tr_args(
+                "templates-untied-row",
+                &[("height", &row), ("toolpath", &data(toolpath))],
+            )
+        })
+        .collect();
+    (!list.is_empty()).then(|| tr_args("templates-untied", &[("heights", &list.join(", "))]))
 }
 
 /// The form of **Save as template**.

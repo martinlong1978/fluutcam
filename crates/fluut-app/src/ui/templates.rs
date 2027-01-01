@@ -241,6 +241,10 @@ fn show_save(ctx: &egui::Context, jobs: &mut Jobs, state: &mut UiState) {
                 "templates-saved",
                 &[("name", form.name.trim()), ("id", &m.id), ("file", &shown)],
             ));
+            if let (Some(done), Some(s)) = (&mut form.done, &jobs.snapshot) {
+                let untied = crate::vm::templates::untied_text(&s.project, &form.from);
+                done.extend(untied.iter().flat_map(|t| [" ", t]));
+            }
             state.templates.saved = Some(m.file);
         }
         Some(Err(why)) => {
