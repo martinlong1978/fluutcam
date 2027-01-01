@@ -139,6 +139,8 @@ Every field is `Option<T>`; `None` means "default", resolved from the tool prese
 [S 02 §2.4] and the Setup (heights from stock and clearance). Resolution happens at calculation
 time, so changing a tool preset updates every toolpath that uses its defaults.
 
+A preset has a second stepover, `stepover_rough`, which the roughing and clearing types take when it is there (#246, D15 §2.5). It is a key of `fluut.tools/1`, so the libraries of the user, of a project and of FluutCAM carry it alike. A library without it loads and behaves as before.
+
 ### 3.2 Type-specific groups
 
 ```rust

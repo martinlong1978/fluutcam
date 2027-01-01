@@ -33,7 +33,7 @@ Two rules to know:
 
 ## What a new toolpath starts with
 
-FluutCAM writes no settings for a new toolpath: every setting takes its default. The defaults come from the Setup (heights, material) and from the tool's cutting data for the Setup's material (feeds, speeds, stepover, step-down). The inspector shows each default under the setting.
+FluutCAM writes no settings for a new toolpath: every setting takes its default. The defaults come from the Setup (heights, material) and from the tool's cutting data for the Setup's material (feeds, speeds, stepover, step-down). Roughing and clearing types take the [roughing stepover](Tools#the-roughing-stepover) of a tool that has one. The inspector shows each default under the setting.
 
 The tool comes from the built-in **starter tools** (see [Tools](Tools)):
 

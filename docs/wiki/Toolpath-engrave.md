@@ -63,7 +63,7 @@ A height is a reference plus an offset in mm, for example `{ ref = "stock_top", 
 | Spindle speed | `passes.flat_tools[].spindle_rpm` | rev/min | from the tool's cutting data (`rpm`) | Spindle speed of this tool, in place of the one in its cutting data. |
 | Cut feed | `passes.flat_tools[].feed` | mm/min | from the tool's cutting data (`feed`) | Cut feed of this tool, in place of the one in its cutting data. |
 | Step down | `passes.flat_tools[].step_down` | mm | from the tool's cutting data (`step_down`) | Step down of this tool, in place of the one in its cutting data. |
-| Stepover | `passes.flat_tools[].stepover` | mm | from the tool's cutting data (`stepover`) | Stepover of this tool, in place of the one in its cutting data. |
+| Stepover | `passes.flat_tools[].stepover` | mm | from the tool's cutting data (`stepover_rough` if it has one, else `stepover`; a ball end mill takes `stepover`) | Stepover of this tool, in place of the one in its cutting data. |
 | V tool clears flat areas | `passes.clear_flat` | yes or no | yes | The V tool clears what the tools before it left on the flat areas. Off, that stays, and a message shows where. |
 | Stepover | `passes.stepover` | mm | calculated from ridges of at most 0.1 mm | How far apart the passes are with which the V tool clears a flat area. It leaves a ridge between two passes, which is lower with a smaller stepover. Left empty, the ridges between straight passes are at most 0.1 mm high. Allowed: (0, 2·(Rt + `max_depth`·tan α)]. Depends on: tool. |
 | Curves cut as lines | `passes.lines` | `open`, `all` | `open` | Which curves are cut as one line along the curve, and not as a shape: only the open ones, or all of them. Text in a single-line font needs `all` where its letters are closed, like an O. |
