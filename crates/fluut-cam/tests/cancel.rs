@@ -113,14 +113,19 @@ fn check_family_with(name: &str, min_checks: u64, min_steps: usize, go: &Run) {
         Err(CamError::Cancelled) => {}
         other => panic!("{name}: {:?}", other.map(|_| ())),
     }
-    // One check stops a thread; a few threads may each make one more.
+    // Each piece of parallel work that is left starts, and stops at its first
+    // check: how many that are depends on how the threads share the work.
+    // (They do not stop as a whole, as `panic_fuse` would make them: a failed
+    // offset unwinds the same way, and its place must not change from run to
+    // run.) It is a small part of all checks.
+    let few = (n / 200).max(64);
     let after = half.stopped.load(Relaxed);
     assert!(
-        (1..=64).contains(&after),
-        "{name}: {after} checks after the cancel"
+        (1..=few).contains(&after),
+        "{name}: {after} checks after the cancel, of {n}"
     );
     assert!(
-        half.checks() <= n / 2 + 64,
+        half.checks() <= n / 2 + few,
         "{name}: ran on after the cancel"
     );
     let late = half.first_stop.lock().unwrap().unwrap().elapsed();

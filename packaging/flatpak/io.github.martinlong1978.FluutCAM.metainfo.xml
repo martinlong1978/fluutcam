@@ -46,6 +46,11 @@
   <url type="vcs-browser">https://github.com/martinlong1978/fluutcam</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0-beta.8" date="2027-01-02" type="development">
+      <description>
+        <p>Beta for testing. Pockets go past the edge of a floor where the part beside it is lower, so corners beside a channel are cut. Check that no clamp stands close to the part there.</p>
+      </description>
+    </release>
     <release version="0.2.0-beta.7" date="2027-01-01" type="development">
       <description>
         <p>Beta for testing, with two fixes. Scallop follows the picked faces in even closed rings, where it could take many hours in thousands of short pieces. Pockets deeper than the flutes no longer get steps on their walls.</p>
