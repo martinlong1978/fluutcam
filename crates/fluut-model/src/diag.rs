@@ -14,6 +14,18 @@ pub enum Severity {
     Warning,
 }
 
+/// What a diagnostic points at, for the window to offer. In a box of its own,
+/// as few have any and an error is to stay small.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Marks {
+    /// Where it is, in the work frame of the Setup, mm. The message names
+    /// only the first few.
+    pub places: Vec<[f64; 3]>,
+    /// The ids of faces that can be picked to do something about it: one
+    /// command picks them all (#238).
+    pub faces: Vec<String>,
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct Diagnostic {
     /// `param.…` for parameter rules, `cam.…` for calculation findings.
@@ -24,9 +36,7 @@ pub struct Diagnostic {
     pub toolpath: Option<String>,
     /// Field path (`passes.step_down`), when it belongs to one.
     pub field: Option<String>,
-    /// Where it is, in the work frame of the Setup, mm: for the window to
-    /// show. The message names only the first few.
-    pub places: Box<[[f64; 3]]>,
+    pub marks: Box<Marks>,
 }
 
 impl Diagnostic {
@@ -37,7 +47,7 @@ impl Diagnostic {
             message: message.into(),
             toolpath: None,
             field: None,
-            places: Box::default(),
+            marks: Box::default(),
         }
     }
 
@@ -59,7 +69,12 @@ impl Diagnostic {
     }
 
     pub fn with_places(mut self, places: Vec<[f64; 3]>) -> Diagnostic {
-        self.places = places.into();
+        self.marks.places = places;
+        self
+    }
+
+    pub fn with_faces(mut self, faces: Vec<String>) -> Diagnostic {
+        self.marks.faces = faces;
         self
     }
 

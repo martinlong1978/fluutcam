@@ -62,6 +62,9 @@ pub struct GeometryGroup {
     /// `None`: all faces not in `drive_faces` or `excluded_faces`.
     pub check_faces: Option<Vec<Sel>>,
     pub excluded_faces: Vec<Sel>,
+    /// The edges of a picked floor with lower ground beyond them are no walls
+    /// (#238). False for types without the field.
+    pub open_edges: bool,
     pub boundary: Option<Boundary>,
     pub rest_previous: bool,
     /// `hole_diameter` (D15b §1.5): `(min, max)`, each side optional.
@@ -1211,6 +1214,8 @@ pub fn resolve(p: &Params, tool: &Tool, material: Option<&str>) -> ResolvedParam
         }),
         check_faces: g.sel("geometry.check_faces"),
         excluded_faces: g.sel("geometry.excluded_faces").unwrap_or_default(),
+        open_edges: Params::meta(p.kind(), "geometry.open_edges").is_some()
+            && g.flag("geometry.open_edges", true),
         boundary,
         rest_previous: g.text("geometry.rest_from") == "previous",
         hole_diameter: g.p.get("geometry.hole_diameter").map(|_| {

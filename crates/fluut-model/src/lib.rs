@@ -48,7 +48,7 @@ pub use defs::{
     ChangedFile, Def, DefError, DefRef, DefStore, DefWarning, LayerId, MAX_DEPTH, MemStore,
     ModeMerger, NoModes, Resolved, Version, VersionReq, apply_overrides, resolve,
 };
-pub use diag::{Diagnostic, Severity};
+pub use diag::{Diagnostic, Marks, Severity};
 pub use params::{
     Class, FieldKind, FieldMeta, Group, HeightSpec, Num, PValue, ParamMap, Params, Sel,
     ToolpathTypeId, selection_toml,

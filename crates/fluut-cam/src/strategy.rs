@@ -16,6 +16,7 @@ mod face;
 mod horizontal;
 pub(crate) mod inlay;
 mod manual_nc;
+pub(crate) mod open_edges;
 mod optimised_load_2d;
 mod optimised_load_3d;
 mod over_faces;

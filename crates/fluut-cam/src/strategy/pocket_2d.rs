@@ -5,29 +5,36 @@
 
 mod order;
 
-use super::boundary::boundary_region;
+use super::boundary::{apply_boundary, boundary_region};
 use super::contour::places;
 use super::contour_2d::selection_z;
-use super::depths::{Depth, Level, Pocket, in_order, outer_chains, pockets, shortest, uneven};
+use super::depths::{
+    Depth, Level, Pocket, heights_at, in_order, level_within, outer_chains, pockets, shortest,
+    uneven,
+};
+use super::open_edges::{Centres, Cutter, Ground, Open, centres, closed, grounds, inner, ribs};
+use super::optimised_load_2d::{clear_of, swept_open};
 use super::vcarve::{FlatOf, Walls, carving};
 use crate::chain::{chain_pieces, crossing};
-use crate::drive::{areas, curve_pieces, floor_regions};
+use crate::drive::{areas, curve_pieces, picks};
+use crate::floors::{Floor, picked_floors};
 use crate::gouge::{self, Own};
 use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
 use crate::path2::Path2;
 use crate::region::{Inside, Loop2, Region2, RegionFailure, Seg2, catch_quiet};
+use crate::spike::pocket::swept_loop;
 use crate::stock::{StockFrame, rest_level, rest_material};
 use crate::toolpath::{
     CamError, Generated, Prepared, Role, StrategyInput, ToolpathType, prepare, tag,
 };
 use fluut_geom::{Point2, Point3, Vec2};
 use fluut_model::Diagnostic;
-use fluut_model::params::ToolpathTypeId;
+use fluut_model::params::{Sel, ToolpathTypeId};
 use fluut_model::resolve::{
-    BoundarySide, Containment, CutDirection, OffsetOrder, PassLayout, Pattern,
-    Pocket2d as Pocket2dParams, WallPass, resolve,
+    BoundarySide, CutDirection, OffsetOrder, PassLayout, Pattern, Pocket2d as Pocket2dParams,
+    ResolvedParams, WallPass, resolve,
 };
 use fluut_path::ToolpathResult;
 pub(crate) use order::{Passes, first_least};
@@ -56,47 +63,26 @@ impl ToolpathType for Pocket2d {
 
     fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {
         let tp = input.toolpath;
-        let Shape {
-            prep,
-            pockets,
-            boundary,
-            tol,
-        } = shape(input)?;
-        let mut diags = prep.warnings;
-        let p = &prep.params;
-        let h = prep.heights;
+        let s = shape(input, "pocket")?;
+        let (pockets, tol) = (&s.pockets, s.tol);
+        let mut diags = s.prep.warnings.clone();
+        let p = &s.prep.params;
+        let h = s.prep.heights;
         let Some(pk) = p.pocket().cloned() else {
             return Err(CamError::Unavailable("not a pocket_2d toolpath".into()));
         };
-        diags.extend(not_cleared(
-            input,
-            &pockets,
-            p.passes.stock_to_leave,
-            h.top,
-            tol,
-        ));
         let r = input.tool.radius();
         let d = input.tool.diameter;
         let stl = p.passes.stock_to_leave;
+        let stepover = pk.stepover.unwrap_or(0.4 * d);
+        let (grounds, told) = s.grounds(input, r + stl.max(0.0) + pk.wall_allowance);
+        diags.extend(told);
         // The tool-centre region of each step of each pocket.
-        let centre_of = |clear: &Region2, off: f64| {
-            let centre = clear.offset(-(r + off));
-            let (Some(b), Some(bp)) = (&boundary, &p.geometry.boundary) else {
-                return centre;
-            };
-            let grow = match bp.containment {
-                Containment::Inside => -r,
-                Containment::Centre => 0.0,
-                Containment::Outside => r,
-            };
-            match bp.side {
-                BoundarySide::Inside => centre.intersect(&b.offset(grow)),
-                BoundarySide::Outside => centre.subtract(&b.offset(-grow)),
-            }
-        };
-        let steps_of = |off: f64| -> Vec<Vec<Region2>> {
-            let one = |k: &Pocket| k.steps.iter().map(|(_, c)| centre_of(c, off)).collect();
-            pockets.iter().map(one).collect()
+        let zone = |c: Region2| s.zone(c, r);
+        let steps_of = |off: f64| -> Vec<Vec<Centres>> {
+            let cutter = Cutter::of(input.tool, stepover, off);
+            let of = pockets.iter().zip(&grounds);
+            of.map(|(k, g)| centres(k, g, cutter, &zone, tol)).collect()
         };
         // With an allowance the pass along the wall is apart from the others,
         // which clear a pocket that is smaller by it.
@@ -106,6 +92,7 @@ impl ToolpathType for Pocket2d {
             w => w,
         };
         let centres = steps_of(stl + wa);
+        diags.extend(not_cleared(input, pockets, &centres, stl, h.top, tol));
         let walls = (wa > 0.0 && place != Some(WallPass::None)).then(|| steps_of(stl));
         if place == Some(WallPass::None) {
             diags.push(Diagnostic::warning(
@@ -121,19 +108,12 @@ impl ToolpathType for Pocket2d {
                 },
             ));
         }
-        for a in pockets
-            .iter()
-            .flat_map(|k| &k.steps)
-            .flat_map(|s| areas(&s.1))
-        {
-            if a.offset(-(r + stl)).is_empty() {
-                diags.push(Diagnostic::warning(
-                    "cam.pocket_2d.region.unreachable",
-                    "a region is narrower than the tool and is left uncut",
-                ));
-            }
+        for _ in 0..no_room(pockets, &centres, r, stl, tol) {
+            diags.push(Diagnostic::warning(
+                "cam.pocket_2d.region.unreachable",
+                "a region is narrower than the tool and is left uncut",
+            ));
         }
-        let stepover = pk.stepover.unwrap_or(0.4 * d);
         let leave = p.passes.stock_to_leave_axial;
         let lays: Vec<Vec<Level>> = pockets
             .iter()
@@ -156,13 +136,16 @@ impl ToolpathType for Pocket2d {
         // positions within R of the stock left between it and the level
         // above (D15 §4); levels that meet the same stock share passes.
         let rest = (input.in_process).filter(|_| p.geometry.rest_previous);
-        let windows = |k: &Pocket, lay: &[Level]| -> Option<Vec<Region2>> {
+        let windows = |k: &Pocket, lay: &[Level], of: &[Centres]| -> Option<Vec<Region2>> {
             let st = rest?;
             let tol = st.rest_tolerance(tol);
             let from: Vec<f64> = lay.iter().map(|l| rest_level(l.z, tol)).collect();
             Some(
                 (st.windows(&from).iter().zip(lay))
                     .map(|(w, l)| {
+                        if let Some(open) = &of[l.step].open {
+                            return rest_material(w, &open.goal, tol);
+                        }
                         let clear = &k.steps[l.step].1;
                         // What is to stay on the wall is not left over, and
                         // the allowance is for the pass along the wall.
@@ -175,13 +158,19 @@ impl ToolpathType for Pocket2d {
                     .collect(),
             )
         };
+        let swept: Vec<Vec<Region2>> = (walls.as_ref().unwrap_or(&centres).iter())
+            .map(|k| k.iter().map(|c| c.all.offset(r)).collect())
+            .collect();
+        let has = |id: &str| has_face(p, id);
+        diags.extend(ribs(input, pockets, &grounds, &swept, &has, tol));
+        let no_way_round = place == Some(WallPass::None) && wa == 0.0;
         let mut safe: Vec<Region2> = Vec::new();
         // Per pocket and level: the passes of each area.
         let mut plans: Vec<Vec<LevelPlan>> = Vec::new();
         // Steps: the levels, the linking, then the check of the cuts.
         let steps = input.steps(lays.iter().map(Vec::len).sum::<usize>() as u64 + 1 + gouge::STEPS);
         for (ki, ((k, lay), centres)) in pockets.iter().zip(&lays).zip(&centres).enumerate() {
-            let windows = windows(k, lay);
+            let windows = windows(k, lay, centres);
             let mut own: Vec<LevelPlan> = Vec::new();
             let mut seen: Vec<(usize, Option<Region2>, LevelPlan)> = Vec::new();
             for (li, l) in lay.iter().enumerate() {
@@ -191,7 +180,7 @@ impl ToolpathType for Pocket2d {
                     own.push(plan.clone());
                     continue;
                 }
-                let centre = &centres[l.step];
+                let Centres { all: centre, open } = &centres[l.step];
                 let parts = match &w {
                     None => areas(centre),
                     Some(w) => areas(&centre.intersect(&w.offset(r)))
@@ -200,7 +189,17 @@ impl ToolpathType for Pocket2d {
                         .collect(),
                 };
                 let clear = |a: Region2, safe: &mut Vec<Region2>| -> Vec<(usize, Path2)> {
-                    let paths = area_paths(&a);
+                    let mut paths = area_paths(&a);
+                    if let Some(o) = open.as_ref().filter(|_| no_way_round) {
+                        // The way round is left out for the walls. Along an
+                        // open edge it cuts the floor clean.
+                        let (lo, hi) = a.bbox();
+                        let all = Region2::rect(lo.x() - r, lo.y() - r, hi.x() + r, hi.y() + r);
+                        let walls = all.subtract(&inner(&o.free, tol));
+                        let round = a.loops.iter().map(Path2::from_loop);
+                        let round = round.flat_map(|p| clear_of(p, &walls, 0.125 * r));
+                        paths.extend(round.map(|p| if climb { p } else { p.reversed() }));
+                    }
                     safe.push(a);
                     paths.into_iter().map(|p| (safe.len() - 1, p)).collect()
                 };
@@ -210,23 +209,28 @@ impl ToolpathType for Pocket2d {
                 // Each level has its pass along the wall, so that it never
                 // meets more than a step down, also where the others do not
                 // fit.
-                let walls = walls.iter().flat_map(|w| areas(&w[ki][l.step]));
-                for wall in walls {
+                let wall_of = walls.as_ref().map(|w| &w[ki][l.step]);
+                for wall in wall_of.iter().flat_map(|w| areas(&w.all)) {
                     let (here, others) = left.into_iter().partition(|a| lies_in(a, &wall));
                     left = others;
                     let here: Vec<Region2> = here;
-                    let inner = here.into_iter().flat_map(|a| clear(a, &mut safe));
-                    let inner: Vec<_> = inner.collect();
-                    let round: Vec<Path2> = (wall.loops.iter().map(Path2::from_loop))
+                    let passes = here.into_iter().flat_map(|a| clear(a, &mut safe));
+                    let passes: Vec<_> = passes.collect();
+                    let round: Vec<Path2> = wall.loops.iter().map(Path2::from_loop).collect();
+                    let round = match wall_of.and_then(|w| w.open.as_ref()) {
+                        Some(o) => along_walls(round, (&wall, o), centre, r, tol),
+                        None => round,
+                    };
+                    let round: Vec<Path2> = (round.into_iter())
                         .map(|p| if climb { p } else { p.reversed() })
                         .collect();
                     safe.push(wall);
                     let si = safe.len() - 1;
                     let round = round.into_iter().map(|p| (si, p));
                     plan.push(if place == Some(WallPass::First) {
-                        round.chain(inner).collect()
+                        round.chain(passes).collect()
                     } else {
-                        inner.into_iter().chain(round).collect()
+                        passes.into_iter().chain(round).collect()
                     });
                 }
                 plan.extend(left.into_iter().map(|a| clear(a, &mut safe)));
@@ -305,12 +309,74 @@ impl ToolpathType for Pocket2d {
 }
 
 /// What a pocket clears, before any tool is chosen.
-struct Shape {
-    prep: Prepared,
-    pockets: Vec<Pocket>,
+pub(super) struct Shape {
+    pub prep: Prepared,
+    pub pockets: Vec<Pocket>,
     /// The machining boundary as it is drawn.
-    boundary: Option<Region2>,
-    tol: f64,
+    pub boundary: Option<Region2>,
+    pub tol: f64,
+    /// The picked floors, if their edges may be open.
+    floors: Vec<Floor>,
+    /// Whether curves are picked as well.
+    curves: bool,
+}
+
+impl Shape {
+    /// What is beside the floors of each step of each pocket, for tools whose
+    /// centre keeps up to `reach` off the walls, and nothing where all edges
+    /// are closed; with the warning when they are closed for want of a
+    /// section.
+    pub fn grounds(
+        &self,
+        input: &StrategyInput,
+        reach: f64,
+    ) -> (Vec<Vec<Ground>>, Option<Diagnostic>) {
+        let none = || vec![Vec::new(); self.pockets.len()];
+        if self.floors.is_empty() {
+            return (none(), None);
+        }
+        let bottom = |f: &Floor| {
+            let h = heights_at(input, &self.prep.params, f.z);
+            h.map_or(f.top, |h| h.bottom)
+        };
+        let (floors, curves) = (&self.floors, self.curves);
+        match grounds(
+            input,
+            &self.pockets,
+            floors,
+            curves,
+            bottom,
+            reach,
+            self.tol,
+        ) {
+            Ok(g) => (g, None),
+            Err(why) => (none(), Some(closed(&why))),
+        }
+    }
+
+    /// What the machining boundary leaves of a region of centres of a tool of
+    /// radius `r`.
+    pub fn zone(&self, centre: Region2, r: f64) -> Region2 {
+        match (&self.boundary, &self.prep.params.geometry.boundary) {
+            (Some(b), Some(bp)) => apply_boundary(&centre, b, bp, r),
+            _ => centre,
+        }
+    }
+}
+
+/// Whether the face `id` is one that the toolpath of `p` has, or is to leave
+/// alone.
+pub(super) fn has_face(p: &ResolvedParams, id: &str) -> bool {
+    let sels = p
+        .geometry
+        .drive_faces
+        .iter()
+        .chain(&p.geometry.excluded_faces);
+    let body = id.rsplit_once('.').and_then(|(b, _)| b.strip_prefix("f-"));
+    sels.into_iter().any(|s| match s {
+        Sel::Body(b) => b.strip_prefix("b-") == body,
+        s => s.id() == id,
+    })
 }
 
 /// The floor of the V-carving `f` as a pocket. Its regions are the shapes at
@@ -361,10 +427,14 @@ fn floor_of(input: &StrategyInput, f: FlatOf) -> Result<Shape, CamError> {
         pockets,
         boundary: None,
         tol: c.tol,
+        floors: Vec::new(),
+        curves: false,
     })
 }
 
-fn shape(input: &StrategyInput) -> Result<Shape, CamError> {
+/// What the picks of a 2-D clearing toolpath are. `what` is the word for it in
+/// the messages.
+pub(super) fn shape(input: &StrategyInput, what: &str) -> Result<Shape, CamError> {
     if let Some(f) = input.flat_of {
         return floor_of(input, f);
     }
@@ -382,15 +452,13 @@ fn shape(input: &StrategyInput) -> Result<Shape, CamError> {
     )
     .map_err(|d| fail(vec![d]))?;
     let chains = chain_pieces(curves.clone(), join);
-    let floors = floor_regions(
-        g,
-        &r0.geometry.drive_faces,
-        &r0.geometry.excluded_faces,
-        tol / 4.0,
-    )
-    .map_err(|d| fail(vec![d]))?;
+    let sels = &r0.geometry.drive_faces;
+    let picked = picks(g, sels, &r0.geometry.excluded_faces, "geometry.drive_faces")
+        .map_err(|d| fail(vec![d]))?;
+    let beside = (r0.geometry.open_edges).then(|| level_within(input, &r0));
+    let floors = picked_floors(&picked, sels, tol / 4.0, join, beside).map_err(fail)?;
     let mut sel = selection_z(&chains);
-    for (_, z) in &floors {
+    for Floor { z, .. } in &floors {
         sel = Some(match sel {
             None => (z.lo, z.hi),
             Some((lo, hi)) => (lo.min(z.lo), hi.max(z.hi)),
@@ -412,7 +480,7 @@ fn shape(input: &StrategyInput) -> Result<Shape, CamError> {
             errors.push(Diagnostic::error(
                 "cam.pocket_2d.region.open",
                 format!(
-                    "a drive chain is not closed and cannot bound a pocket: it stops at {}",
+                    "a drive chain is not closed and cannot bound a {what}: it stops at {}",
                     places(&[ch.stop()])
                 ),
             ));
@@ -434,16 +502,79 @@ fn shape(input: &StrategyInput) -> Result<Shape, CamError> {
         diags.extend(errors);
         return Err(fail(diags));
     }
-    let pockets = pockets(input, p, h.top, &chains, floors, tol).map_err(|d| {
+    let areas = floors.iter().map(|f| (f.region.clone(), f.z)).collect();
+    let pockets = pockets(input, p, h.top, &chains, areas, tol).map_err(|d| {
         diags.push(d);
         fail(std::mem::take(&mut diags))
     })?;
+    let open = beside.is_some();
     Ok(Shape {
         prep,
         pockets,
         boundary,
         tol,
+        floors: if open { floors } else { Vec::new() },
+        curves: !chains.is_empty(),
     })
+}
+
+/// How many areas of `pockets` a tool of radius `r`, that stays `off` the
+/// walls, has no room in.
+pub(super) fn no_room(
+    pockets: &[Pocket],
+    centres: &[Vec<Centres>],
+    r: f64,
+    off: f64,
+    tol: f64,
+) -> usize {
+    let steps = pockets
+        .iter()
+        .zip(centres)
+        .flat_map(|(k, c)| k.steps.iter().zip(c));
+    steps
+        .map(|((_, clear), c)| {
+            let swept = c.open.as_ref().map(|_| c.all.offset(r));
+            let none = |a: &Region2| match &swept {
+                Some(s) => a.intersect(s).offset(-tol).is_empty(),
+                None => a.offset(-(r + off)).is_empty(),
+            };
+            areas(clear).iter().filter(|a| none(a)).count()
+        })
+        .sum()
+}
+
+/// The parts of the ways `round` the area `all` of centres that go along a wall.
+/// An open edge has no allowance that is left for them. They are whole if what
+/// the other passes, with their centres in `others`, leave needs more.
+fn along_walls(
+    round: Vec<Path2>,
+    (all, open): (&Region2, &Open),
+    others: &Region2,
+    r: f64,
+    tol: f64,
+) -> Vec<Path2> {
+    let free = inner(&open.free, tol);
+    let parts: Vec<Path2> = (round.iter())
+        .flat_map(|p| clear_of(p.clone(), &free, 0.125 * r))
+        .collect();
+    let can = open.goal.intersect(&all.offset(r));
+    let mut left = can.subtract(&others.offset(r));
+    for p in &parts {
+        if left.is_empty() {
+            break;
+        }
+        let swept = if p.closed {
+            swept_loop(&p.to_loop(), r)
+        } else {
+            swept_open(p, r, 0.25 * tol)
+        };
+        left = left.subtract(&swept);
+    }
+    if left.offset(-2.0 * tol).is_empty() {
+        parts
+    } else {
+        round
+    }
 }
 
 /// Whether the area `a` is in `wall`, one of the areas that do not touch and
@@ -460,6 +591,7 @@ fn lies_in(a: &Region2, wall: &Region2) -> bool {
 fn not_cleared(
     input: &StrategyInput,
     pockets: &[Pocket],
+    centres: &[Vec<Centres>],
     off: f64,
     top: f64,
     tol: f64,
@@ -471,17 +603,19 @@ fn not_cleared(
     }
     let above = st.above(rest_level(top, tol));
     let thin = input.tool.diameter / 10.0;
-    let there = |k: &Pocket| {
-        k.steps.first().is_some_and(|(_, c)| {
+    let r = input.tool.radius();
+    let there = |(k, of): (&Pocket, &Vec<Centres>)| {
+        k.steps.first().zip(of.first()).is_some_and(|((_, c), of)| {
+            let wide = of.open.as_ref().map(|_| of.all.offset(r + off));
+            let c = wide.as_ref().unwrap_or(c);
             // Not in the corners, where the tool does not go either.
-            let r = input.tool.radius();
             let cut = |off: f64| c.offset(-(r + off)).offset(r);
             // Past the layer, or in a slot that has no room past it.
             !rest_material(&above, &cut(off + thin), tol).is_empty()
                 || !above.intersect(&cut(off)).offset(-thin).is_empty()
         })
     };
-    pockets.iter().any(there).then(|| {
+    pockets.iter().zip(centres).any(there).then(|| {
         Diagnostic::warning(
             "cam.pocket_2d.start_not_cleared",
             format!(
@@ -501,32 +635,30 @@ pub struct Reach {
     pub leave: f64,
 }
 
-/// What none of the tools `reach` gets out of a pocket that is wanted
-/// `leave` from its walls: the places, and the area with its thin ends. A
-/// place counts when material stands more than `least` off all that the
-/// tools reach.
+/// What none of the `tools` gets out of `goal`, each with its radius and the
+/// places of its centre: the places, and the area with its thin ends. A place
+/// counts when material stands more than `least` off all that the tools
+/// reach.
 ///
 /// # Errors
 /// The regions could not be calculated.
 fn unreached(
-    clear: &Region2,
-    leave: f64,
-    reach: &[Reach],
+    goal: &Region2,
+    tools: impl Iterator<Item = (f64, Result<Region2, RegionFailure>)>,
     least: f64,
 ) -> Result<(Region2, Region2), RegionFailure> {
-    let goal = clear.try_offset(-leave)?;
     let mut core = goal.clone();
-    for t in reach {
-        let got = clear.try_offset(-(t.radius + t.leave))?;
+    for (radius, centres) in tools {
+        let got = centres?;
         if !got.is_empty() {
-            core = core.try_subtract(&got.try_offset(t.radius + least)?)?;
+            core = core.try_subtract(&got.try_offset(radius + least)?)?;
         }
     }
     if core.is_empty() {
         return Ok((Region2::empty(), Region2::empty()));
     }
     // Back out to the tools, for the size.
-    let all = core.try_offset(least)?.try_intersect(&goal)?;
+    let all = core.try_offset(least)?.try_intersect(goal)?;
     Ok((core, all))
 }
 
@@ -538,7 +670,7 @@ fn unreached(
 pub fn pocket_left(input: &StrategyInput, reach: &[Reach]) -> Vec<Diagnostic> {
     let found = catch_quiet(|| -> Result<Option<Diagnostic>, RegionFailure> {
         // Its errors are those of the toolpath.
-        let Ok(s) = shape(input) else {
+        let Ok(s) = shape(input, "pocket") else {
             return Ok(None);
         };
         left_in(input, &s, reach)
@@ -576,8 +708,32 @@ fn left_in(
     let mut all = Region2::empty();
     // The places with their size, the largest first.
     let mut at: Vec<(f64, Point3)> = Vec::new();
-    for (z, clear) in s.pockets.iter().flat_map(|k| &k.steps) {
-        let (mut core, mut left) = unreached(clear, leave, reach, least)?;
+    let far = (reach.iter().map(|t| t.radius + t.leave)).fold(0.0, f64::max);
+    let (grounds, _) = s.grounds(input, far);
+    let all_steps = (s.pockets.iter().zip(&grounds)).flat_map(|(k, g)| {
+        // Of each tool, where its centre goes at each step.
+        let one = |t: &Reach| centres(k, g, Cutter::flat(t.radius, t.leave), &|c| c, s.tol);
+        let of: Vec<Vec<Centres>> = match g.is_empty() {
+            true => Vec::new(),
+            false => reach.iter().map(one).collect(),
+        };
+        let steps = k.steps.iter().enumerate();
+        steps.map(move |(i, s)| {
+            let of: Vec<Centres> = of.iter().map(|c| c[i].clone()).collect();
+            (s, g.get(i), of)
+        })
+    });
+    for ((z, clear), ground, of) in all_steps {
+        let (mut core, mut left) = match ground {
+            Some(g) if of.iter().any(|c| c.open.is_some()) => {
+                let tools = reach.iter().zip(of).map(|(t, c)| (t.radius, Ok(c.all)));
+                unreached(&g.wanted(leave)?, tools, least)?
+            }
+            _ => {
+                let one = |t: &Reach| (t.radius, clear.try_offset(-(t.radius + t.leave)));
+                unreached(&clear.try_offset(-leave)?, reach.iter().map(one), least)?
+            }
+        };
         if let (Some(b), Some(bp)) = (&s.boundary, &p.geometry.boundary) {
             let within = |r: Region2| match bp.side {
                 BoundarySide::Inside => r.try_intersect(b),

@@ -123,6 +123,9 @@ const CHECK_FACES: FieldMeta = f(
     false,
 );
 const EXCLUDED_FACES: FieldMeta = f("excluded_faces", Geometry, Selection, NoDefault, R, false);
+/// Whether the tool goes past the edges of a picked floor that have lower
+/// ground beyond them (#238).
+const OPEN_EDGES: FieldMeta = f("open_edges", Geometry, Bool, flag(true), R, false);
 const BOUNDARY_FIELDS: &[FieldMeta] = &[
     f("curves", Geometry, Selection, NoDefault, R, false),
     f(
@@ -442,6 +445,7 @@ pub(crate) const POCKET_2D: &[FieldMeta] = &[
     DRIVE_FACES,
     DRIVE_CURVES,
     EXCLUDED_FACES,
+    OPEN_EDGES,
     BOUNDARY,
     REST_FROM,
     CLEARANCE,
@@ -864,6 +868,7 @@ pub(crate) const OPTIMISED_LOAD_2D: &[FieldMeta] = &[
     DRIVE_FACES,
     DRIVE_CURVES,
     EXCLUDED_FACES,
+    OPEN_EDGES,
     BOUNDARY,
     REST_FROM,
     CLEARANCE,
@@ -1008,7 +1013,8 @@ const PASS_ANGLE: FieldMeta = f("pass_angle_deg", Passes, Angle, num(0.0), R, tr
 /// The common fields of the five types (D15b §5) with the type's own
 /// `passes` fields and extra `linking` fields, in canonical order.
 macro_rules! finishing {
-    ($($pass:expr),* $(,)? $(; $($link:expr),* $(,)?)?) => {
+    // With more fields for the geometry.
+    ([$($geometry:expr),*] $($pass:expr),* $(,)? $(; $($link:expr),* $(,)?)?) => {
         &[
             SPINDLE_RPM,
             FEEDS,
@@ -1016,6 +1022,7 @@ macro_rules! finishing {
             DRIVE_FACES_3D,
             CHECK_FACES,
             EXCLUDED_FACES,
+            $($geometry,)*
             BOUNDARY,
             CLEARANCE,
             RETRACT_H,
@@ -1034,6 +1041,9 @@ macro_rules! finishing {
             $($($link,)*)?
         ]
     };
+    ($($all:tt)*) => {
+        finishing![[] $($all)*]
+    };
 }
 
 pub(crate) const CONTOUR: &[FieldMeta] = finishing![
@@ -1047,6 +1057,7 @@ pub(crate) const CONTOUR: &[FieldMeta] = finishing![
 ];
 
 pub(crate) const HORIZONTAL: &[FieldMeta] = finishing![
+    [OPEN_EDGES]
     f(
         "pattern",
         Passes,

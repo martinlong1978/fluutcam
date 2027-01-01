@@ -11,6 +11,7 @@ pub mod control;
 pub mod copies;
 pub mod cutter;
 pub mod drive;
+pub mod floors;
 pub mod follow;
 pub mod geometry;
 mod gouge;

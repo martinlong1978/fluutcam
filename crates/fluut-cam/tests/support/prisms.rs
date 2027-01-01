@@ -91,7 +91,7 @@ impl Prism {
         out
     }
 
-    fn body(&self, id: &str) -> SetupBody {
+    pub fn body(&self, id: &str) -> SetupBody {
         let n = self.outline.len();
         let at = |i: usize, z: f64| Point3::new(self.outline[i % n][0], self.outline[i % n][1], z);
         let mut b = Builder::new(id);

@@ -82,8 +82,17 @@ impl OverFaces {
         }
     }
 
-    /// A region whose part in `free` is the centres of rule 1.
-    fn reaching(&self, free: &Region2) -> Region2 {
+    /// The centres of rule 1 for one level, without small pieces left out.
+    /// Those of two steps would only touch, as what one leaves is a radius from
+    /// its centres. Here they overlap, so that the tool goes into a corner
+    /// without an entry of its own.
+    pub fn centres(&self, free: &Region2) -> Region2 {
+        self.reaching(free, 0.125 * self.r).intersect(free)
+    }
+
+    /// A region whose part in `free` is the centres of rule 1. Those of two
+    /// steps overlap by `lap`.
+    fn reaching(&self, free: &Region2, lap: f64) -> Region2 {
         let mut go = self.grown[0].clone();
         let mut centres = go.intersect(free);
         let goal = self.area.intersect(&free.offset(self.r));
@@ -92,7 +101,7 @@ impl OverFaces {
             if left.is_empty() {
                 break;
             }
-            let more = grown.intersect(&left.offset(self.r));
+            let more = grown.intersect(&left.offset(self.r + lap));
             if more.is_empty() {
                 continue;
             }
@@ -110,7 +119,7 @@ impl OverFaces {
     ) -> Vec<Over> {
         let mut out: Vec<Over> = Vec::with_capacity(free.len());
         for free in free.rev() {
-            let mut go = self.reaching(&free);
+            let mut go = self.reaching(&free, 0.0);
             let mut centres = go.intersect(&free);
             let mut goal = self.area.clone();
             if let Some(low) = out.last() {

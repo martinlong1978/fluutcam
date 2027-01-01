@@ -462,22 +462,10 @@ pub fn floor_regions(
     tol: f64,
 ) -> Result<Vec<(Region2, Interval)>, Diagnostic> {
     let join = g.tol_model().max(1e-5);
-    let mut out = Vec::new();
-    for Picked { body, pick, id } in picks(g, sels, excluded, "geometry.drive_faces")? {
-        if !body
-            .pick_surface(&pick)
-            .is_some_and(|s| is_horizontal_plane(&s.0))
-        {
-            return Err(Diagnostic::error(
-                "param.geometry.drive_faces.kind",
-                format!("face `{id}` is not planar and horizontal"),
-            )
-            .at("geometry.drive_faces"));
-        }
-        let flat = flat_region(body, &pick.faces, tol, join);
-        out.push(flat.map_err(|at| face_open(&id, at).at("geometry.drive_faces"))?);
-    }
-    Ok(out)
+    let picks = picks(g, sels, excluded, "geometry.drive_faces")?;
+    let floors = crate::floors::picked_floors(&picks, sels, tol, join, None);
+    let floors = floors.map_err(|mut d| d.swap_remove(0))?;
+    Ok(floors.into_iter().map(|f| (f.region, f.z)).collect())
 }
 
 /// The region and Z of a horizontal face of an exact body, or of any set of

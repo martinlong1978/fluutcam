@@ -12,9 +12,17 @@
 //! and is exact for sloped ones. Each area is cleared at the flat's Z plus
 //! the axial stock with offset rings (outside in) or a raster, as
 //! `pocket_2d`, and linked with the 2-D linker.
+//!
+//! Where the part is lower beside a flat, the edge is open (#238): the tool
+//! goes past it as far as it takes to cut the flat clean
+//! ([`super::open_edges`]). What it may reach is found in the same way.
 
 use super::contour::{lift, places, pocket_missed, waterline_grow};
-use crate::drive::{areas, flat_region, is_horizontal_plane};
+use super::depths::{Pocket, level_within};
+use super::open_edges::{Cutter, Ground, centres, closed, grounds, ribs};
+use super::pocket_2d::has_face;
+use crate::drive::{areas, flat_region, is_horizontal_plane, picks};
+use crate::floors::{Floor, Lower, join_lower};
 use crate::follow::{setup, setup_off};
 use crate::layout::{layout_even, layout_fixed};
 use crate::link::{Cut, LinkCx, StockFloor, Turn, link_over};
@@ -24,10 +32,10 @@ use crate::region::{Inside, Loop2, Region2, Seg2};
 use crate::scallop::is_mesh;
 use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
 use crate::waterline::{Closely, Waterline};
-use fluut_geom::{Point2, Point3, Surface, Vec2};
+use fluut_geom::{Interval, Point2, Point3, Surface, Vec2};
 use fluut_model::Diagnostic;
-use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{CutDirection, PassLayout, Pattern};
+use fluut_model::params::{Sel, ToolpathTypeId};
+use fluut_model::resolve::{CutDirection, PassLayout, Pattern, ResolvedParams};
 use fluut_path::ToolpathResult;
 use fluut_topo::BrepBody;
 
@@ -144,17 +152,48 @@ impl ToolpathType for Horizontal {
                 })
             })
             .collect();
-        // Where the tool stays on each flat.
-        let inner: Vec<Region2> = regions
+        let mut floors: Vec<Floor> = (regions.into_iter().zip(&flats))
+            .map(|(f, (z, _))| Floor::flat(f, Interval { lo: *z, hi: *z }))
+            .collect();
+        if st.params.geometry.open_edges {
+            let told = with_lower(input, &st.params, &mut floors, tol);
+            st.diags.extend(told.map_err(CamError::Invalid)?);
+        }
+        let pockets: Vec<Pocket> = (floors.iter())
+            .map(|f| Pocket {
+                steps: vec![(f.top, f.region.clone())],
+            })
+            .collect();
+        let mut beside: Vec<Vec<Ground>> = pockets.iter().map(|_| Vec::new()).collect();
+        if st.params.geometry.open_edges {
+            let reach = r + stl.max(0.0);
+            match grounds(input, &pockets, &floors, false, |f| f.top, reach, tol) {
+                Ok(g) => beside = g,
+                Err(why) => st.diags.push(closed(&why)),
+            }
+        }
+        // Where the tool stays on each flat, and where it goes past its edges.
+        let on_flat: Vec<Region2> = floors
             .iter()
-            .map(|f| f.offset(-r).intersect(&region))
+            .map(|f| f.region.offset(-r).intersect(&region))
+            .collect();
+        let cutter = Cutter::of(tool, stepover, stl);
+        let zone = |c: Region2| c.intersect(&region);
+        let past: Vec<Option<Region2>> = (pockets.iter().zip(&beside))
+            .map(|(k, g)| {
+                let c = centres(k, g, cutter, &zone, tol).swap_remove(0);
+                c.open.map(|_| c.all)
+            })
+            .collect();
+        let inner: Vec<&Region2> = (past.iter().zip(&on_flat))
+            .map(|(p, f)| p.as_ref().unwrap_or(f))
             .collect();
         let closely = Closely {
             bumps: true,
             beside: r / 32.0,
             alone: r / 32.0,
         };
-        let find = |wl: &Waterline, at: &[usize], stl: f64| -> Vec<Areas> {
+        let find = |wl: &Waterline, at: &[usize], stl: f64, inner: &[&Region2]| -> Vec<Areas> {
             let zs: Vec<f64> = at.iter().map(|&i| flats[i].0 + stl).collect();
             let walls = wl.levels(&zs);
             at.iter()
@@ -162,7 +201,7 @@ impl ToolpathType for Horizontal {
                 .zip(walls)
                 .map(|((&i, z), walls)| {
                     let mut walls = [walls];
-                    let unsure = wl.seek(&[z], &mut walls, &inner[i], closely, 1);
+                    let unsure = wl.seek(&[z], &mut walls, inner[i], closely, 1);
                     let reach = wl.reach(&walls[0], z);
                     let mut lost: Vec<Point2> = Vec::new();
                     if reach.region.is_empty() {
@@ -187,7 +226,7 @@ impl ToolpathType for Horizontal {
                         .map(|s| s.p)
                         .collect();
                     missed.extend(
-                        areas(&inner[i])
+                        areas(inner[i])
                             .iter()
                             .filter_map(|a| wl.room_left(a, z, &good, &[&lost, &missed]))
                             .collect::<Vec<_>>(),
@@ -202,7 +241,7 @@ impl ToolpathType for Horizontal {
                 .collect()
         };
         let all: Vec<usize> = (0..flats.len()).collect();
-        let mut found = find(&wl, &all, stl);
+        let mut found = find(&wl, &all, stl, &inner);
         // Where a gap is as wide as the tool to a micron, one trace can go
         // through and the next turn back. A little further off the walls
         // there is no gap.
@@ -217,11 +256,39 @@ impl ToolpathType for Horizontal {
             }
             let off = setup_off(input, "horizontal", k * tol)?;
             let wl = Waterline::new(&off.q, &region, tol, 0.5 * r, 0.5 * r, Some(&steps));
-            for (i, new) in again.iter().zip(find(&wl, &again, stl + k * tol)) {
+            for (i, new) in again.iter().zip(find(&wl, &again, stl + k * tol, &inner)) {
                 if new.lost.is_empty() {
                     found[*i] = new;
                 }
             }
+        }
+        // Better no more than the flat itself than nothing.
+        let again: Vec<usize> = (all.iter().copied())
+            .filter(|&i| past[i].is_some() && !found[i].lost.is_empty())
+            .collect();
+        if !again.is_empty() {
+            let on_flat: Vec<&Region2> = on_flat.iter().collect();
+            for (i, new) in again.iter().zip(find(&wl, &again, stl, &on_flat)) {
+                if new.lost.len() < found[*i].lost.len() {
+                    found[*i] = new;
+                }
+            }
+        }
+        if input.in_process.is_some() {
+            let swept = |f: &Areas| {
+                let all = f.good.iter().flat_map(|a| a.loops.iter().cloned());
+                let all = Region2 {
+                    loops: all.collect(),
+                };
+                vec![all.offset(r)]
+            };
+            let swept: Vec<Vec<Region2>> = found.iter().map(swept).collect();
+            let has = |id: &str| {
+                let whole = st.params.geometry.drive_faces.is_empty();
+                has_face(&st.params, id) || (whole && is_flat(input, id))
+            };
+            let told = ribs(input, &pockets, &beside, &swept, &has, tol);
+            st.diags.extend(told);
         }
         let mut left_out: Vec<Point3> = Vec::new();
         let mut missed: Vec<Point3> = Vec::new();
@@ -314,6 +381,47 @@ impl ToolpathType for Horizontal {
             diagnostics: tag(diags, input.toolpath),
         })
     }
+}
+
+/// Whether the face `id` is a flat that faces up.
+fn is_flat(input: &StrategyInput, id: &str) -> bool {
+    let face = input.geometry.face(id);
+    face.and_then(|(b, p)| b.pick_surface(&p).map(|(s, sense)| faces_up(&s, sense)))
+        .unwrap_or(false)
+}
+
+/// Adds the lower faces that are picked one by one beside `floors` to them.
+/// Other faces that are not flat have nothing to cut here; the messages are
+/// about those that touch a flat and reach above it.
+fn with_lower(
+    input: &StrategyInput,
+    p: &ResolvedParams,
+    floors: &mut [Floor],
+    tol: f64,
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let field = "geometry.drive_faces";
+    let sels: Vec<Sel> = (p.geometry.drive_faces.iter())
+        .filter(|s| matches!(s, Sel::Face(_)))
+        .cloned()
+        .collect();
+    let picked = picks(input.geometry, &sels, &p.geometry.excluded_faces, field);
+    let mut lower = Vec::new();
+    for f in picked.map_err(|d| vec![d])? {
+        if (f.body.pick_surface(&f.pick)).is_some_and(|s| is_horizontal_plane(&s.0)) {
+            continue;
+        }
+        // One that cannot be looked at from above is left alone.
+        lower.extend(Lower::of(f.body, &f.pick, &f.id, tol / 4.0));
+    }
+    if lower.is_empty() {
+        return Ok(Vec::new());
+    }
+    let wrong = join_lower(floors, &lower, level_within(input, p), tol / 4.0);
+    let wrong = wrong.unwrap_or_else(|e| e.raise()).into_iter();
+    Ok(wrong
+        .filter(|d| d.code == "param.geometry.drive_faces.above_floor")
+        .map(|d| Diagnostic::warning(&d.code, d.message).at(field))
+        .collect())
 }
 
 /// What there is to cut of a flat.

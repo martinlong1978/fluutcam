@@ -4,13 +4,11 @@
 //! with constant tool engagement, then runs a contour of the region at
 //! each level. The search is in [`crate::optimised_load`].
 
-use super::boundary::{apply_boundary, boundary_region};
-use super::contour::places;
-use super::contour_2d::selection_z;
-use super::depths::{Depth, Level, Pocket, in_order, outer_chains, pockets, uneven};
+use super::depths::{Level, Pocket, in_order};
+use super::open_edges::{Centres, Cutter, centres, ribs};
+use super::pocket_2d::{has_face, no_room, shape};
 use super::rough3d::inside;
-use crate::chain::{chain_pieces, crossing};
-use crate::drive::{areas, curve_pieces, floor_regions};
+use crate::drive::areas;
 use crate::gouge::{self, Own};
 use crate::link::{Cut, LeadRoom, LinkCx, StockFloor, Turn, link_over};
 use crate::moves::finish;
@@ -19,11 +17,11 @@ use crate::path2::Path2;
 use crate::region::{Inside, Region2, Seg2};
 use crate::spike::pocket::{swept_loop, swept_path};
 use crate::stock::{rest_level, rest_material, union_all};
-use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, prepare, tag};
+use crate::toolpath::{CamError, Generated, Role, StrategyInput, ToolpathType, tag};
 use fluut_geom::Point2;
 use fluut_model::Diagnostic;
 use fluut_model::params::ToolpathTypeId;
-use fluut_model::resolve::{CutDirection, Ramp, RampKind, resolve};
+use fluut_model::resolve::{CutDirection, Ramp, RampKind};
 use fluut_path::ToolpathResult;
 
 #[derive(Debug)]
@@ -51,105 +49,38 @@ impl ToolpathType for OptimisedLoad2d {
 
     fn generate(&self, input: &StrategyInput) -> Result<Generated, CamError> {
         let tp = input.toolpath;
-        let fail = |d: Vec<Diagnostic>| CamError::Invalid(tag(d, tp));
-        let r0 = resolve(&tp.params, input.tool, input.material);
-        let tol = r0.passes.machining_tolerance.max(1e-4);
-        let g = input.geometry;
-        let join = g.tol_model().max(1e-5);
-        let curves = curve_pieces(
-            g,
-            &r0.geometry.drive_curves,
-            tol / 4.0,
-            "geometry.drive_curves",
-        )
-        .map_err(|d| fail(vec![d]))?;
-        let chains = chain_pieces(curves.clone(), join);
-        let floors = floor_regions(
-            g,
-            &r0.geometry.drive_faces,
-            &r0.geometry.excluded_faces,
-            tol / 4.0,
-        )
-        .map_err(|d| fail(vec![d]))?;
-        let mut sel = selection_z(&chains);
-        for (_, z) in &floors {
-            sel = Some(match sel {
-                None => (z.lo, z.hi),
-                Some((lo, hi)) => (lo.min(z.lo), hi.max(z.hi)),
-            });
-        }
-        let prep = prepare(input, sel).map_err(|e| match e {
-            CamError::Invalid(d) => fail(d),
-            e => e,
-        })?;
-        let mut diags = prep.warnings;
-        let p = &prep.params;
-        let h = prep.heights;
+        let s = shape(input, "region")?;
+        let (pockets, tol) = (&s.pockets, s.tol);
+        let mut diags = s.prep.warnings.clone();
+        let p = &s.prep.params;
+        let h = s.prep.heights;
         let Some(ad) = p.optimised_load_2d().cloned() else {
             return Err(CamError::Unavailable(
                 "not an optimised_load_2d toolpath".into(),
             ));
         };
-        let mut errors = Vec::new();
-        errors.extend(crossing(&chains, 0.5 * tol));
-        let outer = outer_chains(&chains, 0.5 * tol);
-        errors.extend(uneven(input, p, Depth::Bottom, outer, &curves, &[]));
-        for ch in &chains {
-            if !ch.path.closed {
-                errors.push(Diagnostic::error(
-                    "cam.pocket_2d.region.open",
-                    format!(
-                        "a drive chain is not closed and cannot bound a region: it stops at {}",
-                        places(&[ch.stop()])
-                    ),
-                ));
-            } else if ch.self_intersects() {
-                errors.push(Diagnostic::error(
-                    "cam.geometry.chain_self_intersects",
-                    "a drive chain intersects itself",
-                ));
-            }
-        }
-        let boundary = match boundary_region(input, p, tol) {
-            Ok(b) => b,
-            Err(d) => {
-                errors.extend(d);
-                None
-            }
-        };
-        if !errors.is_empty() {
-            diags.extend(errors);
-            return Err(fail(diags));
-        }
-        let pockets = pockets(input, p, h.top, &chains, floors, tol).map_err(|d| {
-            diags.push(d);
-            fail(std::mem::take(&mut diags))
-        })?;
         let r = input.tool.radius();
         let d = input.tool.diameter;
         let stl = p.passes.stock_to_leave;
+        let (grounds, told) = s.grounds(input, r + stl.max(0.0));
+        diags.extend(told);
         // The tool-centre region of each step of each pocket.
-        let centre_of = |clear: &Region2| {
-            let centre = clear.offset(-(r + stl));
-            match (&boundary, &p.geometry.boundary) {
-                (Some(b), Some(bp)) => apply_boundary(&centre, b, bp, r),
-                _ => centre,
-            }
-        };
-        let steps_of = |k: &Pocket| k.steps.iter().map(|(_, c)| centre_of(c)).collect();
-        let centres: Vec<Vec<Region2>> = pockets.iter().map(steps_of).collect();
-        for a in pockets
-            .iter()
-            .flat_map(|k| &k.steps)
-            .flat_map(|s| areas(&s.1))
-        {
-            if a.offset(-(r + stl)).is_empty() {
-                diags.push(Diagnostic::warning(
-                    "cam.optimised_load_2d.region.unreachable",
-                    "a region is narrower than the tool and is left uncut",
-                ));
-            }
+        let cutter = Cutter::of(input.tool, ad.optimal_load, stl);
+        let zone = |c: Region2| s.zone(c, r);
+        let centres: Vec<Vec<Centres>> = (pockets.iter().zip(&grounds))
+            .map(|(k, g)| centres(k, g, cutter, &zone, tol))
+            .collect();
+        for _ in 0..no_room(pockets, &centres, r, stl, tol) {
+            diags.push(Diagnostic::warning(
+                "cam.optimised_load_2d.region.unreachable",
+                "a region is narrower than the tool and is left uncut",
+            ));
         }
+        let swept: Vec<Vec<Region2>> = (centres.iter())
+            .map(|k| k.iter().map(|c| c.all.offset(r)).collect())
+            .collect();
+        let has = |id: &str| has_face(p, id);
+        diags.extend(ribs(input, pockets, &grounds, &swept, &has, tol));
         let climb = ad.direction == CutDirection::Climb;
         let params = Params {
             min_radius: ad.min_cutting_radius,
@@ -168,15 +99,30 @@ impl ToolpathType for OptimisedLoad2d {
         // With rest machining a level meets only the stock left between it
         // and the level above; outside that the region counts as cleared,
         // as in an open pocket (D15b §2.2). Levels that meet the same stock
-        // share one path search.
+        // share one path search. Past an open edge the tool also meets what
+        // is not to be cleared: each level has what there is to clear, and
+        // all that stands where the tool goes.
         let rest = (input.in_process).filter(|_| p.geometry.rest_previous);
-        let windows = |k: &Pocket, lay: &[Level]| -> Option<Vec<Region2>> {
+        type Window = (Region2, Region2);
+        let windows = |k: &Pocket, lay: &[Level], of: &[Centres]| -> Option<Vec<Window>> {
             let st = rest?;
             let tol = st.rest_tolerance(tol);
             let from: Vec<f64> = lay.iter().map(|l| rest_level(l.z, tol)).collect();
             Some(
                 (st.windows(&from).iter().zip(lay))
-                    .map(|(w, l)| rest_material(w, &k.steps[l.step].1, tol))
+                    .map(|(w, l)| match &of[l.step] {
+                        Centres {
+                            all,
+                            open: Some(open),
+                        } => (
+                            rest_material(w, &open.goal, tol),
+                            rest_material(w, &all.offset(r), tol),
+                        ),
+                        _ => {
+                            let w = rest_material(w, &k.steps[l.step].1, tol);
+                            (w.clone(), w)
+                        }
+                    })
                     .collect(),
             )
         };
@@ -187,13 +133,13 @@ impl ToolpathType for OptimisedLoad2d {
         let mut fell_back = false;
         // Pocket, step, stock left and what a level above left standing, and
         // the plans they share, with what they leave.
-        type Key = (usize, usize, Option<Region2>, Option<Region2>);
+        type Key = (usize, usize, Option<Window>, Option<Region2>);
         type Set = (Key, Vec<AreaPlan>, Vec<Region2>);
         let mut sets: Vec<Set> = Vec::new();
         // Per pocket and level: the index into `sets`.
         let mut level_set: Vec<Vec<usize>> = vec![Vec::new(); pockets.len()];
-        let windows: Vec<_> = (pockets.iter().zip(&lays))
-            .map(|(k, lay)| windows(k, lay))
+        let windows: Vec<_> = (pockets.iter().zip(&lays).zip(&centres))
+            .map(|((k, lay), of)| windows(k, lay, of))
             .collect();
         let all = lays.iter().enumerate();
         let all: Vec<(usize, usize, Level)> = all
@@ -227,15 +173,15 @@ impl ToolpathType for OptimisedLoad2d {
                 level_set[ki].push(i);
                 continue;
             }
-            let mut centre = centres[ki][l.step].clone();
+            let mut centre = centres[ki][l.step].all.clone();
             if let Some(high) = &key.3 {
                 centre = centre.subtract(&high.offset(r));
             }
             let (stock, parts) = match &key.2 {
                 None => (box_stock.clone(), areas(&centre)),
-                Some(w) => (
-                    Some(w.clone()),
-                    areas(&centre.intersect(&w.offset(r)))
+                Some((goal, stands)) => (
+                    Some(stands.clone()),
+                    areas(&centre.intersect(&goal.offset(r)))
                         .into_iter()
                         .filter(|a| a.area() > tol * tol)
                         .collect(),
@@ -545,7 +491,7 @@ pub(crate) fn wider_than(r: &Region2, w: f64) -> Region2 {
 }
 
 /// The parts of the closed `path` outside `barred`, looked for every `step`.
-fn clear_of(path: Path2, barred: &Region2, step: f64) -> Vec<Path2> {
+pub(super) fn clear_of(path: Path2, barred: &Region2, step: f64) -> Vec<Path2> {
     let len = path.length();
     let n = (len / step).ceil().max(1.0) as usize;
     let at = |i: usize| len * i as f64 / n as f64;
@@ -628,7 +574,7 @@ impl Standing {
 }
 
 /// The region the tool sweeps along an open path.
-fn swept_open(path: &Path2, r: f64, sag: f64) -> Region2 {
+pub(super) fn swept_open(path: &Path2, r: f64, sag: f64) -> Region2 {
     let mut pts = vec![path.start()];
     for s in &path.segs {
         let n = match s.arc() {
