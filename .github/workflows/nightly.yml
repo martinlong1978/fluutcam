@@ -1,5 +1,5 @@
 # The nightly beta (issue #278, design D17 §3.7): what is in `main` at
-# midnight becomes the next beta and is published without a person.
+# 00:17 UTC becomes the next beta and is published without a person.
 #
 # `pick` chooses the newest commit of main with a green CI run, unless nothing
 # of the program changed since the last tag. The gates (`cargo deny` and the
@@ -16,7 +16,8 @@ name: Nightly
 
 on:
   schedule:
-    - cron: "0 0 * * *" # UTC
+    # Not on the full hour: GitHub drops or delays scheduled runs then.
+    - cron: "17 0 * * *" # UTC
   workflow_dispatch:
     inputs:
       dry_run:

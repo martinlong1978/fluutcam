@@ -22,7 +22,7 @@ These rules apply to any coding agent (Claude Code, Codex, Copilot, Cursor, Gemi
 
 ## `main` and the nightly beta
 
-- What is in `main` at midnight UTC becomes the next beta and is published without a person (#278, D17 §3.7). `main` must always be fit for a beta.
+- What is in `main` shortly after midnight UTC (00:17) becomes the next beta and is published without a person (#278, D17 §3.7). `main` must always be fit for a beta.
 - A branch with a change that a user notices adds its lines to `docs/releases/next.md`, in the blocks between `<!-- clear:... -->` and `<!-- /clear -->`: `changes` for what changed, `safety` for a new danger, `tested` for what was tested. The titles of the merges stand in only when nobody wrote a line.
 - `main` carries the version of the next beta. Do not raise it in a branch; the commit after a release does that.
 - After a release, pull `main` before you merge into it: the workflow has committed to it.
