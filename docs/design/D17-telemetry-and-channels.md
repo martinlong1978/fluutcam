@@ -231,7 +231,7 @@ bundle like the others and is only on that release page.
 | Item | Rule |
 |---|---|
 | Update check | At most once a day, opt-in |
-| Beta | **Nightly** (maintainer, 2027-01-01, #278): what is in `main` at midnight UTC is the next beta. It publishes itself and is marked "Latest" until there is a first stable release, and is a pre-release after that. No night without a change of the program makes a release |
+| Beta | **Nightly** (maintainer, 2027-01-01, #278): what is in `main` shortly after midnight UTC is the next beta. The run is set to 00:17, since GitHub drops or delays runs at the full hour. It publishes itself and is marked "Latest" until there is a first stable release, and is a pre-release after that. No night without a change of the program makes a release |
 | Stable | When the maintainer decides, by a tag pushed by hand and a draft published by hand. Before it, a soak of about a week without a new high-priority issue |
 | Patch releases | `X.Y.Z` fixes go straight to stable when the fix is small and tested |
 | macOS | Best effort: a nightly waits at most an hour for the macOS packages and goes ahead without them |
