@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.8)
+(FluutCAM 0.2.0-beta.9)
 (Project: Reference suite)
 (Post: fluut/grbl)
 (Layers: fluut/gcode@1.12, fluut/grbl@1.9)

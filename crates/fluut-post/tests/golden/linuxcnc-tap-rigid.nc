@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.8)
+(FluutCAM 0.2.0-beta.9)
 (Project: Reference suite)
 (Post: test/rigid)
 (Layers: fluut/gcode@1.12, fluut/linuxcnc@1.7, test/rigid@1.0)

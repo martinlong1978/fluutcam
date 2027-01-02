@@ -1,4 +1,4 @@
-(FluutCAM 0.2.0-beta.8)
+(FluutCAM 0.2.0-beta.9)
 (Project: Reference suite)
 (Post: test/blend-inch)
 (Layers: fluut/gcode@1.12, test/blend-inch@1.0)
