@@ -18,6 +18,13 @@
   <a href="https://github.com/martinlong1978/fluutcam/issues">Report a problem</a>
 </p>
 
+<p align="center">
+  <a href="docs/photos/guitar-body-on-the-router.jpg"><img src="docs/photos/guitar-body-on-the-router.jpg" alt="An oak guitar body on the router, cut out but still held in the board by tabs" width="49%"></a>
+  <a href="docs/photos/guitar-body-finished.jpg"><img src="docs/photos/guitar-body-finished.jpg" alt="The same oak guitar body, sanded, on a workbench" width="49%"></a>
+  <br>
+  <i>An oak guitar body cut with FluutCAM on a LinuxCNC router: on the machine, and after sanding.</i>
+</p>
+
 ![The FluutCAM window after a simulation: the cut stock, the toolpath over it, and the settings of the toolpath](docs/wiki/images/simulated.png)
 
 ## Why FluutCAM?
