@@ -12,5 +12,7 @@ mixins  = ["fluut/mixin/rotary-a"]
 # Who has run its programs: a controller's interpreter in a test, a tester,
 # or none (#88). The window marks a post with none as untested.
 [tested]
-by   = "interpreter"
-with = "LinuxCNC 2.9.4 rs274"
+# The maintainer cut rotary, 3-axis and sheet parts with it on a router. The
+# tests run its programs through the rs274 of LinuxCNC 2.9.4 too.
+by   = "tester"
+with = "LinuxCNC 2.8"

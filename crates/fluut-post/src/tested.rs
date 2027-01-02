@@ -126,14 +126,15 @@ mod tests {
     }
 
     /// The posts `tests/interpreters.rs` runs through an interpreter say so,
-    /// and no more: no built-in post claims a run on a machine. Change this
+    /// and those a person ran on a machine say that, and no more. Change this
     /// test with the test, or the report, that the new claim rests on.
     #[test]
     fn the_builtin_posts_claim_what_was_run_and_no_more() {
-        const INTERPRETED: [&str; 8] = [
+        // Rotary, 3-axis and sheet parts cut by the maintainer (#286).
+        const ON_A_MACHINE: [&str; 1] = ["fluut/linuxcnc-4x"];
+        const INTERPRETED: [&str; 7] = [
             "fluut/gcode",
             "fluut/linuxcnc",
-            "fluut/linuxcnc-4x",
             "fluut/pathpilot",
             "fluut/pathpilot-4x",
             "fluut/grbl",
@@ -149,10 +150,15 @@ mod tests {
                 "{id}"
             );
             let tested = Tested::of(&def).unwrap();
-            assert!(!tested.run_on_a_machine(), "{id}: {text}");
+            let bare = id.split('@').next().unwrap_or(id);
+            assert_eq!(
+                tested.run_on_a_machine(),
+                ON_A_MACHINE.contains(&bare),
+                "{id}: {text}"
+            );
             assert_eq!(
                 tested.interpreted().is_some(),
-                INTERPRETED.contains(&id.split('@').next().unwrap_or(id)),
+                INTERPRETED.contains(&bare),
                 "{id}"
             );
         }

@@ -997,9 +997,11 @@ fn the_post_dropdown_lists_the_store_and_posting_asks_for_a_file() {
     h.get_by_label("untested");
     dropdown(&h).unwrap().click();
     wait_for(&mut h, "the posts of the store", |h| {
-        ["fluut/linuxcnc", "fluut/grbl", "fluut/linuxcnc-4x"]
+        ["fluut/linuxcnc", "fluut/grbl"]
             .iter()
             .all(|id| h.query_by_label(&format!("{id} untested")).is_some())
+            // This one has cut parts (#286).
+            && h.query_by_label("fluut/linuxcnc-4x").is_some()
     });
     // One more frame: a popup's first frame only measures it.
     h.step();

@@ -14,6 +14,9 @@ This is a beta. Check every program in the simulation and with a dry run above t
 ## What changed since 0.2.0-beta.8
 
 <!-- clear:changes -->
+**Posts**
+
+- `fluut/linuxcnc-4x` is no longer marked **untested**: it has cut rotary, 3-axis and sheet parts on a router with LinuxCNC 2.8 (#286). All other built-in posts keep the mark.
 <!-- /clear -->
 
 ## Known faults
@@ -31,7 +34,8 @@ Read [Known limits](https://github.com/martinlong1978/fluutcam/wiki/Known-Limits
 
 ## What was tested, and what was not
 
-- Each beta is built from a commit whose test suite passed on Linux and Windows. None of it was run on a machine by us.
+- Each beta is built from a commit whose test suite passed on Linux and Windows. This build itself was not run on a machine.
+- The post `fluut/linuxcnc-4x` has cut rotary, 3-axis and sheet parts on a router with LinuxCNC 2.8. No other built-in post has a confirmed run on a machine.
 <!-- clear:tested -->
 <!-- /clear -->
 

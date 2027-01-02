@@ -236,7 +236,7 @@ If the file has changed since you opened the machine here, for example in a text
 | `fluut/centroid` | Centroid CNC12 mill (Acorn, AcornSix, Hickory, Oak) | An option for the form of arc centres, comments that show on the screen, a stop after each `M6`, tapping with the pitch, and the work offsets `E1` to `E18`. No end code: `M2` would start the program again. |
 | `fluut/centroid-4x` | The same, with a rotary axis A, along X | For rotary and indexed Setups. Angles beyond 360 degrees stop the post, since we could not read what CNC12 does with them. |
 
-A post whose id ends in `-4x` moves X, Y, Z and A. The others move X, Y and Z. Every built-in post has an **untested** badge until someone has run its programs and told us ([Untested posts](#untested-posts)).
+A post whose id ends in `-4x` moves X, Y, Z and A. The others move X, Y and Z. A built-in post has an **untested** badge until someone has run its programs on a machine and told us ([Untested posts](#untested-posts)).
 
 [LinuxCNC, PathPilot and PlanetCNC](LinuxCNC-PathPilot-and-PlanetCNC), [Grbl, grblHAL and FluidNC](Grbl-grblHAL-and-FluidNC), [Mach3, Mach4 and UCCNC](Mach3-Mach4-and-UCCNC), [RepRapFirmware and Marlin](RepRapFirmware-and-Marlin) and [Masso and Centroid](Masso-and-Centroid) say what to set up on those controllers and what each post writes.
 
@@ -600,7 +600,7 @@ In the lines of a post, `[UNITS]` is the unit word: `G21`, or `G20` with `output
 
 A post whose programs nothing and no one has run has the badge **untested** in every list of posts: the list on the **Post** stage, the menus and the command search, and **Default post** in the Machines window. Point at the badge for what it means. `fluut post` prints a note after such a program.
 
-Every built-in post is untested on a machine today. The tests check each post's output against the codes its controller documents. For these posts they also run the programs through an interpreter and compare the path it reports with the toolpath:
+One built-in post has cut parts on a machine: `fluut/linuxcnc-4x`, on a router with LinuxCNC 2.8. The maintainer cut rotary, 3-axis and sheet parts with it. Indexed Setups and a clamp on the rotary axis are not confirmed. Every other built-in post is untested on a machine today, also `fluut/linuxcnc`, on which that one is built. The tests check each post's output against the codes its controller documents. For these posts they also run the programs through an interpreter and compare the path it reports with the toolpath:
 
 | Posts | Interpreter |
 |---|---|

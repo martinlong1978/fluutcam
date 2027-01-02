@@ -2,7 +2,7 @@
 
 The posts for LinuxCNC, for the Tormach mills with PathPilot, and for PlanetCNC TNG: what each one writes, what to set up on the controller, and what is not known. [Machines and posts](Machines-and-Posts) explains the options and the settings of a machine.
 
-**No one has run these posts on a machine yet.** They are written from the controllers' own documentation. The tests run the LinuxCNC and PathPilot programs through LinuxCNC's interpreter (`rs274`), which is not PathPilot itself; PlanetCNC has no such check. All are marked **untested** ([Untested posts](Machines-and-Posts#untested-posts)). Run the first program with the tool well above the part, with your hand on the feed hold, and tell us how it went.
+**One of these posts has cut parts on a machine:** `fluut/linuxcnc-4x`, on a router with LinuxCNC 2.8, for rotary, 3-axis and sheet parts. Indexed Setups and a clamp on the rotary axis are not confirmed there. No one has told us of a run with the others. The posts are written from the controllers' own documentation. The tests run the LinuxCNC and PathPilot programs through LinuxCNC's interpreter (`rs274`), which is not PathPilot itself; PlanetCNC has no such check. All but `fluut/linuxcnc-4x` are marked **untested** ([Untested posts](Machines-and-Posts#untested-posts)). Run the first program with the tool well above the part, with your hand on the feed hold, and tell us how it went.
 
 | Post | For |
 |---|---|

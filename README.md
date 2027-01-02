@@ -36,10 +36,11 @@
 | <a href="docs/wiki/images/rotary-project.png"><img src="docs/wiki/images/rotary-project.png" alt="A shaft with rotary toolpaths round it" width="270"></a> | <a href="docs/wiki/images/v-carve-raised.png"><img src="docs/wiki/images/v-carve-raised.png" alt="Raised letters in a V-carved border" width="270"></a> | <a href="docs/wiki/images/reference-project.png"><img src="docs/wiki/images/reference-project.png" alt="A block with a pocket and its toolpath" width="270"></a> |
 
 > [!WARNING]
-> **FluutCAM is a beta.** Our tests check the G-code, but no built-in post processor has a
-> confirmed run on a real machine yet. Simulate every program, run it above the part first, and
-> keep a hand on the stop. Read the [known limits](https://github.com/martinlong1978/fluutcam/wiki/Known-Limits)
-> before you cut. Did it work on your machine? [Tell us](https://github.com/martinlong1978/fluutcam/issues/new).
+> **FluutCAM is a beta.** It has cut rotary, 3-axis and sheet parts on a LinuxCNC router. The post
+> processors for other controllers are checked by our tests, but have no confirmed run on a real
+> machine yet. Simulate every program, run it above the part first, and keep a hand on the stop.
+> Read the [known limits](https://github.com/martinlong1978/fluutcam/wiki/Known-Limits) before you
+> cut. Did it work on your machine? [Tell us](https://github.com/martinlong1978/fluutcam/issues/new).
 
 ## Download
 
