@@ -33,7 +33,7 @@
 
 | 4th-axis rotary | V-carving and inlays | Pockets and contours |
 |---|---|---|
-| [![A shaft with rotary toolpaths round it](docs/wiki/images/rotary-project.png)](docs/wiki/images/rotary-project.png) | [![Raised letters in a V-carved border](docs/wiki/images/v-carve-raised.png)](docs/wiki/images/v-carve-raised.png) | [![A block with a pocket and its toolpath](docs/wiki/images/reference-project.png)](docs/wiki/images/reference-project.png) |
+| <a href="docs/wiki/images/rotary-project.png"><img src="docs/wiki/images/rotary-project.png" alt="A shaft with rotary toolpaths round it" width="270"></a> | <a href="docs/wiki/images/v-carve-raised.png"><img src="docs/wiki/images/v-carve-raised.png" alt="Raised letters in a V-carved border" width="270"></a> | <a href="docs/wiki/images/reference-project.png"><img src="docs/wiki/images/reference-project.png" alt="A block with a pocket and its toolpath" width="270"></a> |
 
 > [!WARNING]
 > **FluutCAM is a beta.** Our tests check the G-code, but no built-in post processor has a
